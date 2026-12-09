@@ -29,6 +29,7 @@ import { ResilientImage } from './StatusText';
 import { TRANSLATIONS, isRtlLanguage, pickLang, type Language } from '../i18n/translations';
 import { getExactViolationLabel, getExactViolationTags } from '../utils/violationLabel';
 import { PatrolRobotSvgIcon, UaeLicensePlate } from './UaePlateAndDossier';
+import { authFetch } from '../utils/authClient';
 
 interface InspectionCasesViewProps {
   state: ParkingHubState;
@@ -39,6 +40,7 @@ interface InspectionCasesViewProps {
     payload: {
       decision: 'confirm' | 'reject' | 'defer';
       correctedPlate?: string;
+      violationType?: InspectionCase['violationType'];
       notes?: string;
     }
   ) => Promise<void>;
@@ -479,6 +481,9 @@ export function InspectionCasesView({
   };
 
   const [verifyingPlate, setVerifyingPlate] = useState(false);
+  const [violationTypeInput, setViolationTypeInput] =
+    useState<InspectionCase['violationType']>('Non-payment');
+  const [updatingViolationType, setUpdatingViolationType] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -499,10 +504,69 @@ export function InspectionCasesView({
   useEffect(() => {
     if (selectedCase) {
       setPlateInput(selectedCase.plate);
+      setViolationTypeInput(selectedCase.violationType);
       setNotesInput(selectedCase.notes || '');
       setVerifyFeedback(null);
     }
-  }, [selectedCase?.id, selectedCase?.plate]);
+  }, [selectedCase?.id, selectedCase?.plate, selectedCase?.violationType]);
+
+  const getConfiguredFineForType = (vType: InspectionCase['violationType']): number => {
+    const f =
+      state.configs?.find((cfg) => cfg.id === state.activeConfigId)?.fines ||
+      state.configs?.[0]?.fines;
+    if (!f) {
+      if (vType === 'POD misuse') return 1000;
+      if (vType === 'Restricted zone' || vType === 'Double parking') return 500;
+      if (vType === 'EV non-charging') return 200;
+      if (vType === 'Overstay') return 100;
+      return 150;
+    }
+    switch (vType) {
+      case 'Overstay':
+        return f.overstayAed;
+      case 'POD misuse':
+        return f.podMisuseAed;
+      case 'EV non-charging':
+        return f.evNonChargingAed;
+      case 'Restricted zone':
+      case 'Double parking':
+        return f.restrictedZoneAed;
+      default:
+        return f.nonPaymentAed;
+    }
+  };
+
+  const handleUpdateViolationType = async () => {
+    if (!selectedCase || selectedCase.stage === 'rejected') return;
+    if (violationTypeInput === selectedCase.violationType) return;
+    setUpdatingViolationType(true);
+    setAuditNotice(null);
+    try {
+      const res = await authFetch(
+        `/api/hub/cases/${encodeURIComponent(selectedCase.id)}/violation-type`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            violationType: violationTypeInput,
+            notes: notesInput.trim() || undefined,
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Update failed (HTTP ${res.status})`);
+      setAuditNotice(
+        isAr
+          ? `تم تحديث نوع المخالفة إلى "${violationTypeInput}" وتعديل الغرامة إلى ${data.fineAed} درهم وحالة الموقف تلقائياً.`
+          : `Alert type updated to "${violationTypeInput}" — fine adjusted to AED ${data.fineAed} and bay status synced.`
+      );
+      await onRefreshState?.();
+    } catch (err) {
+      setAuditNotice(err instanceof Error ? err.message : 'Unable to update violation type');
+    } finally {
+      setUpdatingViolationType(false);
+    }
+  };
 
   const handleVerifyCasePlateFromPhoto = async (applyToCase: boolean) => {
     if (!selectedCase) return;
@@ -607,6 +671,7 @@ export function InspectionCasesView({
       await onCaseDecision(selectedCase.id, {
         decision,
         correctedPlate: plateInput.trim() || selectedCase.plate,
+        violationType: violationTypeInput,
         notes: notesInput.trim() || undefined,
       });
     } catch (err) {
@@ -1357,17 +1422,70 @@ export function InspectionCasesView({
               ) : null}
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                {t.inspNotesLabel}
-              </label>
-              <input
-                type="text"
-                value={notesInput}
-                onChange={(e) => setNotesInput(e.target.value)}
-                placeholder={t.inspNotesPlaceholder}
-                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  {isAr ? 'تصحيح نوع المخالفة (حسب التنبيه)' : 'Violation / Alert Type Correction'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={violationTypeInput}
+                    disabled={selectedCase.stage === 'rejected' || updatingViolationType}
+                    onChange={(e) =>
+                      setViolationTypeInput(e.target.value as InspectionCase['violationType'])
+                    }
+                    className="flex-1 min-w-0 px-3 py-2 text-xs font-semibold rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:opacity-60"
+                  >
+                    {(
+                      [
+                        'Non-payment',
+                        'Overstay',
+                        'POD misuse',
+                        'EV non-charging',
+                        'Restricted zone',
+                        'Double parking',
+                      ] as InspectionCase['violationType'][]
+                    ).map((vt) => (
+                      <option key={vt} value={vt}>
+                        {vt} · AED {getConfiguredFineForType(vt)}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedCase.stage !== 'rejected' &&
+                    violationTypeInput !== selectedCase.violationType && (
+                      <button
+                        type="button"
+                        disabled={updatingViolationType}
+                        onClick={() => void handleUpdateViolationType()}
+                        className="px-3 py-2 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        {updatingViolationType
+                          ? '...'
+                          : isAr
+                            ? 'تطبيق التعديل'
+                            : 'Apply Type'}
+                      </button>
+                    )}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {isAr
+                    ? `الغرامة المرتبطة تلقائياً: ${getConfiguredFineForType(violationTypeInput)} درهم`
+                    : `Auto-adjusted fine & bay rule: AED ${getConfiguredFineForType(violationTypeInput)}`}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  {t.inspNotesLabel}
+                </label>
+                <input
+                  type="text"
+                  value={notesInput}
+                  onChange={(e) => setNotesInput(e.target.value)}
+                  placeholder={t.inspNotesPlaceholder}
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
             </div>
           </div>
 
@@ -1769,6 +1887,50 @@ export function InspectionCasesView({
                 </button>
               )}
 
+              {/* Separate Violation Types Quick Pill Bar (mirrored with Inspector System) */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                {(
+                  [
+                    'ALL',
+                    'Non-payment',
+                    'Overstay',
+                    'POD misuse',
+                    'EV non-charging',
+                    'Restricted zone',
+                    'Double parking',
+                  ] as Array<'ALL' | InspectionCase['violationType']>
+                ).map((vt) => {
+                  const vtCount =
+                    vt === 'ALL'
+                      ? state.cases.length
+                      : state.cases.filter((c) => c.violationType === vt).length;
+                  const activeVt = violationFilter === vt;
+                  return (
+                    <button
+                      key={vt}
+                      type="button"
+                      onClick={() => setViolationFilter(vt)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        activeVt
+                          ? vt === 'ALL'
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                            : 'bg-rose-600 text-white shadow-xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      <span>{vt === 'ALL' ? (isAr ? 'الكل' : 'All Types') : vt}</span>
+                      <span
+                        className={`px-1 rounded-full font-mono text-[9px] ${
+                          activeVt ? 'bg-white/20 text-white dark:text-slate-900' : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {vtCount}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Zone + Violation Type + Sort Alert Filters */}
               <div className="grid grid-cols-3 gap-1.5">
                 <div className="relative">
@@ -1831,6 +1993,8 @@ export function InspectionCasesView({
                 filteredCases.map((item) => {
                   const active = selectedCase?.id === item.id;
                   const violationAlert = isViolationAlert(item);
+                  const cardThumbUrl =
+                    item.initialObservation?.imageUrl || item.repeatObservation?.imageUrl || '';
 
                   const cardBtn = (
                     <button
@@ -1851,7 +2015,7 @@ export function InspectionCasesView({
                     >
                       <div className="flex items-center justify-between text-xs gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                          <span className="px-1.5 py-0.5 rounded-md bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300 font-mono text-[10.5px] font-extrabold tabular-nums">
                             {item.id}
                           </span>
                           {item.rmsMeta && (
@@ -1865,7 +2029,7 @@ export function InspectionCasesView({
                             violationAlert
                               ? 'text-[#E11D48] dark:text-rose-400'
                               : item.stage === 'rejected'
-                                ? 'text-emerald-600 dark:text-emerald-400'
+                                ? 'text-slate-500 dark:text-slate-400'
                                 : 'text-amber-600 dark:text-amber-400'
                           }`}
                         >
@@ -1887,16 +2051,16 @@ export function InspectionCasesView({
 
                       <div className="mt-2 flex items-center justify-between gap-2 text-xs">
                         <span
-                          className={
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold ${
                             violationAlert
-                              ? 'font-bold text-rose-700 dark:text-rose-300'
-                              : 'text-slate-600 dark:text-slate-400'
-                          }
+                              ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
                         >
                           {getExactViolationLabel(item, undefined, lang)}
                         </span>
                         <div className="flex items-center gap-2">
-                          {typeof item.fineAed === 'number' && (
+                          {item.stage !== 'rejected' && typeof item.fineAed === 'number' && item.fineAed > 0 && (
                             <span className="font-mono text-[10.5px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
                               AED {item.fineAed}
                             </span>
@@ -1908,6 +2072,19 @@ export function InspectionCasesView({
                           )}
                         </div>
                       </div>
+
+                      {cardThumbUrl && (
+                        <div className="mt-2 relative rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700/80 bg-slate-950 h-20">
+                          <img
+                            src={cardThumbUrl}
+                            alt={`Evidence ${item.id}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute bottom-1 start-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9px] font-bold">
+                            {item.id} · {item.violationType}
+                          </span>
+                        </div>
+                      )}
                     </button>
                   );
 

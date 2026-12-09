@@ -243,6 +243,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [archiveSearchPrefill, setArchiveSearchPrefill] = useState<string>('');
   const [scannerResetKey, setScannerResetKey] = useState<number>(0);
   const [logFilter, setLogFilter] = useState<'all' | 'approved' | 'rejected' | 'pending' | 'tasks'>('all');
+  const [logViolationTypeFilter, setLogViolationTypeFilter] = useState<'ALL' | InspectionCase['violationType']>('ALL');
 
   const saveVehicleArchiveRecord = useCallback(
     (entry: Omit<InspectedVehicleRecord, 'id' | 'inspectedAt'> & { id?: string; inspectedAt?: string }) => {
@@ -2925,7 +2926,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             const pendingCitations = recentCitations.filter(
               (c) => c.stage !== 'confirmed' && c.stage !== 'rejected'
             );
-            const visibleCitations =
+            const statusFilteredCitations =
               logFilter === 'approved'
                 ? approvedCitations
                 : logFilter === 'rejected'
@@ -2935,7 +2936,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     : logFilter === 'tasks'
                       ? []
                       : recentCitations;
-            const showTasks = logFilter === 'all' || logFilter === 'tasks';
+            const visibleCitations =
+              logViolationTypeFilter === 'ALL'
+                ? statusFilteredCitations
+                : statusFilteredCitations.filter((c) => c.violationType === logViolationTypeFilter);
+            const showTasks = (logFilter === 'all' || logFilter === 'tasks') && logViolationTypeFilter === 'ALL';
+            const violationTypeList: InspectionCase['violationType'][] = [
+              'Non-payment',
+              'Overstay',
+              'POD misuse',
+              'EV non-charging',
+              'Restricted zone',
+              'Double parking',
+            ];
 
             return (
               <div className="space-y-4">
@@ -2998,6 +3011,49 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       );
                     })}
                   </div>
+
+                  {/* Separate Violation Types Filter Strip */}
+                  {logFilter !== 'tasks' && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setLogViolationTypeFilter('ALL')}
+                        className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          logViolationTypeFilter === 'ALL'
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        <span>{pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' })}</span>
+                        <span className="font-mono text-[9.5px] opacity-80">{statusFilteredCitations.length}</span>
+                      </button>
+                      {violationTypeList.map((vt) => {
+                        const vtCount = statusFilteredCitations.filter((c) => c.violationType === vt).length;
+                        const activeVt = logViolationTypeFilter === vt;
+                        return (
+                          <button
+                            key={vt}
+                            type="button"
+                            onClick={() => setLogViolationTypeFilter(vt)}
+                            className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              activeVt
+                                ? 'bg-rose-600 text-white shadow-xs'
+                                : 'bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-950/60'
+                            }`}
+                          >
+                            <span>{vt}</span>
+                            <span
+                              className={`px-1 rounded-full font-mono text-[9.5px] ${
+                                activeVt ? 'bg-white/20 text-white' : 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              {vtCount}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Responsive Grid of Field Citations (Approved / Rejected / Under Review) */}
@@ -3062,9 +3118,13 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                             )}
                           </div>
 
-                          <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            {c.violationType}
-                            {c.notes ? ` · ${c.notes}` : ''}
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/12 text-rose-700 dark:text-rose-300 font-extrabold text-[11px]">
+                              {c.violationType}
+                            </span>
+                            {c.notes && (
+                              <span className="text-slate-600 dark:text-slate-400 truncate">{c.notes}</span>
+                            )}
                           </div>
 
                           {isRejected && c.decisionBy && (
@@ -3076,12 +3136,41 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                             </div>
                           )}
 
-                          {c.initialObservation?.imageUrl && (
-                            <img
-                              src={c.initialObservation.imageUrl}
-                              alt={`Evidence ${c.id}`}
-                              className="w-full max-h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
-                            />
+                          {/* Per-Violation Dedicated Evidence Photos */}
+                          {(c.initialObservation?.imageUrl || c.repeatObservation?.imageUrl) && (
+                            <div
+                              className={`grid gap-2 ${
+                                c.initialObservation?.imageUrl && c.repeatObservation?.imageUrl
+                                  ? 'grid-cols-2'
+                                  : 'grid-cols-1'
+                              }`}
+                            >
+                              {c.initialObservation?.imageUrl && (
+                                <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950">
+                                  <img
+                                    src={c.initialObservation.imageUrl}
+                                    alt={`Evidence ${c.id}`}
+                                    className="w-full h-36 object-cover"
+                                  />
+                                  <span className="absolute bottom-1.5 start-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9px] font-bold">
+                                    {c.id} · {pickLang(lang, { en: 'Evidence', ar: 'إثبات' })}
+                                  </span>
+                                </div>
+                              )}
+                              {c.repeatObservation?.imageUrl &&
+                                c.repeatObservation.imageUrl !== c.initialObservation?.imageUrl && (
+                                  <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950">
+                                    <img
+                                      src={c.repeatObservation.imageUrl}
+                                      alt={`Repeat Evidence ${c.id}`}
+                                      className="w-full h-36 object-cover"
+                                    />
+                                    <span className="absolute bottom-1.5 start-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9px] font-bold">
+                                      {c.id} · {pickLang(lang, { en: 'Re-Inspect', ar: 'إعادة الفحص' })}
+                                    </span>
+                                  </div>
+                                )}
+                            </div>
                           )}
                         </div>
                       );

@@ -254,6 +254,7 @@ export default function App() {
     payload: {
       decision: 'confirm' | 'reject' | 'defer';
       correctedPlate?: string;
+      violationType?: ParkingHubState['cases'][number]['violationType'];
       notes?: string;
     }
   ) => {

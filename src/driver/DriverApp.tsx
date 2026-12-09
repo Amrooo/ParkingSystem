@@ -555,6 +555,35 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     );
   }, [data, myPlatesSet, nowMs]);
 
+  const expiredParkingSessions = useMemo(() => {
+    if (!data) return [];
+    const activePlates = new Set(activeParkingSessions.map((s) => s.plate.toUpperCase()));
+    const twelveHoursMs = 12 * 3600_000;
+    const seen = new Set<string>();
+    return data.paymentsPermits.filter((p) => {
+      if (p.type !== 'Active Session') return false;
+      const plateUpper = p.plate.toUpperCase();
+      if (!myPlatesSet.has(plateUpper)) return false;
+      if (activePlates.has(plateUpper)) return false;
+      const untilMs = new Date(p.validUntil).getTime();
+      const isExpiredNow = p.status === 'expired' || untilMs <= nowMs;
+      if (!isExpiredNow) return false;
+      const stillParked = data.spaces.some(
+        (s) => s.status !== 'free' && s.plate && s.plate.toUpperCase() === plateUpper
+      );
+      const recentlyExpired = Number.isFinite(untilMs) && nowMs - untilMs <= twelveHoursMs;
+      if (!stillParked && !recentlyExpired) return false;
+      if (seen.has(plateUpper)) return false;
+      seen.add(plateUpper);
+      return true;
+    });
+  }, [data, myPlatesSet, activeParkingSessions, nowMs]);
+
+  const displayedParkingSessions = useMemo(
+    () => [...activeParkingSessions, ...expiredParkingSessions],
+    [activeParkingSessions, expiredParkingSessions]
+  );
+
   const myUnpaidCases = useMemo(() => {
     if (!data) return [];
     return data.cases.filter((c) => {
@@ -1650,10 +1679,6 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 if (n.category === 'citation' || n.category === 'appeal') {
                   setActiveTab('activity');
                   setActivitySubTab('fines');
-                } else if (n.category === 'grace_followup') {
-                  if (n.plate) setSelectedPlate(n.plate);
-                  if (n.zoneId) setSelectedZoneId(n.zoneId);
-                  setActiveTab('book');
                 } else {
                   setActiveTab('activity');
                   setActivitySubTab('ongoing');
@@ -1926,8 +1951,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 </section>
 
-                {/* Perforated QR Parking Ticket Card (Shown when actively parked) */}
-                {activeParkingSessions.map((session) => {
+                {/* Perforated QR Parking Ticket Card (Active & Expired Tickets) */}
+                {displayedParkingSessions.map((session) => {
                   const zone = data.zones.find((z) => z.id === session.zoneId);
                   const parkedBay = data.spaces.find(
                     (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
@@ -2069,49 +2094,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 )}
 
-                {/* RMS Robot / ANPR Auto-Detected Bay Grace-Period Action Card */}
-                {detectedUnpaidBays.map((bay) => {
-                  const zone = data.zones.find((z) => z.id === bay.zoneId);
-                  return (
-                    <div
-                      key={`detected-${bay.id}`}
-                      className="bg-amber-50 dark:bg-amber-950/35 rounded-2xl border border-amber-300/90 dark:border-amber-800/70 p-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          <Radar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                          <span className="truncate">
-                            {isAr
-                              ? `تم رصد مركبتك ${bay.plate} في الموقف ${bay.code}`
-                              : `${bay.plate} detected in Bay ${bay.code}`}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-amber-800 dark:text-amber-300 truncate">
-                          {zone?.name || bay.zoneId} · {bay.sourceSystem} ·{' '}
-                          {isAr
-                            ? `فترة سماح ${zone?.gracePeriodMinutes ?? 10} د — ادفع الآن لتجنب المخالفة`
-                            : `${zone?.gracePeriodMinutes ?? 10}m grace window — pay now to clear`}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (bay.plate) {
-                            setSelectedPlate(bay.plate);
-                            setCustomPlateMode(false);
-                          }
-                          setSelectedZoneId(bay.zoneId);
-                          setSelectedBayId(bay.id);
-                          setBookingMode('now');
-                          setActiveTab('book');
-                        }}
-                        className="min-h-[44px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        {isAr ? `سداد ${bay.code}` : `Pay Bay ${bay.code}`}
-                      </button>
-                    </div>
-                  );
-                })}
+                {/* Grace period alerts are strictly internal to Operations, Admin & Field Inspector */}
 
                 {/* Compact Live Network & RMS Patrol Summary Strip */}
                 <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -2826,10 +2809,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </button>
                 </div>
 
-                {/* Subtab 1: Ongoing Bookings */}
+                {/* Subtab 1: Ongoing & Expired Bookings */}
                 {activitySubTab === 'ongoing' && (
                   <div className="space-y-3">
-                    {activeParkingSessions.length === 0 ? (
+                    {displayedParkingSessions.length === 0 ? (
                       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-3">
                         <NavParkIcon active className="w-8 h-8 text-[#4A9F72] mx-auto" />
                         <div className="text-sm font-bold text-slate-900 dark:text-white">
@@ -2849,7 +2832,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         </button>
                       </div>
                     ) : (
-                      activeParkingSessions.map((session) => {
+                      displayedParkingSessions.map((session) => {
                         const zone = data.zones.find((z) => z.id === session.zoneId);
                         const parkedBay = data.spaces.find(
                           (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
@@ -3301,17 +3284,21 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             </h2>
                             <span
                               className={`text-xs font-semibold ${
-                                livePayment?.paymentStatus === 'unpaid'
+                                livePayment?.paymentStatus === 'unpaid' || livePayment?.paymentStatus === 'expired'
                                   ? 'text-rose-600'
                                   : livePayment?.paymentStatus === 'paid' || livePayment?.paymentStatus === 'permit'
                                     ? 'text-[#4A9F72]'
                                     : 'text-slate-500'
                               }`}
                             >
-                              {livePayment?.paymentLabel ||
-                                (matchedPermit
-                                  ? `${matchedPermit.type} · ${matchedPermit.zoneId}`
-                                  : isAr ? 'دفع عند الوقوف' : 'Pay-as-you-go')}
+                              {livePayment?.paymentStatus === 'expired'
+                                ? isAr
+                                  ? 'تذكرة منتهية'
+                                  : 'Expired Ticket'
+                                : livePayment?.paymentLabel ||
+                                  (matchedPermit
+                                    ? `${matchedPermit.type} · ${matchedPermit.zoneId}`
+                                    : isAr ? 'دفع عند الوقوف' : 'Pay-as-you-go')}
                             </span>
                           </div>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
@@ -3327,11 +3314,45 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           const activeVehSession = activeParkingSessions.find(
                             (s) => s.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase() === vehNorm
                           );
+                          const expiredVehSession = expiredParkingSessions.find(
+                            (s) => s.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase() === vehNorm
+                          );
                           const unpaidVehFine = myUnpaidCases.find(
                             (c) => c.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase() === vehNorm
                           );
                           return (
                             <div className="space-y-2.5">
+                              {/* Expired Ticket Alert Controls Right on Vehicle Card */}
+                              {!activeVehSession && expiredVehSession && (
+                                <div className="p-3 rounded-2xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800/70 space-y-2">
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="font-extrabold text-rose-700 dark:text-rose-300">
+                                      {isAr ? 'تذكرة الوقوف منتهية الصلاحية' : 'Parking Ticket Expired'}
+                                    </span>
+                                    <span className="font-mono font-bold text-rose-700 dark:text-rose-300">
+                                      {expiredVehSession.zoneId}
+                                    </span>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleExtendSession(focusedVehicle.plate, 60)}
+                                      className="min-h-[40px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAr ? 'تجديد +1 ساعة' : 'Renew +1h'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleStopSession(focusedVehicle.plate)}
+                                      className="min-h-[40px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAr ? 'مغادرة الموقف' : 'Leave Bay'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
                               {/* Live Active Session Controls Right on Vehicle Card */}
                               {activeVehSession && (
                                 <div className="p-3 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/70 space-y-2">

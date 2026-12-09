@@ -1487,7 +1487,7 @@ export function YandexGeoNetworkMap({
       const ent = entities.find((e) => e.id === z.entityId);
       const col = ent?.colorHex || '#0054A6';
       const isFocused = focusedZoneId === z.id;
-      const zSpaces = spaces.filter((s) => s.zoneId === z.id);
+      const zSpaces = spaces.filter((s) => s.zoneId === z.id && s.type !== 'Restricted');
       const freeCount = zSpaces.filter((s) => s.status === 'free').length;
 
       const boundaryLayers = z.gpkgLayers?.filter((l) => l.role === 'boundary') ?? [];
@@ -1547,10 +1547,23 @@ export function YandexGeoNetworkMap({
         sp.status === 'free'
           ? { dot: '#10B981', text: '#6EE7B7', label: isAr ? 'شاغر' : 'Free' }
           : sp.status === 'violation'
-            ? { dot: '#F43F5E', text: '#FDA4AF', label: isAr ? 'مخالفة' : 'Violation' }
-            : sp.status === 'awaiting_review'
-              ? { dot: '#F59E0B', text: '#FCD34D', label: isAr ? 'قيد المراجعة' : 'Awaiting Review' }
-              : { dot: '#38BDF8', text: '#7DD3FC', label: isAr ? 'مشغول' : 'Occupied' };
+            ? {
+                dot: '#F43F5E',
+                text: '#FDA4AF',
+                label:
+                  sp.paymentStatus === 'expired'
+                    ? isAr
+                      ? 'تذكرة منتهية · مخالفة'
+                      : 'Expired · Violation'
+                    : isAr
+                      ? 'مخالفة'
+                      : 'Violation',
+              }
+            : sp.paymentStatus === 'expired'
+              ? { dot: '#EA580C', text: '#FDBA74', label: isAr ? 'تذكرة منتهية' : 'Expired Ticket' }
+              : sp.status === 'awaiting_review'
+                ? { dot: '#F59E0B', text: '#FCD34D', label: isAr ? 'قيد المراجعة' : 'Awaiting Review' }
+                : { dot: '#38BDF8', text: '#7DD3FC', label: isAr ? 'مشغول' : 'Occupied' };
       const rmsTag =
         sp.rmsSlotId && sp.rmsSlotId !== sp.code
           ? `<span style="font-family:'JetBrains Mono',monospace;font-size:9.5px;color:#94A3B8">· ${escapeHtml(sp.rmsSlotId)}</span>`
@@ -1588,14 +1601,18 @@ export function YandexGeoNetworkMap({
 
     for (const sp of visibleBays) {
       if (typeof sp.lat !== 'number' || typeof sp.lng !== 'number') continue;
+      // Only draw status dots on actual parking slots — never on restricted zones/areas
+      if (sp.type === 'Restricted') continue;
       const dotColor =
         sp.status === 'free'
           ? '#10B981'
           : sp.status === 'violation'
             ? '#E11D48'
-            : sp.status === 'awaiting_review'
-              ? '#F59E0B'
-              : '#0284C7';
+            : sp.paymentStatus === 'expired'
+              ? '#EA580C'
+              : sp.status === 'awaiting_review'
+                ? '#F59E0B'
+                : '#0284C7';
       const slotTipHtml = buildSlotTooltipHtml(sp);
       if (sp.status !== 'free' && sp.vehicleBbox && sp.vehicleBbox.length >= 3) {
         const bLat = sp.vehicleBbox.reduce((sum, p) => sum + p.lat, 0) / sp.vehicleBbox.length;
@@ -1640,9 +1657,9 @@ export function YandexGeoNetworkMap({
       }
       const cm = L.circleMarker([sp.lat, sp.lng], {
         pane: 'bayHitPane',
-        radius: zoomLevel >= 19 ? 8 : 6.5,
+        radius: zoomLevel >= 19 ? 4.8 : 3.8,
         color: '#FFFFFF',
-        weight: 2,
+        weight: 1.4,
         fillColor: dotColor,
         fillOpacity: 0.96,
       })
@@ -1918,10 +1935,23 @@ export function YandexGeoNetworkMap({
               matchedSpace.status === 'free'
                 ? { slot: '#10B981', text: '#6EE7B7', label: isAr ? 'شاغر' : 'Free' }
                 : matchedSpace.status === 'violation'
-                  ? { slot: '#E11D48', text: '#FDA4AF', label: isAr ? 'مخالفة' : 'Violation' }
-                  : matchedSpace.status === 'awaiting_review'
-                    ? { slot: '#F59E0B', text: '#FCD34D', label: isAr ? 'قيد المراجعة' : 'Awaiting Review' }
-                    : { slot: '#0284C7', text: '#7DD3FC', label: isAr ? 'مشغول' : 'Occupied' };
+                  ? {
+                      slot: '#E11D48',
+                      text: '#FDA4AF',
+                      label:
+                        matchedSpace.paymentStatus === 'expired'
+                          ? isAr
+                            ? 'تذكرة منتهية · مخالفة'
+                            : 'Expired · Violation'
+                          : isAr
+                            ? 'مخالفة'
+                            : 'Violation',
+                    }
+                  : matchedSpace.paymentStatus === 'expired'
+                    ? { slot: '#EA580C', text: '#FDBA74', label: isAr ? 'تذكرة منتهية' : 'Expired Ticket' }
+                    : matchedSpace.status === 'awaiting_review'
+                      ? { slot: '#F59E0B', text: '#FCD34D', label: isAr ? 'قيد المراجعة' : 'Awaiting Review' }
+                      : { slot: '#0284C7', text: '#7DD3FC', label: isAr ? 'مشغول' : 'Occupied' };
             const rmsTag =
               matchedSpace.rmsSlotId && matchedSpace.rmsSlotId !== matchedSpace.code
                 ? `<span style="font-family:'JetBrains Mono',monospace;font-size:9.5px;color:#94A3B8">· ${escapeHtml(matchedSpace.rmsSlotId)}</span>`
@@ -1990,7 +2020,7 @@ export function YandexGeoNetworkMap({
               !isRestricted && (isBoundary || isSubZone || /boundary/i.test(tblLower));
 
             const strokeColor = isRestricted
-              ? '#DC2626'
+              ? '#64748B'
               : isWalkable
                 ? '#0D9488'
                 : isSubZone
@@ -2002,10 +2032,10 @@ export function YandexGeoNetworkMap({
               {
                 pane: 'gpkgVectorPane',
                 color: strokeColor,
-                weight: isRestricted ? 2.6 : isBoundary || isSubZone ? 2.2 : 1.8,
+                weight: isRestricted ? 2.4 : isBoundary || isSubZone ? 2.2 : 1.8,
                 dashArray: isRestricted ? '6 4' : isWalkable ? '4 4' : isSubZone ? '8 5' : undefined,
-                fillColor: strokeColor,
-                fillOpacity: isRestricted ? 0.28 : isWalkable ? 0.18 : isSubZone ? 0.06 : 0.14,
+                fillColor: isRestricted ? '#94A3B8' : strokeColor,
+                fillOpacity: isRestricted ? 0.3 : isWalkable ? 0.18 : isSubZone ? 0.06 : 0.14,
                 interactive: !isContainerOverlay,
               }
             )
@@ -2022,7 +2052,7 @@ export function YandexGeoNetworkMap({
                 className: '',
                 iconSize: [110, 20],
                 iconAnchor: [55, 10],
-                html: `<div style="display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:2px 6px;border-radius:6px;background:rgba(220,38,38,0.92);color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(220,38,38,0.35);border:1px solid rgba(255,255,255,0.6);">${escapeHtml(tagText)}</div>`,
+                html: `<div style="display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:2px 6px;border-radius:6px;background:rgba(71,85,105,0.92);color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(51,65,85,0.35);border:1px solid rgba(255,255,255,0.65);">${escapeHtml(tagText)}</div>`,
               });
               L.marker([cLat, cLng], { icon: rIcon, pane: 'gpkgMarkerPane', interactive: true })
                 .bindTooltip(tip, { direction: 'top', opacity: 1, className: 'saaed-map-tooltip' })
@@ -2081,12 +2111,12 @@ export function YandexGeoNetworkMap({
             L.marker([pt.lat, pt.lng], { icon: dockIcon, pane: 'gpkgMarkerPane' })
               .bindTooltip(tip, { direction: 'top', opacity: 1, className: 'saaed-map-tooltip' })
               .addTo(gpkgGroup);
-          } else {
+          } else if (layer.role === 'slots') {
             L.circleMarker([pt.lat, pt.lng], {
               pane: 'gpkgMarkerPane',
-              radius: 6,
+              radius: 4.2,
               color: '#FFFFFF',
-              weight: 2,
+              weight: 1.4,
               fillColor: layer.colorHex,
               fillOpacity: 0.96,
             })
@@ -2198,7 +2228,7 @@ export function YandexGeoNetworkMap({
                 const isVis = !hiddenSet.has(key);
                 const tblLower = layer.tableName.toLowerCase();
                 const semanticColor = /restrict|no_park|forbid|hydrant|fire/i.test(tblLower)
-                  ? '#DC2626'
+                  ? '#64748B'
                   : /walk|pedest|cross/i.test(tblLower)
                     ? '#0D9488'
                     : /parking_zone|subzone/i.test(tblLower)

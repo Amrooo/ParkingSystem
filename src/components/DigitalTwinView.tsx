@@ -349,11 +349,12 @@ export function DigitalTwinView({
   }, [livePatrolSim]);
 
   const counts = useMemo(() => {
-    const free = state.spaces.filter((s) => s.status === 'free').length;
-    const occupied = state.spaces.filter((s) => s.status === 'occupied').length;
+    const parkable = state.spaces.filter((s) => s.type !== 'Restricted');
+    const free = parkable.filter((s) => s.status === 'free').length;
+    const occupied = parkable.filter((s) => s.status === 'occupied').length;
     const review = state.spaces.filter((s) => s.status === 'awaiting_review').length;
     const violation = state.spaces.filter((s) => s.status === 'violation').length;
-    return { total: state.spaces.length, free, occupied, review, violation };
+    return { total: parkable.length, free, occupied, review, violation };
   }, [state.spaces]);
 
   const filteredSpaces = useMemo(() => {
@@ -1665,7 +1666,9 @@ export function DigitalTwinView({
                     ) : (
                       /* PARKING ZONE CARDS (Each represents a complete Parking Zone & opens that zone separately) */
                       state.zones.map((zone) => {
-                        const zSpaces = state.spaces.filter((s) => s.zoneId === zone.id);
+                        const zSpaces = state.spaces.filter(
+                          (s) => s.zoneId === zone.id && s.type !== 'Restricted'
+                        );
                         const freeCount = zSpaces.filter((s) => s.status === 'free').length;
                         const paidCount = zSpaces.filter((s) => s.status === 'occupied').length;
                         const alertCount = zSpaces.filter(
@@ -2125,7 +2128,9 @@ export function DigitalTwinView({
                   <div className="bg-white/92 dark:bg-slate-900/92 backdrop-blur-2xl backdrop-saturate-150 rounded-[24px] p-3.5 flex flex-col flex-1 min-h-0 overflow-hidden">
                   {selectedZoneEntity ? (
                     (() => {
-                      const zSpaces = state.spaces.filter((s) => s.zoneId === selectedZoneEntity.id);
+                      const zSpaces = state.spaces.filter(
+                        (s) => s.zoneId === selectedZoneEntity.id && s.type !== 'Restricted'
+                      );
                       const freeCount = zSpaces.filter((s) => s.status === 'free').length;
                       const paidCount = zSpaces.filter((s) => s.status === 'occupied').length;
                       const graceCount = zSpaces.filter((s) => s.status === 'awaiting_review').length;
@@ -2285,7 +2290,7 @@ export function DigitalTwinView({
                                     const isDock = /dock|station|robot/i.test(tbl);
                                     const isSubZone = /parking_zone|subzone/i.test(tbl);
                                     const dotColor = isRestricted
-                                      ? '#DC2626'
+                                      ? '#64748B'
                                       : isWalk
                                         ? '#0D9488'
                                         : isDock || isSubZone
@@ -2362,17 +2367,19 @@ export function DigitalTwinView({
                                 const badgeClass =
                                   sp.status === 'violation'
                                     ? 'bg-rose-500/15 border-rose-500/50 text-[#BE123C] dark:text-rose-300 hover:bg-rose-500/25'
-                                    : sp.status === 'awaiting_review'
-                                      ? 'bg-amber-500/15 border-amber-500/50 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25'
-                                      : sp.status === 'occupied'
-                                        ? 'bg-sky-500/15 border-sky-500/45 text-[#0054A6] dark:text-sky-300 hover:bg-sky-500/25'
-                                        : 'bg-emerald-500/15 border-emerald-500/45 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25';
+                                    : sp.paymentStatus === 'expired'
+                                      ? 'bg-orange-500/15 border-orange-500/55 text-orange-700 dark:text-orange-300 hover:bg-orange-500/25'
+                                      : sp.status === 'awaiting_review'
+                                        ? 'bg-amber-500/15 border-amber-500/50 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25'
+                                        : sp.status === 'occupied'
+                                          ? 'bg-sky-500/15 border-sky-500/45 text-[#0054A6] dark:text-sky-300 hover:bg-sky-500/25'
+                                          : 'bg-emerald-500/15 border-emerald-500/45 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25';
                                 return (
                                   <button
                                     key={sp.id}
                                     type="button"
                                     onClick={() => setSelectedEntity({ kind: 'space', id: sp.id })}
-                                    title={`${sp.code} · ${sp.type}${sp.plate ? ` · ${sp.plate}` : ''}`}
+                                    title={`${sp.code} · ${sp.type}${sp.plate ? ` · ${sp.plate}` : ''}${sp.paymentStatus === 'expired' ? ' · Expired Ticket' : ''}`}
                                     className={`py-1.5 px-1 rounded-lg border text-[10px] font-mono font-bold transition-all cursor-pointer flex items-center justify-center gap-0.5 ${badgeClass}`}
                                   >
                                     <span>{sp.code}</span>
@@ -2595,12 +2602,18 @@ export function DigitalTwinView({
                           ) : (
                             <span
                               className={`px-2 py-0.5 rounded-md text-[11px] font-bold capitalize ${
-                                selectedSpace.paymentStatus === 'unpaid'
-                                  ? 'bg-rose-500/10 text-[#E11D48] dark:text-rose-300'
-                                  : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                selectedSpace.paymentStatus === 'unpaid' || selectedSpace.paymentStatus === 'expired'
+                                  ? 'bg-rose-500/15 text-[#E11D48] dark:text-rose-300'
+                                  : selectedSpace.paymentStatus === 'grace_period'
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                               }`}
                             >
-                              {selectedSpace.paymentStatus.replace('_', ' ')}
+                              {selectedSpace.paymentStatus === 'expired'
+                                ? isAr
+                                  ? 'تذكرة منتهية'
+                                  : 'Expired Ticket'
+                                : selectedSpace.paymentStatus.replace('_', ' ')}
                             </span>
                           )}
                         </div>

@@ -1129,10 +1129,16 @@ export function SlotVehicleProfileModal({
                         className={`font-mono text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-md ${
                           space.paymentStatus === 'paid' || space.paymentStatus === 'permit'
                             ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                            : space.paymentStatus === 'expired' || space.paymentStatus === 'unpaid'
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                              : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
                         }`}
                       >
-                        {space.paymentStatus.replace('_', ' ')}
+                        {space.paymentStatus === 'expired'
+                          ? isAr
+                            ? 'تذكرة منتهية'
+                            : 'EXPIRED TICKET'
+                          : space.paymentStatus.replace('_', ' ')}
                       </span>
                     </div>
                   </div>

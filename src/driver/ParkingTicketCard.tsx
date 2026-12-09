@@ -21,9 +21,20 @@ export interface ParkingTicketData {
   statusLabel?: string;
 }
 
-function formatCountdown(targetIso: string, nowMs: number): { label: string; pct: number; expired: boolean } {
+function formatCountdown(targetIso: string, nowMs: number): { label: string; pct: number; expired: boolean; overdueLabel?: string } {
   const diff = new Date(targetIso).getTime() - nowMs;
-  if (diff <= 0) return { label: '00:00:00', pct: 0, expired: true };
+  if (diff <= 0) {
+    const overdueSec = Math.max(1, Math.floor(Math.abs(diff) / 1000));
+    const overdueHrs = Math.floor(overdueSec / 3600);
+    const overdueMins = Math.floor((overdueSec % 3600) / 60);
+    const overdueLabel =
+      overdueHrs > 0
+        ? `+${overdueHrs}h ${overdueMins}m`
+        : overdueMins > 0
+          ? `+${overdueMins}m`
+          : `+${overdueSec}s`;
+    return { label: 'EXPIRED', pct: 100, expired: true, overdueLabel };
+  }
   const totalSec = Math.floor(diff / 1000);
   const hrs = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
@@ -92,28 +103,54 @@ export function ParkingTicketCard({
     : null;
 
   return (
-    <div className="relative rounded-[26px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-visible">
-      {/* Top Emerald/Dark Ticket Header Strip */}
-      <div className="rounded-t-[25px] bg-slate-900 dark:bg-slate-950 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
+    <div
+      className={`relative rounded-[26px] bg-white dark:bg-slate-900 border shadow-sm overflow-visible ${
+        countdown.expired
+          ? 'border-rose-400/90 dark:border-rose-800 ring-1 ring-rose-500/20'
+          : 'border-slate-200/80 dark:border-slate-800'
+      }`}
+    >
+      {/* Top Header Strip — Crimson when Expired, Slate/Emerald when Active */}
+      <div
+        className={`rounded-t-[25px] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 ${
+          countdown.expired
+            ? 'bg-gradient-to-r from-rose-700 via-rose-600 to-red-700'
+            : 'bg-slate-900 dark:bg-slate-950'
+        }`}
+      >
         <div className="min-w-0 space-y-0.5">
-          <div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-400">
+          <div
+            className={`flex items-center gap-2 text-[11px] font-semibold ${
+              countdown.expired ? 'text-rose-100' : 'text-emerald-400'
+            }`}
+          >
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>{isAr ? 'تذكرة موقف رقمية معتمدة' : 'Saeed ParkPay · Parking Ticket'}</span>
+            <span>
+              {countdown.expired
+                ? isAr
+                  ? 'تذكرة موقف منتهية الصلاحية — يرجى التجديد'
+                  : 'EXPIRED TICKET · Action Required'
+                : isAr
+                  ? 'تذكرة موقف رقمية معتمدة'
+                  : 'Saeed ParkPay · Parking Ticket'}
+            </span>
           </div>
-          <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
+          <div className="flex items-center gap-2 font-mono text-xs text-white/85">
             <span className="font-bold text-white">{ticket.referenceCode}</span>
             <span aria-hidden="true">·</span>
             <span>{zone?.code || ticket.zoneId}</span>
             {ticket.bayCode && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-emerald-300 font-bold">Bay {ticket.bayCode}</span>
+                <span className={countdown.expired ? 'text-rose-100 font-bold' : 'text-emerald-300 font-bold'}>
+                  Bay {ticket.bayCode}
+                </span>
               </>
             )}
           </div>
         </div>
 
-        {/* Circular Live Countdown Timer */}
+        {/* Circular Live Countdown / Expired Indicator */}
         <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
           <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
             <circle
@@ -123,24 +160,29 @@ export function ParkingTicketCard({
               stroke="currentColor"
               strokeWidth="4.5"
               fill="none"
-              className="text-slate-700"
+              className={countdown.expired ? 'text-rose-900/60' : 'text-slate-700'}
             />
             <circle
               cx="28"
               cy="28"
               r={radius}
-              stroke="#4A9F72"
+              stroke={countdown.expired ? '#FECDD3' : '#4A9F72'}
               strokeWidth="4.5"
               strokeLinecap="round"
               fill="none"
               strokeDasharray={circ}
-              strokeDashoffset={strokeDashoffset}
+              strokeDashoffset={countdown.expired ? 0 : strokeDashoffset}
             />
           </svg>
-          <div className="absolute inset-0 flex items-center justify-center">
-            <span className="text-[9.5px] font-mono font-bold tabular-nums text-white">
-              {countdown.label}
+          <div className="absolute inset-0 flex flex-col items-center justify-center leading-tight">
+            <span className="text-[8.5px] font-mono font-extrabold tabular-nums text-white">
+              {countdown.expired ? (isAr ? 'منتهية' : 'EXPIRED') : countdown.label}
             </span>
+            {countdown.expired && countdown.overdueLabel && (
+              <span className="text-[8px] font-mono font-bold text-rose-100">
+                {countdown.overdueLabel}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -168,10 +210,16 @@ export function ParkingTicketCard({
             </div>
           </div>
           <div className="text-end">
-            <div className="text-[10px] text-slate-400">{isAr ? 'حالة الحماية' : 'Enforcement Sync'}</div>
-            <div className="font-bold text-[#4A9F72] mt-0.5">
+            <div className="text-[10px] text-slate-400">{isAr ? 'حالة التذكرة' : 'Ticket Status'}</div>
+            <div
+              className={`font-bold mt-0.5 ${
+                countdown.expired ? 'text-rose-600 dark:text-rose-400' : 'text-[#4A9F72]'
+              }`}
+            >
               {countdown.expired
-                ? isAr ? 'منتهية' : 'Expired'
+                ? isAr
+                  ? `تذكرة منتهية (${countdown.overdueLabel || 'الآن'})`
+                  : `Expired Ticket (${countdown.overdueLabel || 'Overtime'})`
                 : isScheduledFuture && startsTime
                   ? isAr ? `محجوز مسبقاً · ${startsTime}` : `Reserved · Starts ${startsTime}`
                   : ticket.statusLabel || (isAr ? 'سارية · محمي عبر الروبوت وANPR' : 'Active · RMS & ANPR Protected')}

@@ -1985,11 +1985,44 @@ let anprTotalReads = 0;
 let anprRawCorrect = 0;
 let inspectedSpacesCount = 0;
 let caseCounter = 1001;
+function violationTypeShortCode(vType?: InspectionCase['violationType']): string {
+  switch (vType) {
+    case 'Overstay':
+      return 'OV';
+    case 'POD misuse':
+      return 'POD';
+    case 'EV non-charging':
+      return 'EV';
+    case 'Restricted zone':
+      return 'RZ';
+    case 'Double parking':
+      return 'DP';
+    case 'Non-payment':
+      return 'NP';
+    default:
+      return 'GN';
+  }
+}
+
 function allocateNextCaseId(): string {
   while (cases.some((c) => c.id === `CASE-000${caseCounter}`)) {
     caseCounter += 1;
   }
   return `CASE-000${caseCounter++}`;
+}
+
+function allocateNextViolationId(
+  violationType: InspectionCase['violationType'],
+  prefix: 'FLD' | 'CASE' = 'FLD'
+): string {
+  const code = violationTypeShortCode(violationType);
+  let candidate = `${prefix}-${code}-${caseCounter}`;
+  while (cases.some((c) => c.id === candidate)) {
+    caseCounter += 1;
+    candidate = `${prefix}-${code}-${caseCounter}`;
+  }
+  caseCounter += 1;
+  return candidate;
 }
 let eventCounter = 1001;
 let anprCounter = 1001;
@@ -2251,8 +2284,9 @@ function applyConfigToSystem(cfg: ParkingSystemConfig, actor = 'Amro Ahmed') {
 }
 
 function computeState(): ParkingHubState {
-  const safeTotalSpaces = Math.max(1, spaces.length);
-  const occupiedOrViolation = spaces.filter(
+  const parkableSpaces = spaces.filter((s) => s.type !== 'Restricted');
+  const safeTotalSpaces = Math.max(1, parkableSpaces.length);
+  const occupiedOrViolation = parkableSpaces.filter(
     (s) => s.status === 'occupied' || s.status === 'awaiting_review' || s.status === 'violation'
   ).length;
   const occupancyRatePct = Math.round((occupiedOrViolation / safeTotalSpaces) * 1000) / 10;
@@ -2270,9 +2304,9 @@ function computeState(): ParkingHubState {
       settledFinesTotal
   );
 
-  // Per-zone and per-entity real-time analytics
+  // Per-zone and per-entity real-time analytics (exclude Restricted no-parking areas from parkable bay totals)
   const zoneAnalytics: ZoneAnalyticsSummary[] = zones.map((z) => {
-    const zSpaces = spaces.filter((s) => s.zoneId === z.id);
+    const zSpaces = spaces.filter((s) => s.zoneId === z.id && s.type !== 'Restricted');
     const totalBays = zSpaces.length;
     const freeBays = zSpaces.filter((s) => s.status === 'free').length;
     const paidBays = zSpaces.filter((s) => s.status === 'occupied').length;
@@ -2806,14 +2840,20 @@ function expireStaleWaitingChecks(): { expiredCases: number; expiredFollowUps: n
   return { expiredCases, expiredFollowUps };
 }
 
-function hasRecentDuplicateFine(plate: string, zoneId: string, excludeCaseId?: string): InspectionCase | undefined {
+function hasRecentDuplicateFine(
+  plate: string,
+  zoneId: string,
+  excludeCaseId?: string,
+  violationType?: InspectionCase['violationType']
+): InspectionCase | undefined {
   const fp = plateFingerprint(plate);
-  const cooldownMs = 60 * 60_000; // 60-minute duplicate fine cooldown
+  const cooldownMs = 60 * 60_000; // 60-minute duplicate fine cooldown per violation type
   const cutoff = Date.now() - cooldownMs;
   return cases.find((item) => {
     if (excludeCaseId && item.id === excludeCaseId) return false;
     if (item.stage !== 'confirmed' && item.stage !== 'disputed') return false;
     if (item.zoneId !== zoneId) return false;
+    if (violationType && item.violationType !== violationType) return false;
     if (plateFingerprint(item.plate) !== fp) return false;
     const ts = new Date(item.decisionAt || item.initialObservation.timestamp).getTime();
     return Number.isFinite(ts) && ts >= cutoff;
@@ -2836,6 +2876,232 @@ function getDefaultFineAed(violationType: InspectionCase['violationType']): numb
     default:
       return cfg.fines.nonPaymentAed;
   }
+}
+
+const VALID_VIOLATION_TYPES: InspectionCase['violationType'][] = [
+  'Non-payment',
+  'Overstay',
+  'POD misuse',
+  'EV non-charging',
+  'Restricted zone',
+  'Double parking',
+];
+
+function violationTypeToRawCode(vType: InspectionCase['violationType']): string {
+  switch (vType) {
+    case 'Overstay':
+      return 'overstay';
+    case 'POD misuse':
+      return 'disabled_spot';
+    case 'EV non-charging':
+      return 'ev_non_charging';
+    case 'Restricted zone':
+      return 'restricted_zone';
+    case 'Double parking':
+      return 'double_parking';
+    default:
+      return 'non_payment';
+  }
+}
+
+function isZeroGraceViolationType(vType: InspectionCase['violationType']): boolean {
+  return (
+    vType === 'POD misuse' ||
+    vType === 'Restricted zone' ||
+    vType === 'Double parking' ||
+    vType === 'EV non-charging'
+  );
+}
+
+/**
+ * Updates a case's violation/alert type and cascades all linked attributes:
+ * fine AED matrix, zero-grace rule, RMS raw violation code, payment summary,
+ * and linked ParkingSpace paymentStatus & status.
+ */
+function applyViolationAlertTypeToCase(
+  c: InspectionCase,
+  nextViolationType: InspectionCase['violationType'],
+  actor: string,
+  reason?: string
+): { previousType: InspectionCase['violationType']; fineAed: number } {
+  const previousType = c.violationType;
+  const activeCfg = getActiveConfig();
+  const nextFineAed =
+    c.stage === 'rejected'
+      ? 0
+      : getFineForViolation(nextViolationType, activeCfg) || getDefaultFineAed(nextViolationType);
+
+  c.violationType = nextViolationType;
+  c.fineAed = nextFineAed;
+  if (isZeroGraceViolationType(nextViolationType)) {
+    c.graceRemainingSec = 0;
+  }
+  if (c.rmsMeta) {
+    c.rmsMeta.rawViolationTypes = [violationTypeToRawCode(nextViolationType)];
+  }
+  c.paymentCheckSummary =
+    nextViolationType === 'Overstay'
+      ? `Ticket expired — Overstay alert (AED ${nextFineAed}).`
+      : nextViolationType === 'Restricted zone'
+        ? `Zero-grace Restricted zone violation (AED ${nextFineAed}).`
+        : nextViolationType === 'POD misuse'
+          ? `Zero-grace POD accessible bay misuse (AED ${nextFineAed}).`
+          : nextViolationType === 'Double parking'
+            ? `Zero-grace Double parking / multi-slot obstruction (AED ${nextFineAed}).`
+            : nextViolationType === 'EV non-charging'
+              ? `EV charging bay misuse without active charging session (AED ${nextFineAed}).`
+              : `Unpaid parking session — Non-payment alert (AED ${nextFineAed}).`;
+
+  const linkedSpace = spaces.find(
+    (s) =>
+      s.id === c.spaceId ||
+      s.code === c.spaceId ||
+      s.rmsSlotId === c.spaceId ||
+      (s.zoneId === c.zoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(c.plate))
+  );
+  if (linkedSpace && c.stage !== 'rejected') {
+    linkedSpace.paymentStatus = nextViolationType === 'Overstay' ? 'expired' : 'unpaid';
+    if (c.stage === 'confirmed' || isZeroGraceViolationType(nextViolationType)) {
+      linkedSpace.status = 'violation';
+    } else if (linkedSpace.status === 'occupied') {
+      linkedSpace.status = 'awaiting_review';
+    }
+    linkedSpace.lastObservedAt = nowIso();
+  }
+
+  operatorAudit.unshift({
+    id: `AUD-${Date.now()}`,
+    operator: actor,
+    action: `VIOLATION TYPE UPDATED: ${c.id} (${c.plate}) ${previousType} -> ${nextViolationType} · AED ${nextFineAed}${reason ? ` · ${reason}` : ''}`,
+    caseId: c.id,
+    timestamp: nowIso(),
+  });
+  pushEvent({
+    source: 'PMS Hub',
+    direction: 'internal',
+    eventType: 'case.violation_type.updated',
+    summary: `${actor} updated ${c.id} (${c.plate}) from ${previousType} to ${nextViolationType} (AED ${nextFineAed})`,
+    payload: {
+      caseId: c.id,
+      plate: c.plate,
+      previousType,
+      violationType: nextViolationType,
+      fineAed: nextFineAed,
+      spaceId: linkedSpace?.code || c.spaceId,
+    },
+    severity: 'warning',
+  });
+
+  return { previousType, fineAed: nextFineAed };
+}
+
+const notifiedExpiredSessionKeys = new Set<string>();
+
+/**
+ * Transitions any elapsed Active Session parking ticket to 'expired' across
+ * paymentsPermits, occupied ParkingSpace bays, Admin/Operations, Field Inspector,
+ * and Customer App.
+ */
+function syncExpiredParkingSessions(opts?: { broadcast?: boolean }): number {
+  const nowTs = Date.now();
+  const nowStr = nowIso();
+  let changed = 0;
+
+  for (const p of paymentsPermits) {
+    if (p.type !== 'Active Session') continue;
+    const untilMs = Date.parse(p.validUntil);
+    if (!Number.isFinite(untilMs) || untilMs > nowTs) continue;
+
+    const fp = plateFingerprint(p.plate);
+    const hasNewerActiveSession = paymentsPermits.some(
+      (other) =>
+        other !== p &&
+        plateFingerprint(other.plate) === fp &&
+        other.status === 'active' &&
+        Date.parse(other.validUntil) > nowTs
+    );
+
+    const justExpired = p.status === 'active';
+    if (justExpired) {
+      p.status = 'expired';
+      changed += 1;
+    }
+
+    if (hasNewerActiveSession) continue;
+
+    // Reflect expired ticket on any bay where this vehicle is still parked
+    const parkedBay = spaces.find(
+      (s) => s.plate && plateFingerprint(s.plate) === fp && s.status !== 'free'
+    );
+    if (parkedBay && parkedBay.paymentStatus === 'paid') {
+      parkedBay.paymentStatus = 'expired';
+      if (parkedBay.status === 'occupied') {
+        parkedBay.status = 'awaiting_review';
+      }
+      parkedBay.lastObservedAt = nowStr;
+      changed += 1;
+    }
+
+    const notifyKey = `${fp}|${p.zoneId}|${p.validUntil}`;
+    if ((justExpired || (parkedBay && parkedBay.paymentStatus === 'expired')) && !notifiedExpiredSessionKeys.has(notifyKey)) {
+      notifiedExpiredSessionKeys.add(notifyKey);
+      const zone = zones.find((z) => z.id === p.zoneId);
+      const zoneLabel = zone?.code || p.zoneId;
+      const bayLabel = parkedBay ? ` · Bay ${parkedBay.code}` : '';
+
+      emitPortalNotification({
+        targetRoles: ['admin', 'ops', 'inspector'],
+        category: 'payment',
+        severity: 'warning',
+        title: `Ticket Expired · ${p.plate}`,
+        titleAr: `انتهت صلاحية التذكرة · ${p.plate}`,
+        message: `${p.plate} paid parking ticket expired at ${zoneLabel}${bayLabel}. Bay marked Expired.`,
+        messageAr: `انتهت تذكرة الوقوف المدفوعة للمركبة ${p.plate} في ${zoneLabel}${bayLabel}. تم تحديث الحالة إلى منتهية.`,
+        plate: p.plate,
+        zoneId: p.zoneId,
+        spaceId: parkedBay?.code || null,
+        entityId: parkedBay?.id || p.zoneId,
+      });
+
+      const matchedVeh = driverVehicles.find((v) => plateFingerprint(v.plate) === fp);
+      emitPortalNotification({
+        targetRoles: ['driver', 'owner'],
+        targetDriverId: matchedVeh?.ownerId || null,
+        category: 'payment',
+        severity: 'warning',
+        title: `Parking Ticket Expired · ${p.plate}`,
+        titleAr: `انتهت تذكرة الموقف · ${p.plate}`,
+        message: `Your parking ticket for ${p.plate} at ${zone?.name || zoneLabel}${bayLabel} has expired. Renew now or vacate the bay.`,
+        messageAr: `انتهت تذكرة الوقوف للمركبة ${p.plate} في ${zone?.name || zoneLabel}${bayLabel}. يرجى التجديد الآن أو مغادرة الموقف.`,
+        plate: p.plate,
+        zoneId: p.zoneId,
+        spaceId: parkedBay?.code || null,
+        entityId: parkedBay?.id || p.zoneId,
+      });
+
+      pushEvent({
+        source: 'Payments',
+        direction: 'internal',
+        eventType: 'payments.ticket.expired',
+        summary: `Ticket expired for ${p.plate} in ${zoneLabel}${bayLabel} — synced to Customer, Admin & Operations.`,
+        payload: {
+          plate: p.plate,
+          zoneId: p.zoneId,
+          spaceId: parkedBay?.code || null,
+          validUntil: p.validUntil,
+        },
+        severity: 'warning',
+      });
+    }
+  }
+
+  if (changed > 0) {
+    savePersistedWorkspaceState();
+    if (opts?.broadcast) {
+      broadcastState();
+    }
+  }
+  return changed;
 }
 
 const driverProfiles: DriverProfileSummary[] = [
@@ -3076,13 +3342,24 @@ const driverReceipts: DriverReceipt[] = [];
 
 function enrichDriverVehicle(v: DriverVehicle, owner: DriverProfileSummary): DriverVehicle {
   const plateNorm = v.plate.trim().toUpperCase();
-  const parkedSpace = spaces.find((s) => s.plate && s.plate.trim().toUpperCase() === plateNorm);
+  const fp = plateFingerprint(plateNorm);
+  const nowTs = Date.now();
+  const parkedSpace = spaces.find((s) => s.plate && plateFingerprint(s.plate) === fp);
   const permit = paymentsPermits.find(
-    (p) => p.plate.trim().toUpperCase() === plateNorm && p.status === 'active'
+    (p) =>
+      plateFingerprint(p.plate) === fp &&
+      p.status === 'active' &&
+      Date.parse(p.validUntil) > nowTs
+  );
+  const expiredSession = paymentsPermits.find(
+    (p) =>
+      plateFingerprint(p.plate) === fp &&
+      p.type === 'Active Session' &&
+      (p.status === 'expired' || Date.parse(p.validUntil) <= nowTs)
   );
   const openCase = cases.find(
     (c) =>
-      c.plate.trim().toUpperCase() === plateNorm &&
+      plateFingerprint(c.plate) === fp &&
       c.stage !== 'rejected' &&
       (!c.settlementStatus || c.settlementStatus === 'unpaid')
   );
@@ -3095,23 +3372,42 @@ function enrichDriverVehicle(v: DriverVehicle, owner: DriverProfileSummary): Dri
     : never = 'na';
   let paymentLabel = 'Not Parked';
 
-  if (openCase) {
-    paymentStatus = openCase.stage === 'system_recheck_5m' ? 'grace_period' : 'unpaid';
+  if (openCase && openCase.stage === 'confirmed') {
+    paymentStatus = openCase.violationType === 'Overstay' ? 'expired' : 'unpaid';
     paymentLabel =
-      openCase.stage === 'system_recheck_5m' ? 'Grace Period (Payment Due)' : 'Unpaid · Violation Alert';
+      openCase.violationType === 'Overstay'
+        ? 'Expired Ticket · Overstay'
+        : `Violation · ${openCase.violationType}`;
   } else if (parkedSpace) {
-    paymentStatus = parkedSpace.paymentStatus;
-    if (parkedSpace.paymentStatus === 'paid') paymentLabel = 'Paid Session';
-    else if (parkedSpace.paymentStatus === 'permit') paymentLabel = permit?.type || 'Valid Permit';
-    else if (parkedSpace.paymentStatus === 'grace_period') paymentLabel = 'Grace Period';
-    else if (parkedSpace.paymentStatus === 'unpaid') paymentLabel = 'Unpaid';
-    else paymentLabel = 'Occupied';
+    if (parkedSpace.paymentStatus === 'paid') {
+      paymentStatus = 'paid';
+      paymentLabel = 'Paid Session';
+    } else if (parkedSpace.paymentStatus === 'permit') {
+      paymentStatus = 'permit';
+      paymentLabel = permit?.type || 'Valid Permit';
+    } else if (parkedSpace.paymentStatus === 'expired') {
+      paymentStatus = 'expired';
+      paymentLabel = 'Expired Ticket';
+    } else if (parkedSpace.paymentStatus === 'grace_period') {
+      // Never expose internal grace period status to Customer App
+      paymentStatus = expiredSession ? 'expired' : 'unpaid';
+      paymentLabel = expiredSession ? 'Expired Ticket' : 'Payment Required';
+    } else if (parkedSpace.paymentStatus === 'unpaid') {
+      paymentStatus = 'unpaid';
+      paymentLabel = 'Payment Required';
+    } else {
+      paymentStatus = parkedSpace.paymentStatus;
+      paymentLabel = 'Occupied';
+    }
   } else if (permit) {
     paymentStatus = permit.type === 'Active Session' ? 'paid' : 'permit';
     paymentLabel = permit.type;
+  } else if (expiredSession) {
+    paymentStatus = 'expired';
+    paymentLabel = 'Expired Ticket';
   }
 
-  const resolvedZoneId = parkedSpace?.zoneId || permit?.zoneId || openCase?.zoneId || null;
+  const resolvedZoneId = parkedSpace?.zoneId || permit?.zoneId || expiredSession?.zoneId || openCase?.zoneId || null;
   const resolvedZone = resolvedZoneId ? zones.find((z) => z.id === resolvedZoneId) : undefined;
   const fineBase = openCase ? openCase.fineAed || getFineForViolation(openCase.violationType, activeCfg) : null;
 
@@ -3129,8 +3425,8 @@ function enrichDriverVehicle(v: DriverVehicle, owner: DriverProfileSummary): Dri
       bayType: parkedSpace?.type || null,
       paymentStatus,
       paymentLabel,
-      permitType: permit?.type || null,
-      validUntil: permit?.validUntil || null,
+      permitType: permit?.type || expiredSession?.type || null,
+      validUntil: permit?.validUntil || expiredSession?.validUntil || null,
       openCaseId: openCase?.id || null,
       fineAed: fineBase,
     },
@@ -3138,6 +3434,7 @@ function enrichDriverVehicle(v: DriverVehicle, owner: DriverProfileSummary): Dri
 }
 
 function computeDriverState(requestedDriverId?: string): DriverBootstrapPayload {
+  syncExpiredParkingSessions({ broadcast: false });
   const owner = getActiveDriverProfile(requestedDriverId);
   const ownedVehicles = driverVehicles
     .filter((v) => v.ownerId === owner.id)
@@ -3325,12 +3622,14 @@ function ingestAnprObservation(input: {
     space.status = autoConfirm ? 'violation' : 'awaiting_review';
     space.paymentStatus = check.paymentStatus;
 
-    // Check if open case already exists for this space + plate (never substitute dummy stock photos)
+    // Check if open case already exists for this space + plate + violationType (separate cases per violation type)
     const caseEvidencePhoto = input.imageUrl?.trim() || '';
+    const resolvedCheckType = check.violationType || 'Non-payment';
     const existing = cases.find(
       (c) =>
         c.spaceId === space.id &&
         c.plate === plate &&
+        c.violationType === resolvedCheckType &&
         !['confirmed', 'rejected'].includes(c.stage)
     );
 
@@ -3358,7 +3657,7 @@ function ingestAnprObservation(input: {
     } else {
       const violationType = check.violationType || 'Non-payment';
       const newCase: InspectionCase = {
-        id: allocateNextCaseId(),
+        id: allocateNextViolationId(violationType, 'CASE'),
         spaceId: space.id,
         zoneId,
         plate,
@@ -4329,6 +4628,7 @@ async function startServer() {
 
   // Full state snapshot
   app.get('/api/hub/state', (_req, res) => {
+    syncExpiredParkingSessions({ broadcast: false });
     res.json(computeState());
   });
 
@@ -4842,10 +5142,10 @@ async function startServer() {
   }
 
   function recomputeZoneMixAndPolygon(zone: ParkingZone) {
-    const zBays = spaces.filter((s) => s.zoneId === zone.id);
+    const zBays = spaces.filter((s) => s.zoneId === zone.id && s.type !== 'Restricted');
     if (zone.bayMix) {
       zone.bayMix = {
-        standard: zBays.filter((s) => s.type === 'Standard' || s.type === 'Restricted').length,
+        standard: zBays.filter((s) => s.type === 'Standard').length,
         ev: zBays.filter((s) => s.type === 'EV').length,
         pod: zBays.filter((s) => s.type === 'POD').length,
         premium: zBays.filter((s) => s.type === 'Premium').length,
@@ -7315,10 +7615,14 @@ async function startServer() {
       broadcastState();
     }
   };
-  setInterval(checkAndNotifyExpiredGraceFollowUps, 15_000);
+  setInterval(() => {
+    checkAndNotifyExpiredGraceFollowUps();
+    syncExpiredParkingSessions({ broadcast: true });
+  }, 15_000);
 
   app.get('/api/field/state', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     checkAndNotifyExpiredGraceFollowUps();
+    syncExpiredParkingSessions({ broadcast: false });
     const authUser = (req as any).authUser as AuthSessionUser;
     const requestedInspectorId = typeof req.query.inspectorId === 'string' ? req.query.inspectorId : undefined;
     const ownInspector =
@@ -7544,16 +7848,18 @@ async function startServer() {
         (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
     );
     const resolvedSpaceId = matchedSpace?.id || matchedSpace?.code || String(spaceId || '').trim().slice(0, 24) || `${resolvedZoneId}-BAY`;
-    const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId);
-    if (dup) {
-      return res.status(409).json({
-        error: `Duplicate fine cooldown: ${cleanPlate} already fined in ${resolvedZoneId} (${dup.id}).`,
-      });
-    }
     const vType: InspectionCase['violationType'] =
       ['Non-payment', 'Overstay', 'POD misuse', 'EV non-charging', 'Restricted zone', 'Double parking'].includes(violationType)
         ? violationType
-        : 'Non-payment';
+        : matchedSpace?.paymentStatus === 'expired'
+          ? 'Overstay'
+          : 'Non-payment';
+    const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId, undefined, vType);
+    if (dup) {
+      return res.status(409).json({
+        error: `Duplicate fine cooldown: ${cleanPlate} already has a ${vType} violation in ${resolvedZoneId} (${dup.id}).`,
+      });
+    }
 
     const isZeroGraceRuleViolation =
       vType === 'POD misuse' || vType === 'Restricted zone' || vType === 'Double parking' || vType === 'EV non-charging';
@@ -7598,7 +7904,7 @@ async function startServer() {
     const fineAed = getFineForViolation(vType, activeCfg) || getDefaultFineAed(vType);
 
     const newCase: InspectionCase = {
-      id: `FLD-${Date.now().toString().slice(-6)}`,
+      id: allocateNextViolationId(vType, 'FLD'),
       spaceId: resolvedSpaceId,
       zoneId: resolvedZoneId,
       plate: cleanPlate,
@@ -7970,9 +8276,37 @@ async function startServer() {
   });
 
   // Operator Case Decision (Steps 6.4 - 6.6 + corrected-plate compliance guard + cooldown + ANPR learning + Driver Notice)
+  app.patch('/api/hub/cases/:id/violation-type', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const { id } = req.params;
+    const { violationType, notes, operatorName } = (req.body || {}) as {
+      violationType?: InspectionCase['violationType'];
+      notes?: string;
+      operatorName?: string;
+    };
+    const c = cases.find((item) => item.id === id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    if (c.stage === 'rejected') {
+      return res.status(409).json({ error: 'Case is already rejected and closed.' });
+    }
+    if (!violationType || !VALID_VIOLATION_TYPES.includes(violationType)) {
+      return res.status(400).json({ error: 'Invalid violation type' });
+    }
+
+    const actor = String(operatorName || authUser?.fullName || 'Operations').slice(0, 64);
+    const result = applyViolationAlertTypeToCase(c, violationType, actor, notes ? String(notes).slice(0, 180) : undefined);
+    if (notes && String(notes).trim()) {
+      c.notes = String(notes).trim().slice(0, 300);
+    }
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, caseRecord: c, ...result });
+  });
+
   app.post('/api/hub/cases/:id/decision', (req, res) => {
     const { id } = req.params;
-    const { decision, correctedPlate, notes, operatorName, forceDuplicate, forceConfirmPaid } = req.body || {};
+    const { decision, correctedPlate, violationType, notes, operatorName, forceDuplicate, forceConfirmPaid } = req.body || {};
     if (!['confirm', 'reject', 'defer'].includes(decision)) {
       return res.status(400).json({ error: 'Invalid decision value' });
     }
@@ -7986,6 +8320,13 @@ async function startServer() {
       (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
     );
     const actor = String(operatorName || 'Amro Ahmed').slice(0, 64);
+    if (
+      violationType &&
+      VALID_VIOLATION_TYPES.includes(violationType) &&
+      violationType !== c.violationType
+    ) {
+      applyViolationAlertTypeToCase(c, violationType, actor, 'Adjusted during case review');
+    }
     if (decision === 'reject' && String(notes || '').trim().length < 3) {
       return res.status(400).json({
         error: 'A rejection reason (at least 3 characters) is required to close and document the case.',
@@ -8001,7 +8342,7 @@ async function startServer() {
 
     // 1. Validate BEFORE mutating case state or recording learning samples
     if (decision === 'confirm') {
-      const duplicate = !forceDuplicate ? hasRecentDuplicateFine(nextPlate, c.zoneId, c.id) : undefined;
+      const duplicate = !forceDuplicate ? hasRecentDuplicateFine(nextPlate, c.zoneId, c.id, c.violationType) : undefined;
       if (duplicate) {
         return res.status(409).json({
           error: `Duplicate fine cooldown active: ${nextPlate} was already fined in ${c.zoneId} (${duplicate.id}) within the last 60 minutes.`,
@@ -8076,12 +8417,13 @@ async function startServer() {
 
     // 3. Apply stage transition, close repeat-inspection queue, and emit Driver Notice
     if (decision === 'confirm') {
+      const activeCfgConfirm = getActiveConfig();
       c.stage = 'confirmed';
-      c.fineAed = c.fineAed || getDefaultFineAed(c.violationType);
+      c.fineAed = getFineForViolation(c.violationType, activeCfgConfirm) || getDefaultFineAed(c.violationType);
       c.settlementStatus = c.settlementStatus || 'unpaid';
       if (space) {
         space.status = 'violation';
-        space.paymentStatus = 'unpaid';
+        space.paymentStatus = c.violationType === 'Overstay' ? 'expired' : 'unpaid';
       }
       closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'completed' });
       emitDriverNotice({
@@ -9210,28 +9552,28 @@ async function startServer() {
     const resolvedZoneId = String(zoneId || zones[0]?.id || 'PZ_K11');
     const resolvedSpaceId = String(spaceId || 'FIELD-01').slice(0, 24);
     const actor = String(inspector || 'Field Inspector').slice(0, 64);
-    const vType: InspectionCase['violationType'] =
-      ['Non-payment', 'Overstay', 'POD misuse', 'EV non-charging', 'Restricted zone'].includes(violationType)
-        ? violationType
-        : 'Non-payment';
-
-    const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId);
-    if (dup) {
-      return res.status(409).json({
-        error: `Duplicate fine cooldown: ${cleanPlate} already fined in ${resolvedZoneId} (${dup.id}).`,
-      });
-    }
-
     const matchedHubSpace = spaces.find(
       (s) =>
         (spaceId && (s.id === spaceId || s.code === spaceId || s.rmsSlotId === spaceId)) ||
         (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
     );
+    const vType: InspectionCase['violationType'] = VALID_VIOLATION_TYPES.includes(violationType)
+      ? violationType
+      : matchedHubSpace?.paymentStatus === 'expired'
+        ? 'Overstay'
+        : 'Non-payment';
+
+    const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId, undefined, vType);
+    if (dup) {
+      return res.status(409).json({
+        error: `Duplicate fine cooldown: ${cleanPlate} already has a ${vType} violation in ${resolvedZoneId} (${dup.id}).`,
+      });
+    }
     const activeCfgHub = getActiveConfig();
     const resolvedHubFineAed = getFineForViolation(vType, activeCfgHub) || getDefaultFineAed(vType);
 
     const newCase: InspectionCase = {
-      id: `FLD-${Date.now().toString().slice(-6)}`,
+      id: allocateNextViolationId(vType, 'FLD'),
       spaceId: matchedHubSpace?.code || resolvedSpaceId,
       zoneId: resolvedZoneId,
       plate: cleanPlate,
@@ -10985,11 +11327,17 @@ async function startServer() {
     }
 
     const cleanPlate = plate.trim().toUpperCase();
+    const fpExtend = plateFingerprint(cleanPlate);
     const record =
-      paymentsPermits.find((p) => p.plate.toUpperCase() === cleanPlate && p.type === 'Active Session' && p.status === 'active') ||
-      paymentsPermits.find((p) => p.plate.toUpperCase() === cleanPlate && p.status === 'active');
+      paymentsPermits.find(
+        (p) => plateFingerprint(p.plate) === fpExtend && p.type === 'Active Session' && p.status === 'active'
+      ) ||
+      paymentsPermits.find(
+        (p) => plateFingerprint(p.plate) === fpExtend && p.type === 'Active Session' && p.status === 'expired'
+      ) ||
+      paymentsPermits.find((p) => plateFingerprint(p.plate) === fpExtend && p.status === 'active');
     if (!record) {
-      return res.status(404).json({ error: 'No active parking session found for this plate' });
+      return res.status(404).json({ error: 'No active or expired parking session found for this plate' });
     }
 
     const targetZone = zones.find((z) => z.id === record.zoneId) || zones[0];
@@ -11008,8 +11356,20 @@ async function startServer() {
 
     const baseMs = Math.max(Date.now(), new Date(record.validUntil).getTime());
     record.validUntil = new Date(baseMs + mins * 60_000).toISOString();
+    record.status = 'active';
 
-    const parkedBay = spaces.find((s) => s.plate && s.plate.toUpperCase() === cleanPlate);
+    const parkedBay = spaces.find((s) => s.plate && plateFingerprint(s.plate) === fpExtend);
+    if (parkedBay && parkedBay.status !== 'violation') {
+      parkedBay.status = 'occupied';
+      parkedBay.paymentStatus = 'paid';
+      parkedBay.lastObservedAt = nowIso();
+    }
+    reconcilePaidPlateInZone({
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      actor: `${driverProfile.fullName} (Mobile App Renewal)`,
+      reasonSummary: `Renewed/extended via Customer App (+${mins}m).`,
+    });
     const receipt: DriverReceipt = {
       id: `RCP-${Date.now()}`,
       kind: 'parking_extension',
@@ -11082,7 +11442,7 @@ async function startServer() {
     let releasedSpaceCode: string | null = null;
     for (const sp of spaces) {
       if (sp.plate && plateFingerprint(sp.plate) === fp) {
-        if (hasOpenEnforcement || sp.status === 'violation' || sp.status === 'awaiting_review') {
+        if (hasOpenEnforcement || sp.status === 'violation') {
           enforcementHeld = true;
         } else {
           sp.status = 'free';
@@ -11645,7 +12005,12 @@ async function startServer() {
         if (n.targetEmail && ctx.email && n.targetEmail !== ctx.email) return false;
         if (n.targetInspectorId && ctx.inspectorId && n.targetInspectorId !== ctx.inspectorId) return false;
       }
-      if (ctx.role === 'driver') {
+      if (ctx.role === 'driver' || ctx.role === 'owner') {
+        // Grace period notifications are strictly internal (Admin, Operations & Field Inspector only)
+        if (n.category === 'grace_followup') return false;
+        if (/\bgrace\b|فترة سماح|مهلة/i.test(`${n.title} ${n.message} ${n.titleAr || ''} ${n.messageAr || ''}`)) {
+          return false;
+        }
         if (n.targetDriverId && ctx.driverId && n.targetDriverId !== ctx.driverId) {
           if (!n.plate || !ownedDriverPlates?.has(plateFingerprint(n.plate))) return false;
         }
