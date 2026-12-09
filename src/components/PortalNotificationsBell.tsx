@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -59,8 +60,10 @@ export function PortalNotificationsBell({
   );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const initializedRef = useRef(false);
   const knownIdsRef = useRef<Set<string>>(new Set());
+  const optimisticallyReadIdsRef = useRef<Set<string>>(new Set());
 
   const querySuffix = useMemo(() => {
     if (viewerRole === 'driver') {
@@ -103,8 +106,11 @@ export function PortalNotificationsBell({
       }
 
       knownIdsRef.current = new Set(next.map((n) => n.id));
-      setItems(next);
-      setUnreadCount(typeof data.unreadCount === 'number' ? data.unreadCount : next.filter((n) => !n.read).length);
+      const merged = next.map((n) =>
+        optimisticallyReadIdsRef.current.has(n.id) ? { ...n, read: true } : n
+      );
+      setItems(merged);
+      setUnreadCount(merged.filter((n) => !n.read).length);
     } catch {
       // ignore transient network errors
     }
@@ -144,7 +150,12 @@ export function PortalNotificationsBell({
   useEffect(() => {
     if (!open) return;
     const onOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!panelRef.current || !panelRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
@@ -160,9 +171,13 @@ export function PortalNotificationsBell({
   }, [open]);
 
   const markRead = async (item: ClientPortalNotification) => {
+    optimisticallyReadIdsRef.current.add(item.id);
     if (!item.read) {
-      setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, read: true } : x)));
-      setUnreadCount((c) => Math.max(0, c - 1));
+      setItems((prev) => {
+        const updated = prev.map((x) => (x.id === item.id ? { ...x, read: true } : x));
+        setUnreadCount(updated.filter((x) => !x.read).length);
+        return updated;
+      });
       try {
         await authFetch(`/api/notifications/${encodeURIComponent(item.id)}/read${querySuffix}`, {
           method: 'POST',
@@ -180,6 +195,7 @@ export function PortalNotificationsBell({
 
   const markAllRead = async () => {
     if (unreadCount === 0) return;
+    items.forEach((x) => optimisticallyReadIdsRef.current.add(x.id));
     setItems((prev) => prev.map((x) => ({ ...x, read: true })));
     setUnreadCount(0);
     try {
@@ -281,7 +297,7 @@ export function PortalNotificationsBell({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.98 }}
             transition={{ duration: 0.2 }}
-            className="fixed top-16 end-4 z-[90] w-[min(360px,calc(100vw-2rem))] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-3.5"
+            className="fixed top-16 inset-x-3 sm:inset-x-auto sm:end-4 z-[90] sm:w-[360px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-3.5"
           >
             <div className="flex items-start gap-3">
               {renderCategoryIcon(liveBanner)}
@@ -310,139 +326,165 @@ export function PortalNotificationsBell({
         )}
       </AnimatePresence>
 
-      {/* Dropdown Notification Center */}
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-            transition={{ duration: 0.16 }}
-            className="absolute end-0 mt-2 z-[80] w-[min(380px,calc(100vw-1.5rem))] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-          >
-            {/* Header */}
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  {pickLang(lang, { en: 'Notifications', ar: 'الإشعارات' })}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                  {unreadCount}{' '}
-                  {pickLang(lang, { en: 'unread', ar: 'غير مقروءة' })} · {items.length}{' '}
-                  {pickLang(lang, { en: 'total', ar: 'الإجمالي' })}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {browserAlertPerm === 'default' && (
-                  <button
-                    type="button"
-                    onClick={() => void requestBrowserAlerts()}
-                    className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0054A6] hover:text-[#0054A6] cursor-pointer whitespace-nowrap"
-                  >
-                    {pickLang(lang, { en: 'Enable Alerts', ar: 'تفعيل التنبيهات' })}
-                  </button>
-                )}
-                {unreadCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void markAllRead()}
-                    className="h-8 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-[11px] font-bold text-[#0054A6] dark:text-sky-400 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                  >
-                    <CheckCheck className="w-3.5 h-3.5" />
-                    <span>{pickLang(lang, { en: 'Mark all read', ar: 'قراءة الكل' })}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Segmented Filter Control */}
-            <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800">
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setFilter('all')}
-                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    filter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+      {/* Portaled Notification Center — Always Fits Within Viewport Fold on Mobile, Tablet & Desktop */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  onClick={() => setOpen(false)}
+                  className="fixed inset-0 z-[9990] bg-slate-950/30 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                />
+                <motion.div
+                  ref={panelRef}
+                  dir={isRtl ? 'rtl' : 'ltr'}
+                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                  transition={{ duration: 0.16 }}
+                  className={`fixed top-16 z-[9995] inset-x-3 sm:inset-x-auto ${
+                    isRtl ? 'sm:left-4' : 'sm:right-4'
+                  } sm:w-[min(400px,calc(100vw-2rem))] max-h-[calc(100dvh-5.5rem)] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden`}
                 >
-                  {pickLang(lang, { en: 'All Activity', ar: 'الكل' })}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilter('unread')}
-                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer tabular-nums ${
-                    filter === 'unread'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {pickLang(lang, { en: `Unread (${unreadCount})`, ar: `غير مقروءة (${unreadCount})` })}
-                </button>
-              </div>
-            </div>
-
-            {/* Notification Feed */}
-            <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-              {visibleItems.length === 0 ? (
-                <div className="px-6 py-10 text-center space-y-1.5">
-                  <Bell className="w-7 h-7 text-slate-300 dark:text-slate-600 mx-auto" />
-                  <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {filter === 'unread'
-                      ? pickLang(lang, { en: 'All caught up', ar: 'تمت قراءة جميع الإشعارات' })
-                      : pickLang(lang, { en: 'No notifications yet', ar: 'لا توجد إشعارات حتى الآن' })}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {pickLang(lang, {
-                      en: 'Live updates from parking zones, inspectors, and payments appear here instantly.',
-                      ar: 'ستظهر تحديثات المواقف والمفتشين والمدفوعات هنا بشكل فوري.',
-                    })}
-                  </p>
-                </div>
-              ) : (
-                visibleItems.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => void markRead(n)}
-                    className={`w-full px-4 py-3 text-start flex items-start gap-3 transition-colors cursor-pointer ${
-                      n.read
-                        ? 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                        : 'bg-sky-50/55 dark:bg-sky-950/25 hover:bg-sky-50 dark:hover:bg-sky-950/40'
-                    }`}
-                  >
-                    {renderCategoryIcon(n)}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
-                          {isAr ? n.titleAr : n.title}
-                        </span>
-                        {!n.read && (
-                          <span className="w-2 h-2 rounded-full bg-[#0054A6] dark:bg-sky-400 shrink-0 mt-1" />
-                        )}
+                  {/* Header */}
+                  <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                        {pickLang(lang, { en: 'Notifications', ar: 'الإشعارات' })}
                       </div>
-                      <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
-                        {isAr ? n.messageAr : n.message}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1.5 text-[10.5px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
-                        {n.plate && <span className="font-bold text-slate-600 dark:text-slate-300">{n.plate}</span>}
-                        {n.plate && (n.zoneId || n.spaceId) && <span aria-hidden="true">·</span>}
-                        {(n.zoneId || n.spaceId) && (
-                          <span>{[n.zoneId, n.spaceId].filter(Boolean).join('/')}</span>
-                        )}
-                        {(n.plate || n.zoneId || n.spaceId) && <span aria-hidden="true">·</span>}
-                        <span>{formatRelativeTime(n.createdAt, isAr)}</span>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {unreadCount}{' '}
+                        {pickLang(lang, { en: 'unread', ar: 'غير مقروءة' })} · {items.length}{' '}
+                        {pickLang(lang, { en: 'total', ar: 'الإجمالي' })}
                       </div>
                     </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </motion.div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {browserAlertPerm === 'default' && (
+                        <button
+                          type="button"
+                          onClick={() => void requestBrowserAlerts()}
+                          className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0054A6] hover:text-[#0054A6] cursor-pointer whitespace-nowrap"
+                        >
+                          {pickLang(lang, { en: 'Enable Alerts', ar: 'تفعيل التنبيهات' })}
+                        </button>
+                      )}
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void markAllRead()}
+                          className="h-8 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-[11px] font-bold text-[#0054A6] dark:text-sky-400 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          <span>{pickLang(lang, { en: 'Mark all read', ar: 'قراءة الكل' })}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setOpen(false)}
+                        aria-label="Close notifications"
+                        className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Segmented Filter Control */}
+                  <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setFilter('all')}
+                        className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                          filter === 'all'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {pickLang(lang, { en: 'All Activity', ar: 'الكل' })}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFilter('unread')}
+                        className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer tabular-nums ${
+                          filter === 'unread'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {pickLang(lang, { en: `Unread (${unreadCount})`, ar: `غير مقروءة (${unreadCount})` })}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Notification Feed — Smooth Scroll Strictly Inside Viewport Fold */}
+                  <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                    {visibleItems.length === 0 ? (
+                      <div className="px-6 py-10 text-center space-y-1.5">
+                        <Bell className="w-7 h-7 text-slate-300 dark:text-slate-600 mx-auto" />
+                        <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {filter === 'unread'
+                            ? pickLang(lang, { en: 'All caught up', ar: 'تمت قراءة جميع الإشعارات' })
+                            : pickLang(lang, { en: 'No notifications yet', ar: 'لا توجد إشعارات حتى الآن' })}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {pickLang(lang, {
+                            en: 'Live updates from parking zones, inspectors, and payments appear here instantly.',
+                            ar: 'ستظهر تحديثات المواقف والمفتشين والمدفوعات هنا بشكل فوري.',
+                          })}
+                        </p>
+                      </div>
+                    ) : (
+                      visibleItems.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => void markRead(n)}
+                          className={`w-full px-4 py-3 text-start flex items-start gap-3 transition-colors cursor-pointer ${
+                            n.read
+                              ? 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                              : 'bg-sky-50/55 dark:bg-sky-950/25 hover:bg-sky-50 dark:hover:bg-sky-950/40'
+                          }`}
+                        >
+                          {renderCategoryIcon(n)}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                                {isAr ? n.titleAr : n.title}
+                              </span>
+                              {!n.read && (
+                                <span className="w-2 h-2 rounded-full bg-[#0054A6] dark:bg-sky-400 shrink-0 mt-1" />
+                              )}
+                            </div>
+                            <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
+                              {isAr ? n.messageAr : n.message}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1.5 text-[10.5px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
+                              {n.plate && <span className="font-bold text-slate-600 dark:text-slate-300">{n.plate}</span>}
+                              {n.plate && (n.zoneId || n.spaceId) && <span aria-hidden="true">·</span>}
+                              {(n.zoneId || n.spaceId) && (
+                                <span>{[n.zoneId, n.spaceId].filter(Boolean).join('/')}</span>
+                              )}
+                              {(n.plate || n.zoneId || n.spaceId) && <span aria-hidden="true">·</span>}
+                              <span>{formatRelativeTime(n.createdAt, isAr)}</span>
+                            </div>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 }

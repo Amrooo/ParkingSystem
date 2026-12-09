@@ -2521,6 +2521,7 @@ function emitPortalNotification(params: {
   zoneId?: string | null;
   spaceId?: string | null;
   entityId?: string | null;
+  readBy?: string[];
 }): PortalNotification {
   const item: PortalNotification = {
     id: `PN-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
@@ -2539,7 +2540,7 @@ function emitPortalNotification(params: {
     zoneId: params.zoneId ?? null,
     spaceId: params.spaceId ?? null,
     entityId: params.entityId ?? null,
-    readBy: [],
+    readBy: Array.isArray(params.readBy) ? [...params.readBy] : [],
   };
   portalNotifications.unshift(item);
   if (portalNotifications.length > 150) portalNotifications.length = 150;
@@ -7977,6 +7978,9 @@ async function startServer() {
     }
     const c = cases.find((item) => item.id === id);
     if (!c) return res.status(404).json({ error: 'Case not found' });
+    if (c.stage === 'rejected') {
+      return res.status(409).json({ error: 'Case is already rejected and closed.' });
+    }
 
     const space = spaces.find(
       (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
@@ -8131,6 +8135,7 @@ async function startServer() {
     } else if (decision === 'defer') {
       c.stage = 'deferred';
     }
+    const actingUser = getAuthUser(req);
     emitPortalNotification({
       targetRoles: ['admin', 'ops', 'owner', 'inspector'],
       category: wasDisputed ? 'appeal' : 'citation',
@@ -8149,6 +8154,7 @@ async function startServer() {
       zoneId: c.zoneId,
       spaceId: c.spaceId,
       entityId: c.id,
+      readBy: actingUser ? [`user:${actingUser.email}`] : [],
     });
 
     c.decisionBy = actor;

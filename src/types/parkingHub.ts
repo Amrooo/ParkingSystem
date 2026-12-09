@@ -7,7 +7,7 @@ export type SpaceStatus =
   | 'violation'
   | 'unknown';
 
-export type PaymentCompliance = 'paid' | 'permit' | 'grace_period' | 'unpaid' | 'na';
+export type PaymentCompliance = 'paid' | 'permit' | 'grace_period' | 'expired' | 'unpaid' | 'na';
 
 export type EntityType =
   | 'Government Authority'

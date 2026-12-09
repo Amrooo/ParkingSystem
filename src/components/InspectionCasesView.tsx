@@ -1419,51 +1419,76 @@ export function InspectionCasesView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {selectedCase.stage === 'returned' ? (
-                <button
-                  type="button"
-                  onClick={handleResubmitCase}
-                  disabled={auditActionBusy}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إعادة التقديم للمراجعة' : 'Resubmit for Audit'}</span>
-                </button>
+              {selectedCase.stage === 'rejected' ? (
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700">
+                  <X className="w-3.5 h-3.5" />
+                  <span>
+                    {isAr
+                      ? 'تم رفض الحالة وإغلاقها — لا توجد إجراءات متاحة'
+                      : 'Case Rejected & Closed — No Further Actions'}
+                  </span>
+                </span>
+              ) : selectedCase.stage === 'confirmed' ? (
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300/70 dark:border-emerald-800">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isAr
+                      ? 'تم اعتماد المخالفة وإصدارها'
+                      : 'Violation Confirmed & Issued'}
+                  </span>
+                </span>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleReturnCase}
-                  disabled={auditActionBusy || submitting}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-amber-400/70 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إعادة للأدلة' : 'Return'}</span>
-                </button>
+                <>
+                  {selectedCase.stage === 'returned' ? (
+                    <button
+                      type="button"
+                      onClick={handleResubmitCase}
+                      disabled={auditActionBusy}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'إعادة التقديم للمراجعة' : 'Resubmit for Audit'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleReturnCase}
+                      disabled={auditActionBusy || submitting}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-amber-400/70 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'إعادة للأدلة' : 'Return'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDecision('reject')}
+                    disabled={submitting || auditActionBusy}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{t.inspRejectBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDecision('defer')}
+                    disabled={submitting || auditActionBusy}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-sm shadow-amber-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
+                  >
+                    <PauseCircle className="w-3.5 h-3.5" />
+                    <span>{t.inspDeferBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDecision('confirm')}
+                    disabled={submitting || auditActionBusy}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#9F1239] hover:from-[#F43F5E] hover:to-[#E11D48] text-white shadow-sm shadow-rose-500/25 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{t.inspConfirmBtn}</span>
+                  </button>
+                </>
               )}
-              <button
-                onClick={() => handleDecision('reject')}
-                disabled={submitting || auditActionBusy}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>{t.inspRejectBtn}</span>
-              </button>
-              <button
-                onClick={() => handleDecision('defer')}
-                disabled={submitting || auditActionBusy}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-sm shadow-amber-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
-              >
-                <PauseCircle className="w-3.5 h-3.5" />
-                <span>{t.inspDeferBtn}</span>
-              </button>
-              <button
-                onClick={() => handleDecision('confirm')}
-                disabled={submitting || auditActionBusy}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#9F1239] hover:from-[#F43F5E] hover:to-[#E11D48] text-white shadow-sm shadow-rose-500/25 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>{t.inspConfirmBtn}</span>
-              </button>
             </div>
           </div>
         </div>
