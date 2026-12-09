@@ -164,10 +164,16 @@ export function normalizeRmsViolationType(
     return 'EV non-charging';
   }
   if (
-    /restricted|no_parking|fire_lane|fire_hydrant|blocking_entrance|pedestrian_crossing|sidewalk_parking|outside_parking_zone|no_markings|wrong_parking|multi_slot_occupation|multiple_slots|red_zone|prohibited/.test(
+    /restricted|no_parking|fire_lane|fire_hydrant|blocking_entrance|pedestrian_crossing|sidewalk_parking|outside_parking_zone|red_zone|prohibited/.test(
       joined
     )
   ) {
+    return 'Restricted zone';
+  }
+  if (/multi_slot_occupation|multiple_slots|double_parking/.test(joined)) {
+    return 'Double parking';
+  }
+  if (/no_markings|wrong_parking/.test(joined)) {
     return 'Restricted zone';
   }
   if (/overstay|expired/.test(joined)) {

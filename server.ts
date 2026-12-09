@@ -4317,6 +4317,16 @@ function reconcileWorkspacePlateAndPhotoConsistency() {
       repairedCount += 1;
       continue;
     }
+    // Re-align integrated RMS alert cases to exact normalized violation type & fine matrix
+    if (c.rmsMeta?.rawViolationTypes && c.rmsMeta.rawViolationTypes.length > 0 && c.stage !== 'rejected') {
+      const spMatch = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+      const exactType = normalizeRmsViolationType(c.rmsMeta.rawViolationTypes, spMatch?.type);
+      if (exactType && exactType !== c.violationType) {
+        c.violationType = exactType;
+        c.fineAed = getFineForViolation(exactType, getActiveConfig()) || getDefaultFineAed(exactType);
+        repairedCount += 1;
+      }
+    }
     if (c.repeatObservation?.imageUrl && DUMMY_STOCK_RE.test(c.repeatObservation.imageUrl)) {
       c.repeatObservation = null;
       repairedCount += 1;

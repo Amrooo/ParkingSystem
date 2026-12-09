@@ -1507,22 +1507,9 @@ export function YandexGeoNetworkMap({
         ).addTo(layer);
         poly.on('click', () => onSelectZoneRef.current(z.id));
       }
-
-      const isLidarMapped = /lidar|hesai|drone|slam/i.test(z.createdBy || '');
-      const hasGpkg = Boolean(z.gpkgLayers?.length);
-      // Place badge cleanly at top edge of GPKG/focused parcel so interior aisles & sensor masts stay unobstructed
-      const badgeLat =
-        (hasGpkg || isFocused) && z.polygon?.length
-          ? Math.max(...z.polygon.map((p) => p.lat))
-          : zLat;
-      const labelIcon = L.divIcon({
-        className: '',
-        iconSize: [isLidarMapped || hasGpkg ? 194 : 148, 34],
-        iconAnchor: [isLidarMapped || hasGpkg ? 97 : 74, hasGpkg || isFocused ? 40 : 17],
-        html: `<div style="display:inline-flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 9px;border-radius:10px;background:${isFocused ? col : 'rgba(15,23,42,0.9)'};border:1.5px solid ${isFocused ? '#ffffff' : isLidarMapped ? '#06B6D4' : col};color:#fff;font-family:'Plus Jakarta Sans',sans-serif;font-size:10.5px;font-weight:800;white-space:nowrap;box-shadow:0 8px 18px rgba(15,23,42,0.3)"><span style="font-family:'JetBrains Mono',monospace">${escapeHtml(z.code)}</span>${isLidarMapped ? `<span style="padding:1px 4px;border-radius:4px;background:rgba(6,182,212,0.22);color:#67E8F9;font-size:8.5px;font-weight:900">LiDAR</span>` : hasGpkg ? `<span style="padding:1px 4px;border-radius:4px;background:rgba(16,185,129,0.22);color:#6EE7B7;font-size:8.5px;font-weight:900">GPKG</span>` : ''}<span style="opacity:.85">${freeCount}/${zSpaces.length} free</span></div>`,
-      });
-      const marker = L.marker([badgeLat, zLng], { icon: labelIcon }).addTo(layer);
-      marker.on('click', () => onSelectZoneRef.current(z.id));
+      void zLat;
+      void zLng;
+      void freeCount;
     }
 
     // Show individual bay pins for focused zone OR whenever the active area has a single zone (e.g. Parking Pilot PZ_K11)
@@ -2057,15 +2044,6 @@ export function YandexGeoNetworkMap({
               L.marker([cLat, cLng], { icon: rIcon, pane: 'gpkgMarkerPane', interactive: true })
                 .bindTooltip(tip, { direction: 'top', opacity: 1, className: 'saaed-map-tooltip' })
                 .addTo(gpkgGroup);
-            } else if (isSubZone && feat.label) {
-              const nSpaces = feat.props?.n_spaces ? ` · ${feat.props.n_spaces} bays` : '';
-              const zIcon = L.divIcon({
-                className: '',
-                iconSize: [90, 18],
-                iconAnchor: [45, 9],
-                html: `<div style="display:inline-flex;align-items:center;justify-content:center;padding:1px 6px;border-radius:5px;background:rgba(79,70,229,0.88);color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;white-space:nowrap;border:1px solid rgba(255,255,255,0.55);">${escapeHtml(`${feat.label}${nSpaces}`)}</div>`,
-              });
-              L.marker([cLat, cLng], { icon: zIcon, pane: 'gpkgMarkerPane', interactive: false }).addTo(gpkgGroup);
             }
             void poly;
           }
