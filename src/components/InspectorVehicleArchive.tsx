@@ -533,6 +533,7 @@ export function InspectorVehiclesArchiveView({
   const isAr = lang === 'ar';
   const [search, setSearch] = useState(initialSearch);
   const [filter, setFilter] = useState<GridFilterKey>('all');
+  const [violationTypeFilter, setViolationTypeFilter] = useState<'ALL' | InspectionCase['violationType']>('ALL');
   const [selectedProfileKey, setSelectedProfileKey] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<{ url: string; caption: string } | null>(null);
 
@@ -866,19 +867,29 @@ export function InspectorVehiclesArchiveView({
       if (filter === 'under_review' && p.state !== 'under_review') return false;
       if (filter === 'violation' && p.state !== 'violation') return false;
       if (filter === 'photos' && p.photos.length === 0) return false;
+      if (
+        violationTypeFilter !== 'ALL' &&
+        !p.citations.some((c) => c.violationType === violationTypeFilter)
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.plate.toLowerCase().includes(q) ||
         p.zoneId.toLowerCase().includes(q) ||
         p.spaceId.toLowerCase().includes(q) ||
         (p.summary || '').toLowerCase().includes(q) ||
-        (p.latestCitation?.id || '').toLowerCase().includes(q) ||
+        p.citations.some(
+          (c) =>
+            c.id.toLowerCase().includes(q) ||
+            c.violationType.toLowerCase().includes(q)
+        ) ||
         p.notifications.some(
           (n) => n.title.toLowerCase().includes(q) || n.message.toLowerCase().includes(q)
         )
       );
     });
-  }, [unifiedProfiles, search, filter]);
+  }, [unifiedProfiles, search, filter, violationTypeFilter]);
 
   const activeProfile = useMemo(
     () => (selectedProfileKey ? unifiedProfiles.find((p) => p.key === selectedProfileKey) || null : null),
@@ -1056,6 +1067,55 @@ export function InspectorVehiclesArchiveView({
             );
           })}
         </div>
+
+        {/* Separate Violation Types Filter Bar (Mirrored with Admin & Operations) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-slate-100 dark:border-slate-800">
+          {(
+            [
+              'ALL',
+              'Non-payment',
+              'Overstay',
+              'POD misuse',
+              'EV non-charging',
+              'Restricted zone',
+              'Double parking',
+            ] as Array<'ALL' | InspectionCase['violationType']>
+          ).map((vt) => {
+            const vtCount =
+              vt === 'ALL'
+                ? unifiedProfiles.reduce((acc, p) => acc + p.citations.length, 0)
+                : unifiedProfiles.reduce(
+                    (acc, p) => acc + p.citations.filter((c) => c.violationType === vt).length,
+                    0
+                  );
+            const activeVt = violationTypeFilter === vt;
+            return (
+              <button
+                key={vt}
+                type="button"
+                onClick={() => setViolationTypeFilter(vt)}
+                className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  activeVt
+                    ? vt === 'ALL'
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                      : 'bg-rose-600 text-white shadow-xs'
+                    : 'bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-950/60'
+                }`}
+              >
+                <span>{vt === 'ALL' ? pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' }) : vt}</span>
+                <span
+                  className={`px-1 rounded-full font-mono text-[9.5px] ${
+                    activeVt
+                      ? 'bg-white/20 text-white dark:text-slate-900'
+                      : 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {vtCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Live Vehicles Grid */}
@@ -1149,24 +1209,88 @@ export function InspectorVehiclesArchiveView({
                     </div>
                   </div>
 
-                  {/* Violation Highlight Box */}
-                  {(p.hasViolation || p.latestCitation) && (
-                    <div className="p-2.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200/90 dark:border-rose-800/70 space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-rose-700 dark:text-rose-300">
-                        <span className="inline-flex items-center gap-1 truncate">
-                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                          {p.latestCitation?.violationType ||
-                            pickLang(lang, { en: 'Violation Detected', ar: 'تم رصد مخالفة' })}
-                        </span>
-                        {typeof p.latestCitation?.fineAed === 'number' && (
-                          <span className="font-mono shrink-0">AED {p.latestCitation.fineAed}</span>
-                        )}
-                      </div>
-                      {p.latestCitation && (
-                        <div className="text-[10px] font-mono text-rose-800/80 dark:text-rose-200/80">
-                          {p.latestCitation.id} · {p.latestCitation.stage.replace(/_/g, ' ')}
-                        </div>
-                      )}
+                  {/* Separate Per-Violation Cards — Each Violation Case with its Own ID, Type & Photo */}
+                  {(p.citations.length > 0 || p.hasViolation || p.latestCitation) && (
+                    <div className="space-y-2">
+                      {(p.citations.length > 0
+                        ? violationTypeFilter === 'ALL'
+                          ? p.citations
+                          : p.citations.filter((c) => c.violationType === violationTypeFilter)
+                        : p.latestCitation
+                          ? [p.latestCitation]
+                          : []
+                      ).map((vc) => {
+                        const vcPhoto = vc.initialObservation?.imageUrl || vc.repeatObservation?.imageUrl || '';
+                        const isRej = vc.stage === 'rejected';
+                        return (
+                          <div
+                            key={vc.id}
+                            className={`p-2.5 rounded-xl border space-y-1.5 ${
+                              isRej
+                                ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+                                : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200/90 dark:border-rose-800/70'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold">
+                              <span className="inline-flex items-center gap-1.5 min-w-0 truncate text-rose-700 dark:text-rose-300">
+                                <span className="px-1.5 py-0.5 rounded bg-[#0054A6] text-white font-mono text-[9.5px] font-extrabold shrink-0">
+                                  {vc.id}
+                                </span>
+                                <span className="truncate">{vc.violationType}</span>
+                              </span>
+                              {!isRej && typeof vc.fineAed === 'number' && vc.fineAed > 0 && (
+                                <span className="font-mono text-rose-700 dark:text-rose-300 shrink-0">
+                                  AED {vc.fineAed}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-rose-800/80 dark:text-rose-200/80">
+                              <span>{vc.stage.replace(/_/g, ' ')}</span>
+                              {vc.initialObservation?.timestamp && (
+                                <span>
+                                  {new Date(vc.initialObservation.timestamp).toLocaleTimeString('en-GB', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              )}
+                            </div>
+                            {vcPhoto && (
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLightboxUrl({
+                                    url: vcPhoto,
+                                    caption: `${vc.id} · ${vc.violationType} · ${vc.plate}`,
+                                  });
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setLightboxUrl({
+                                      url: vcPhoto,
+                                      caption: `${vc.id} · ${vc.violationType} · ${vc.plate}`,
+                                    });
+                                  }
+                                }}
+                                className="relative rounded-lg overflow-hidden border border-rose-200/80 dark:border-rose-800/70 bg-slate-950 h-20 cursor-pointer"
+                              >
+                                <img
+                                  src={vcPhoto}
+                                  alt={`Evidence ${vc.id}`}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute bottom-1 start-1 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[8.5px] font-bold">
+                                  {vc.id} · {pickLang(lang, { en: 'Evidence', ar: 'إثبات' })}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 

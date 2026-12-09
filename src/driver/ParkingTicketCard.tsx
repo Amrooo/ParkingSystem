@@ -198,6 +198,11 @@ export function ParkingTicketCard({
             <div className="text-xs sm:text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
               {validUntilTime} · {validUntilDate}
             </div>
+            {typeof ticket.amountAed === 'number' && ticket.amountAed > 0 && (
+              <div className="text-[11px] font-mono font-extrabold text-[#4A9F72] dark:text-emerald-400 mt-0.5 tabular-nums">
+                {isAr ? `المدفوع: ${ticket.amountAed.toFixed(2)} درهم` : `Paid: AED ${ticket.amountAed.toFixed(2)}`}
+              </div>
+            )}
           </div>
         </div>
 

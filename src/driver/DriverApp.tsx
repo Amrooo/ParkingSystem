@@ -565,6 +565,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       const plateUpper = p.plate.toUpperCase();
       if (!myPlatesSet.has(plateUpper)) return false;
       if (activePlates.has(plateUpper)) return false;
+      if (p.checkedOutAt) return false;
       const untilMs = new Date(p.validUntil).getTime();
       const isExpiredNow = p.status === 'expired' || untilMs <= nowMs;
       if (!isExpiredNow) return false;
@@ -1973,7 +1974,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     validUntil: session.validUntil,
                     startsAt: matchedReceipt?.startsAt,
                     bookingMode: matchedReceipt?.bookingMode,
-                    amountAed: matchedReceipt?.totalAed,
+                    amountAed:
+                      typeof session.totalPaidAed === 'number'
+                        ? session.totalPaidAed
+                        : matchedReceipt?.totalAed,
                   };
 
                   return (

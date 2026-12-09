@@ -244,6 +244,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [scannerResetKey, setScannerResetKey] = useState<number>(0);
   const [logFilter, setLogFilter] = useState<'all' | 'approved' | 'rejected' | 'pending' | 'tasks'>('all');
   const [logViolationTypeFilter, setLogViolationTypeFilter] = useState<'ALL' | InspectionCase['violationType']>('ALL');
+  const [selectedLogCase, setSelectedLogCase] = useState<InspectionCase | null>(null);
 
   const saveVehicleArchiveRecord = useCallback(
     (entry: Omit<InspectedVehicleRecord, 'id' | 'inspectedAt'> & { id?: string; inspectedAt?: string }) => {
@@ -662,7 +663,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
 
   const handleClearFollowUp = async (
     id: string,
-    opts?: { reinspectPhotoUrl?: string; vehiclePresent?: boolean }
+    opts?: { reinspectPhotoUrl?: string; vehiclePresent?: boolean; closeReason?: 'vehicle_not_found' | 'compliant' }
   ) => {
     setBusy(true);
     try {
@@ -672,19 +673,25 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         body: JSON.stringify({
           reinspectPhotoUrl: opts?.reinspectPhotoUrl,
           vehiclePresent: opts?.vehiclePresent,
+          closeReason: opts?.closeReason,
         }),
       });
-      if (!res.ok) throw new Error('Unable to clear follow-up');
+      if (!res.ok) throw new Error('Unable to end case');
       if (reinspectFollowUpId === id || activeFollowUpForCheckedPlate?.id === id) {
         resetForNextVehicle();
       }
       await loadFieldState();
       showToast(
         'ok',
-        pickLang(lang, {
-          en: 'Observation closed with re-inspection evidence.',
-          ar: 'تم إغلاق حالة الرصد مع إثبات إعادة التفتيش.',
-        })
+        opts?.closeReason === 'vehicle_not_found' || opts?.vehiclePresent === false
+          ? pickLang(lang, {
+              en: 'Case ended — Reason: Vehicle Not Found. Bay released & synced to Operations.',
+              ar: 'تم إنهاء الحالة — السبب: المركبة غير موجودة. تم تحرير الموقف ومزامنة العمليات.',
+            })
+          : pickLang(lang, {
+              en: 'Observation closed with re-inspection evidence.',
+              ar: 'تم إغلاق حالة الرصد مع إثبات إعادة التفتيش.',
+            })
       );
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Clear failed');
@@ -1135,7 +1142,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     {
       id: 'history',
       icon: History,
-      label: pickLang(lang, { en: 'Log', ar: 'السجل' }),
+      label: pickLang(lang, { en: 'Cases', ar: 'المخالفات' }),
       count: recentCitations.length + myHistory.length,
     },
   ];
@@ -1309,7 +1316,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           </div>
 
           {/* Desktop Navigation Tabs */}
-          <div className="hidden lg:flex flex-col gap-1 bg-white dark:bg-slate-900 rounded-2xl p-2 border border-slate-200/80 dark:border-slate-800">
+          <div className="hidden lg:flex flex-col gap-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl p-2 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -1318,18 +1325,32 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`min-h-[44px] px-3.5 rounded-xl text-sm font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-3.5 rounded-xl text-sm font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
                     active
-                      ? 'bg-[#0054A6] text-white'
+                      ? 'bg-gradient-to-r from-[#0054A6] to-[#0284C7] text-white shadow-sm shadow-sky-600/20'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <span
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        active ? 'bg-white/15 text-white' : 'bg-slate-100 dark:bg-slate-800 text-[#0054A6] dark:text-sky-400'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                    </span>
                     <span className="whitespace-nowrap">{item.label}</span>
                   </span>
                   {typeof item.count === 'number' && (
-                    <span className={`font-mono text-xs tabular-nums ${active ? 'text-white/90' : 'text-slate-400'}`}>
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-extrabold tabular-nums ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : item.urgent
+                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
                       {item.count}
                     </span>
                   )}
@@ -2204,7 +2225,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                               : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-emerald-400'
                           }`}
                         >
-                          {pickLang(lang, { en: 'No — Vehicle Left', ar: 'لا — غادرت المركبة' })}
+                          {pickLang(lang, { en: 'No — Vehicle Not Found', ar: 'لا — المركبة غير موجودة' })}
                         </button>
                       </div>
                     </div>
@@ -2250,36 +2271,36 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       )}
                     </div>
 
-                    {/* Action when Vehicle Left: Close Observation */}
+                    {/* Action when Vehicle Not Found: End Case immediately with Reason: Vehicle Not Found */}
                     {reinspectPresence === 'left' && (
-                      <button
-                        type="button"
-                        disabled={busy || !finePhoto}
-                        onClick={() =>
-                          handleClearFollowUp(activeReinspectFollowUp.id, {
-                            reinspectPhotoUrl: finePhoto,
-                            vehiclePresent: false,
-                          })
-                        }
-                        className={`w-full min-h-[44px] rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all ${
-                          busy || !finePhoto
-                            ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>
-                          {!finePhoto
-                            ? pickLang(lang, {
-                                en: 'Take Empty-Slot Photo to Close Observation',
-                                ar: 'التقط صورة الموقف الفارغ لإغلاق الحالة',
-                              })
-                            : pickLang(lang, {
-                                en: 'Close Observation (Vehicle Departed)',
-                                ar: 'إغلاق حالة الرصد (غادرت المركبة)',
-                              })}
-                        </span>
-                      </button>
+                      <div className="space-y-2 pt-1">
+                        <div className="px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-800 dark:text-emerald-200 font-semibold">
+                          {pickLang(lang, {
+                            en: 'Closure Reason: Vehicle Not Found (Departed). Empty-slot photo is optional.',
+                            ar: 'سبب إنهاء الحالة: المركبة غير موجودة (غادرت). صورة الموقف الفارغ اختيارية.',
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleClearFollowUp(activeReinspectFollowUp.id, {
+                              reinspectPhotoUrl: finePhoto || undefined,
+                              vehiclePresent: false,
+                              closeReason: 'vehicle_not_found',
+                            })
+                          }
+                          className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>
+                            {pickLang(lang, {
+                              en: 'End Case — Reason: Vehicle Not Found',
+                              ar: 'إنهاء الحالة — السبب: المركبة غير موجودة',
+                            })}
+                          </span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}
@@ -2880,37 +2901,58 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                             style={{ width: `${expired ? 100 : cd.pctRemaining}%` }}
                           />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const parsed = parseUaePlate(fu.plate);
-                            setPlateEmirate(normalizeEmirateShortCode(parsed.shortCode));
-                            setPlateCode(parsed.categoryOrCode || '');
-                            setPlateNumber(parsed.number !== '—' ? parsed.number : '');
-                            setCheckZoneId(fu.zoneId);
-                            setCheckSpaceId(fu.spaceId);
-                            setReinspectFollowUpId(fu.id);
-                            setReinspectPresence('');
-                            setRawFinePhoto('');
-                            setFinePhotoCapturedAt('');
-                            setFinePhoto('');
-                            setTab('check');
-                            void runPlateComplianceCheck(fu.plate, { zoneId: fu.zoneId, spaceId: fu.spaceId });
-                          }}
-                          className={`w-full min-h-[44px] px-3 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                            expired
-                              ? 'bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 shadow-sm'
-                              : 'bg-[#0054A6] hover:bg-[#004488]'
-                          }`}
-                        >
-                          <ScanLine className="w-4 h-4" />
-                          <span>
-                            {pickLang(lang, {
-                              en: 'Re-Inspect Vehicle (Verify Presence & Photo)',
-                              ar: 'إعادة فحص المركبة (تأكيد الوجود والتصوير)',
-                            })}
-                          </span>
-                        </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const parsed = parseUaePlate(fu.plate);
+                              setPlateEmirate(normalizeEmirateShortCode(parsed.shortCode));
+                              setPlateCode(parsed.categoryOrCode || '');
+                              setPlateNumber(parsed.number !== '—' ? parsed.number : '');
+                              setCheckZoneId(fu.zoneId);
+                              setCheckSpaceId(fu.spaceId);
+                              setReinspectFollowUpId(fu.id);
+                              setReinspectPresence('');
+                              setRawFinePhoto('');
+                              setFinePhotoCapturedAt('');
+                              setFinePhoto('');
+                              setTab('check');
+                              void runPlateComplianceCheck(fu.plate, { zoneId: fu.zoneId, spaceId: fu.spaceId });
+                            }}
+                            className={`w-full min-h-[44px] px-3 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                              expired
+                                ? 'bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 shadow-sm'
+                                : 'bg-[#0054A6] hover:bg-[#004488]'
+                            }`}
+                          >
+                            <ScanLine className="w-4 h-4" />
+                            <span>
+                              {pickLang(lang, {
+                                en: 'Re-Inspect Vehicle',
+                                ar: 'إعادة فحص المركبة',
+                              })}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleClearFollowUp(fu.id, {
+                                vehiclePresent: false,
+                                closeReason: 'vehicle_not_found',
+                              })
+                            }
+                            className="w-full min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>
+                              {pickLang(lang, {
+                                en: 'End Case · Vehicle Not Found',
+                                ar: 'إنهاء الحالة · المركبة غير موجودة',
+                              })}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -3066,7 +3108,16 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       return (
                         <div
                           key={c.id}
-                          className={`bg-white dark:bg-slate-900 rounded-2xl p-4 border space-y-2.5 shadow-2xs ${
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSelectedLogCase(c)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedLogCase(c);
+                            }
+                          }}
+                          className={`bg-white dark:bg-slate-900 rounded-2xl p-4 border space-y-2.5 shadow-2xs hover:shadow-md hover:border-[#0054A6] transition-all cursor-pointer ${
                             isRejected
                               ? 'border-slate-300 dark:border-slate-700'
                               : isApproved
@@ -3384,6 +3435,117 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           setTab('vehicles');
         }}
       />
+
+      {/* Violation Case Detail Popup Modal (reduces stacking & shows full per-case evidence) */}
+      {selectedLogCase && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setSelectedLogCase(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-lg bg-[#0054A6] text-white font-mono text-xs font-extrabold">
+                    {selectedLogCase.id}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 text-xs font-extrabold">
+                    {selectedLogCase.violationType}
+                  </span>
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 dark:text-white font-mono">
+                  {selectedLogCase.plate} · {selectedLogCase.zoneId} / {selectedLogCase.spaceId}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLogCase(null)}
+                className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700">
+                <div className="text-[10px] text-slate-500 uppercase font-bold">
+                  {pickLang(lang, { en: 'Audit Status', ar: 'حالة التدقيق' })}
+                </div>
+                <div className="font-extrabold text-slate-900 dark:text-white mt-0.5 capitalize">
+                  {selectedLogCase.stage === 'rejected'
+                    ? pickLang(lang, { en: 'Rejected Violation', ar: 'مخالفة مرفوضة' })
+                    : selectedLogCase.stage.replace(/_/g, ' ')}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700">
+                <div className="text-[10px] text-slate-500 uppercase font-bold">
+                  {pickLang(lang, { en: 'Fine Amount', ar: 'قيمة الغرامة' })}
+                </div>
+                <div className="font-mono font-extrabold text-slate-900 dark:text-white mt-0.5">
+                  {selectedLogCase.stage === 'rejected'
+                    ? pickLang(lang, { en: 'No Fine (Waived)', ar: 'لا توجد غرامة' })
+                    : `AED ${selectedLogCase.fineAed ?? 0}`}
+                </div>
+              </div>
+            </div>
+
+            {selectedLogCase.notes && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300">
+                <span className="font-bold">
+                  {pickLang(lang, { en: 'Notes / Decision:', ar: 'الملاحظات / القرار:' })}
+                </span>{' '}
+                {selectedLogCase.notes}
+              </div>
+            )}
+
+            {(selectedLogCase.initialObservation?.imageUrl || selectedLogCase.repeatObservation?.imageUrl) && (
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  {pickLang(lang, { en: 'Dedicated Case Evidence Photos', ar: 'صور الإثبات الخاصة بهذه المخالفة' })}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {selectedLogCase.initialObservation?.imageUrl && (
+                    <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950">
+                      <img
+                        src={selectedLogCase.initialObservation.imageUrl}
+                        alt={`First Evidence ${selectedLogCase.id}`}
+                        className="w-full max-h-56 object-contain"
+                      />
+                      <span className="absolute bottom-1.5 start-1.5 px-2 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9.5px] font-bold">
+                        {selectedLogCase.id} · {pickLang(lang, { en: 'First Evidence', ar: 'الدليل الأول' })}
+                      </span>
+                    </div>
+                  )}
+                  {selectedLogCase.repeatObservation?.imageUrl &&
+                    selectedLogCase.repeatObservation.imageUrl !== selectedLogCase.initialObservation?.imageUrl && (
+                      <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950">
+                        <img
+                          src={selectedLogCase.repeatObservation.imageUrl}
+                          alt={`Repeat Evidence ${selectedLogCase.id}`}
+                          className="w-full max-h-56 object-contain"
+                        />
+                        <span className="absolute bottom-1.5 start-1.5 px-2 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9.5px] font-bold">
+                          {selectedLogCase.id} · {pickLang(lang, { en: 'Re-Inspection', ar: 'إعادة الفحص' })}
+                        </span>
+                      </div>
+                    )}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSelectedLogCase(null)}
+              className="w-full min-h-[42px] rounded-xl bg-slate-900 dark:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            >
+              {pickLang(lang, { en: 'Close Case Popup', ar: 'إغلاق نافذة المخالفة' })}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Smart Live Tablet Camera + Gallery Modal for Stamped Vehicle Evidence */}
       <VehicleCameraModal

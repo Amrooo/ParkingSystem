@@ -7650,10 +7650,11 @@ async function startServer() {
       .filter(
         (c) =>
           c.id.startsWith('FLD-') ||
+          c.id.startsWith('CASE-') ||
           c.initialObservation?.sourceId === ownInspector.id ||
           (c.decisionBy && c.decisionBy.includes(ownInspector.name))
       )
-      .slice(0, 30);
+      .slice(0, 60);
 
     // Real vehicles logged & paid via the Customer App (active sessions)
     const nowTs = Date.now();
@@ -9499,42 +9500,99 @@ async function startServer() {
   app.post('/api/hub/field/followups/:id/clear', (req, res) => {
     const item = fieldFollowUps.find((f) => f.id === req.params.id);
     if (!item) return res.status(404).json({ error: 'Follow-up not found' });
-    const { reinspectPhotoUrl, vehiclePresent } = (req.body || {}) as {
+    const { reinspectPhotoUrl, vehiclePresent, closeReason, note } = (req.body || {}) as {
       reinspectPhotoUrl?: string;
       vehiclePresent?: boolean;
+      closeReason?: 'vehicle_not_found' | 'compliant' | string;
+      note?: string;
     };
+    const isNotFound = vehiclePresent === false || closeReason === 'vehicle_not_found';
     if (typeof reinspectPhotoUrl === 'string' && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(reinspectPhotoUrl)) {
       item.reinspectPhotoUrl = reinspectPhotoUrl;
     }
     if (typeof vehiclePresent === 'boolean') {
       item.vehiclePresent = vehiclePresent;
+    } else if (isNotFound) {
+      item.vehiclePresent = false;
     }
     item.status = 'cleared';
+
+    const fpClear = plateFingerprint(item.plate);
+    const clearedAt = nowIso();
     const clearedSpace = spaces.find(
       (s) =>
         (s.zoneId === item.zoneId && (s.id === item.spaceId || s.code === item.spaceId)) ||
         s.id === item.spaceId ||
-        s.code === item.spaceId
+        s.code === item.spaceId ||
+        (s.zoneId === item.zoneId && s.plate && plateFingerprint(s.plate) === fpClear)
     );
     if (clearedSpace) {
-      if (vehiclePresent === false) {
+      if (isNotFound) {
         clearedSpace.status = 'free';
         clearedSpace.plate = null;
+        clearedSpace.vehicleType = null;
+        clearedSpace.motionState = 'empty';
         clearedSpace.paymentStatus = 'na';
+        clearedSpace.photoUrl = undefined;
       } else {
         clearedSpace.status = 'occupied';
         clearedSpace.paymentStatus = 'paid';
       }
-      clearedSpace.lastObservedAt = nowIso();
+      clearedSpace.lastObservedAt = clearedAt;
     }
+
+    // Close any open linked inspection case for this plate/zone when ended on re-inspection
+    let closedCasesCount = 0;
+    for (const c of cases) {
+      if (
+        plateFingerprint(c.plate) === fpClear &&
+        c.zoneId === item.zoneId &&
+        !['confirmed', 'rejected'].includes(c.stage)
+      ) {
+        c.stage = 'rejected';
+        c.graceRemainingSec = 0;
+        c.fineAed = 0;
+        c.settlementStatus = 'waived';
+        c.decisionBy = item.inspectorName || 'Field Inspector';
+        c.decisionAt = clearedAt;
+        c.notes = isNotFound
+          ? note?.trim() || 'Case ended on re-inspection: Vehicle not found (departed)'
+          : note?.trim() || 'Closed on re-inspection: Vehicle verified compliant';
+        if (c.rmsMeta && isNotFound) {
+          c.rmsMeta.closedReason = 'departed';
+          c.rmsMeta.departedAt = clearedAt;
+        }
+        closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
+        closedCasesCount += 1;
+      }
+    }
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: item.inspectorName || 'Field Inspector',
+      action: isNotFound
+        ? `RE-INSPECTION CASE ENDED (VEHICLE NOT FOUND): ${item.plate} at ${item.zoneId}/${item.spaceId}`
+        : `RE-INSPECTION CLEARED: ${item.plate} at ${item.zoneId}/${item.spaceId}`,
+      caseId: item.id,
+      timestamp: clearedAt,
+    });
+
     emitPortalNotification({
       targetRoles: ['inspector', 'ops', 'admin'],
       category: 'grace_followup',
       severity: 'success',
-      title: `Grace Follow-Up Cleared · ${item.plate}`,
-      titleAr: `إغلاق متابعة المهلة · ${item.plate}`,
-      message: `${item.zoneId}/${item.spaceId} verified compliant or vacated.`,
-      messageAr: `تم التحقق من التزام أو مغادرة المركبة في ${item.zoneId}/${item.spaceId}.`,
+      title: isNotFound
+        ? `Case Ended · Vehicle Not Found (${item.plate})`
+        : `Grace Follow-Up Cleared · ${item.plate}`,
+      titleAr: isNotFound
+        ? `إنهاء الحالة · المركبة غير موجودة (${item.plate})`
+        : `إغلاق متابعة المهلة · ${item.plate}`,
+      message: isNotFound
+        ? `${item.zoneId}/${item.spaceId} re-inspected — vehicle not found. Case ended and bay released.`
+        : `${item.zoneId}/${item.spaceId} verified compliant or vacated.`,
+      messageAr: isNotFound
+        ? `تمت إعادة تفتيش ${item.zoneId}/${item.spaceId} — المركبة غير موجودة. تم إنهاء الحالة وتحرير الموقف.`
+        : `تم التحقق من التزام أو مغادرة المركبة في ${item.zoneId}/${item.spaceId}.`,
       plate: item.plate,
       zoneId: item.zoneId,
       spaceId: item.spaceId,
@@ -9542,7 +9600,7 @@ async function startServer() {
     });
     savePersistedWorkspaceState();
     broadcastState();
-    res.json({ ok: true, followUp: item });
+    res.json({ ok: true, followUp: item, closedCasesCount, closeReason: isNotFound ? 'vehicle_not_found' : 'compliant' });
   });
 
   app.post('/api/hub/field/fine', (req, res) => {
@@ -11181,6 +11239,8 @@ async function startServer() {
       zoneId: targetZone.id,
       validUntil,
       status: 'active',
+      checkedOutAt: null,
+      totalPaidAed: totalAed,
     };
     if (existingPermitIdx >= 0) {
       paymentsPermits[existingPermitIdx] = nextPermit;
@@ -11303,6 +11363,20 @@ async function startServer() {
     });
 
     savePersistedWorkspaceState();
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'inspector'],
+      category: 'payment',
+      severity: 'success',
+      title: `Ticket Renewed · ${cleanPlate}`,
+      titleAr: `تم تجديد التذكرة · ${cleanPlate}`,
+      message: `${driverProfile.fullName} renewed ${cleanPlate} at ${targetZone.code}${parkedBay ? ` / Bay ${parkedBay.code}` : ''} (+${mins}m · Total paid AED ${(record.totalPaidAed ?? totalAed).toFixed(2)}).`,
+      messageAr: `قام العميل بتجديد تذكرة ${cleanPlate} في ${targetZone.code} (+${mins} د · الإجمالي ${(record.totalPaidAed ?? totalAed).toFixed(2)} درهم).`,
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      spaceId: parkedBay?.code || null,
+    });
+
+    savePersistedWorkspaceState();
     broadcastState();
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
@@ -11357,6 +11431,12 @@ async function startServer() {
     const baseMs = Math.max(Date.now(), new Date(record.validUntil).getTime());
     record.validUntil = new Date(baseMs + mins * 60_000).toISOString();
     record.status = 'active';
+    record.checkedOutAt = null;
+    const prevBookingReceipt = driverReceipts.find(
+      (r) => r.kind === 'parking_booking' && r.plate && plateFingerprint(r.plate) === fpExtend
+    );
+    const priorPaid = typeof record.totalPaidAed === 'number' ? record.totalPaidAed : prevBookingReceipt?.totalAed ?? 0;
+    record.totalPaidAed = Math.round((priorPaid + totalAed) * 100) / 100;
 
     const parkedBay = spaces.find((s) => s.plate && plateFingerprint(s.plate) === fpExtend);
     if (parkedBay && parkedBay.status !== 'violation') {
@@ -11397,6 +11477,20 @@ async function startServer() {
       severity: 'info',
     });
 
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'inspector'],
+      category: 'payment',
+      severity: 'success',
+      title: `Ticket Renewed · ${cleanPlate}`,
+      titleAr: `تم تجديد التذكرة · ${cleanPlate}`,
+      message: `${driverProfile.fullName} renewed ${cleanPlate} at ${targetZone.code}${parkedBay ? ` / Bay ${parkedBay.code}` : ''} (+${mins}m · Total paid AED ${(record.totalPaidAed ?? totalAed).toFixed(2)}).`,
+      messageAr: `قام العميل بتجديد تذكرة ${cleanPlate} في ${targetZone.code} (+${mins} د · الإجمالي ${(record.totalPaidAed ?? totalAed).toFixed(2)} درهم).`,
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      spaceId: parkedBay?.code || null,
+    });
+
+    savePersistedWorkspaceState();
     broadcastState();
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
@@ -11411,12 +11505,13 @@ async function startServer() {
     const fp = plateFingerprint(cleanPlate);
     const now = nowIso();
 
-    // Expire ALL active parking sessions for this plate (consistent across formats)
+    // End ALL active AND expired parking sessions for this plate (mark checkedOutAt so ticket ends cleanly)
     let expiredCount = 0;
     for (const p of paymentsPermits) {
-      if (p.type === 'Active Session' && p.status === 'active' && plateFingerprint(p.plate) === fp) {
+      if (p.type === 'Active Session' && plateFingerprint(p.plate) === fp && !p.checkedOutAt) {
         p.status = 'expired';
         p.validUntil = now;
+        p.checkedOutAt = now;
         expiredCount += 1;
       }
     }
@@ -11606,6 +11701,21 @@ async function startServer() {
       spaceId: c.spaceId,
       entityId: c.id,
     });
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'inspector'],
+      category: 'payment',
+      severity: 'success',
+      title: `Citation Paid by Customer · ${c.id}`,
+      titleAr: `سداد مخالفة من العميل · ${c.id}`,
+      message: `${c.plate} settled ${c.id} (${c.violationType}) · AED ${paidAmount} via ${paymentMethod}.`,
+      messageAr: `سدد العميل المخالفة ${c.id} للمركبة ${c.plate} بمبلغ ${paidAmount} درهم.`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+    savePersistedWorkspaceState();
     emitPortalNotification({
       targetRoles: ['admin', 'ops', 'owner', 'inspector'],
       category: 'payment',
@@ -11618,6 +11728,20 @@ async function startServer() {
       zoneId: c.zoneId,
       spaceId: c.spaceId,
       entityId: c.id,
+    });
+
+    savePersistedWorkspaceState();
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'inspector'],
+      category: 'payment',
+      severity: 'success',
+      title: `Ticket Renewed · ${cleanPlate}`,
+      titleAr: `تم تجديد التذكرة · ${cleanPlate}`,
+      message: `${driverProfile.fullName} renewed ${cleanPlate} at ${targetZone.code}${parkedBay ? ` / Bay ${parkedBay.code}` : ''} (+${mins}m · Total paid AED ${(record.totalPaidAed ?? totalAed).toFixed(2)}).`,
+      messageAr: `قام العميل بتجديد تذكرة ${cleanPlate} في ${targetZone.code} (+${mins} د · الإجمالي ${(record.totalPaidAed ?? totalAed).toFixed(2)} درهم).`,
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      spaceId: parkedBay?.code || null,
     });
 
     savePersistedWorkspaceState();

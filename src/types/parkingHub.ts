@@ -319,6 +319,8 @@ export interface PaymentPermitRecord {
   validUntil: string;
   status: 'active' | 'expired';
   autoRenew?: boolean;
+  checkedOutAt?: string | null;
+  totalPaidAed?: number;
 }
 
 export interface IntegrationConnector {
