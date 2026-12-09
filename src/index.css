@@ -1,0 +1,148 @@
+@import "tailwindcss" source(".");
+@source "../index.html";
+@source "../driver.html";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', 'Cairo', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', 'Cairo', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+
+  [dir="rtl"] body,
+  [dir="rtl"] h1,
+  [dir="rtl"] h2,
+  [dir="rtl"] h3,
+  [dir="rtl"] h4,
+  [dir="rtl"] .font-display {
+    font-family: 'Cairo', 'Plus Jakarta Sans', sans-serif;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  h1, h2 {
+    text-wrap: balance;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #0284c7;
+    outline-offset: 2px;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Light, Modern, Animated Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 84, 166, 0.65);
+}
+
+.dark *::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.4);
+}
+
+.dark *::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.65);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Elevated Parking Slot & Map Hover Tooltips (always above map layers, pins & bboxes) */
+.leaflet-tooltip.saaed-slot-tooltip,
+.leaflet-tooltip.saaed-map-tooltip {
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  color: #f8fafc;
+  padding: 0;
+  box-shadow:
+    0 14px 32px -6px rgba(2, 6, 23, 0.45),
+    0 4px 10px -2px rgba(2, 6, 23, 0.28);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 1050;
+}
+
+.leaflet-tooltip.saaed-map-tooltip {
+  padding: 6px 10px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.leaflet-tooltip-top.saaed-slot-tooltip::before,
+.leaflet-tooltip-top.saaed-map-tooltip::before {
+  border-top-color: rgba(15, 23, 42, 0.94);
+}
+
+.leaflet-tooltip-bottom.saaed-slot-tooltip::before,
+.leaflet-tooltip-bottom.saaed-map-tooltip::before {
+  border-bottom-color: rgba(15, 23, 42, 0.94);
+}
+
+.leaflet-tooltip-left.saaed-slot-tooltip::before,
+.leaflet-tooltip-left.saaed-map-tooltip::before {
+  border-left-color: rgba(15, 23, 42, 0.94);
+}
+
+.leaflet-tooltip-right.saaed-slot-tooltip::before,
+.leaflet-tooltip-right.saaed-map-tooltip::before {
+  border-right-color: rgba(15, 23, 42, 0.94);
+}
+

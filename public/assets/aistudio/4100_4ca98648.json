@@ -1,0 +1,92 @@
+{
+  "data": {
+    "payload": {
+      "original": {
+        "photos": [
+          {
+            "url": "https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/4cd08b98-34c4-4f80-b233-0331d46ca27d/photo-1.jpg",
+            "sha256": "2fea3ffbe893e5477ffd45d6289ed484eacead1c8b464fbba03d4ba014ee3a7f",
+            "viewType": "plate",
+            "sizeBytes": 483996,
+            "capturedAt": "2026-11-17T11:09:05.366856563Z",
+            "contentType": "image/jpeg",
+            "facesMasked": true
+          }
+        ],
+        "eventId": "4cd08b98-34c4-4f80-b233-0331d46ca27d",
+        "vehicle": {
+          "region": "DU",
+          "country": "AE",
+          "vehicleId": "4cd08b98-34c4-4f80-b233-0331d46ca27d",
+          "numberText": "W74402",
+          "plateFormat": null,
+          "vehicle_bbox": {
+            "corners": [
+              {
+                "lat": 55.7804572,
+                "lon": 37.7109708
+              },
+              {
+                "lat": 55.7804575,
+                "lon": 37.7109999
+              },
+              {
+                "lat": 55.7804946,
+                "lon": 37.7109985
+              },
+              {
+                "lat": 55.7804943,
+                "lon": 37.7109694
+              }
+            ]
+          },
+          "identityStatus": "reliable"
+        },
+        "eventType": "observation",
+        "observedAt": "2026-11-17T11:09:05.366856563Z",
+        "provenance": "synthetic",
+        "encounterId": "c5d8d0fb4b3bd7cc37d98328b2be865c",
+        "mapRevision": 1,
+        "territoryId": "moscow-pilot",
+        "qualityFlags": [],
+        "operatorReview": "confirmed",
+        "violationTypes": [],
+        "slotObservations": [
+          {
+            "slotId": "PU_10",
+            "occupancy": "occupied",
+            "parkingState": "parked",
+            "bindingStatus": "reliable"
+          }
+        ]
+      },
+      "corrections": {
+        "vehicle": {
+          "region": "SH",
+          "numberText": "W74403"
+        },
+        "eventType": "violation_candidate",
+        "violationTypes": [
+          "wrong_parking"
+        ],
+        "slotObservations": [
+          {
+            "slotId": "PU_04",
+            "occupancy": "occupied",
+            "parkingState": "parked",
+            "bindingStatus": "reliable"
+          }
+        ]
+      }
+    },
+    "occurredAt": "2026-11-17T11:12:58.57Z",
+    "messageType": "violation.submitted",
+    "correlationId": "4cd08b98-34c4-4f80-b233-0331d46ca27d",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "violation.submitted",
+  "chat_id": "c5d8d0fb4b3bd7cc37d98328b2be865c",
+  "message_id": "violation.submitted:4cd08b98-34c4-4f80-b233-0331d46ca27d",
+  "channel_token": "[redacted]"
+}

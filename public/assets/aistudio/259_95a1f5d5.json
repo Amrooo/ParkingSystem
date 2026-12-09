@@ -1,0 +1,53 @@
+{
+  "data": {
+    "payload": {
+      "photos": [
+        {
+          "url": "https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/pms-test-paid-arrival-487ae23b-0957-4094-91c1-0973c9965da4/vehicle.jpg",
+          "sha256": "92bd20d5da974ae899d73deb53d9b54d5592a69802282f5d79313fec17bee590",
+          "viewType": "vehicle",
+          "sizeBytes": 632847,
+          "capturedAt": "2026-10-15T21:51:54.568Z",
+          "imageWidth": 1448,
+          "contentType": "image/jpeg",
+          "imageHeight": 1086
+        }
+      ],
+      "eventId": "pms-test-paid-arrival-487ae23b-0957-4094-91c1-0973c9965da4",
+      "vehicle": {
+        "region": "AJ",
+        "country": "AE",
+        "numberText": "TEST 1602",
+        "plateFormat": "synthetic-test",
+        "identityStatus": "reliable"
+      },
+      "eventType": "violation_candidate",
+      "observedAt": "2026-10-15T21:51:54.568Z",
+      "provenance": "synthetic",
+      "encounterId": "pms-test-paid-arrival-487ae23b-0957-4094-91c1-0973c9965da4",
+      "mapRevision": 1,
+      "territoryId": "moscow-pilot",
+      "qualityFlags": [],
+      "violationTypes": [
+        "non_payment"
+      ],
+      "slotObservations": [
+        {
+          "slotId": "PU_2",
+          "occupancy": "occupied",
+          "parkingState": "parked",
+          "bindingStatus": "reliable"
+        }
+      ]
+    },
+    "occurredAt": "2026-10-15T21:51:54.568Z",
+    "messageType": "nonpayment.submitted",
+    "correlationId": "pms-test-paid-arrival-487ae23b-0957-4094-91c1-0973c9965da4",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "nonpayment.submitted",
+  "chat_id": "pms-test-paid-arrival-487ae23b-0957-4094-91c1-0973c9965da4",
+  "message_id": "0d948dd9-deda-4c62-b1a3-83a15f497691",
+  "channel_token": "[redacted]"
+}

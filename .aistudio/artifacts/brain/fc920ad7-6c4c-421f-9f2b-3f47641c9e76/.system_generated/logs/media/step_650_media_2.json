@@ -1,0 +1,70 @@
+{
+  "data": {
+    "payload": {
+      "photos": [
+        {
+          "url": "https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/b8a32660-0885-48f0-849c-25be9e13155e/photo-1.jpg",
+          "sha256": "9fe020e5b9dfb4a859b1093d4598fab58aab78005675c34b469814767c4fec82",
+          "viewType": "vehicle",
+          "sizeBytes": 321434,
+          "capturedAt": "2026-10-09T18:41:48.696Z",
+          "contentType": "image/jpeg",
+          "facesMasked": true
+        },
+        {
+          "url": "https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/b8a32660-0885-48f0-849c-25be9e13155e/photo-1.jpg",
+          "sha256": "9fe020e5b9dfb4a859b1093d4598fab58aab78005675c34b469814767c4fec82",
+          "viewType": "plate",
+          "sizeBytes": 321434,
+          "capturedAt": "2026-10-09T18:41:48.696Z",
+          "contentType": "image/jpeg",
+          "facesMasked": true
+        },
+        {
+          "url": "https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/b8a32660-0885-48f0-849c-25be9e13155e/photo-1.jpg",
+          "sha256": "9fe020e5b9dfb4a859b1093d4598fab58aab78005675c34b469814767c4fec82",
+          "viewType": "context",
+          "sizeBytes": 321434,
+          "capturedAt": "2026-10-09T18:41:48.696Z",
+          "contentType": "image/jpeg",
+          "facesMasked": true
+        }
+      ],
+      "eventId": "pms-live-e2e-1791571196227:complete:repeat",
+      "vehicle": {
+        "region": "AJ",
+        "country": "AE",
+        "numberText": "A1975",
+        "plateFormat": null,
+        "operatorText": "SYNTHETIC LIVE E2E A1975",
+        "identityStatus": "reliable"
+      },
+      "eventType": "repeat_observation",
+      "observedAt": "2026-10-09T18:41:48.696Z",
+      "provenance": "synthetic",
+      "encounterId": "pms-live-e2e-1791571196227:complete",
+      "mapRevision": 1,
+      "territoryId": "moscow-pilot",
+      "qualityFlags": [],
+      "violationTypes": [],
+      "slotObservations": [
+        {
+          "slotId": "PU_1",
+          "occupancy": "occupied",
+          "parkingState": "parked",
+          "bindingStatus": "reliable"
+        }
+      ],
+      "inspectionRequestId": "6b895dd0-20f3-4d75-a214-febf8aca1493"
+    },
+    "occurredAt": "2026-10-09T18:41:48.696Z",
+    "messageType": "nonpayment.submitted",
+    "correlationId": "cf183ad1-ff95-4ec7-9daf-a8f928509b0b",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "nonpayment.submitted",
+  "chat_id": "pms-live-e2e-1791571196227:complete",
+  "message_id": "pms-live-e2e-1791571196227:repeat:203236bc-39f5-476a-903a-4c2204a3a5f3",
+  "channel_token": "[redacted]"
+}

@@ -1,0 +1,1575 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Archive,
+  Bell,
+  BellRing,
+  Camera,
+  Car,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Eye,
+  FileWarning,
+  History,
+  Image as ImageIcon,
+  MapPin,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+  ScanLine,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type {
+  FieldFollowUp,
+  InspectionCase,
+  OpsIncident,
+  ParkingArea,
+  ParkingSpace,
+  ParkingZone,
+} from '../types/parkingHub';
+import type { ClientPortalNotification } from './PortalNotificationsBell';
+import { pickLang, type Language } from '../i18n/translations';
+import { UaeLicensePlate } from './UaePlateAndDossier';
+import type { EmirateShortCode } from './PlatePhotoScanner';
+
+export type VehicleArchiveAction =
+  | 'verified_compliant'
+  | 'grace_started'
+  | 'violation_submitted'
+  | 'cleared'
+  | 'inquired';
+
+export interface InspectedVehicleRecord {
+  id: string;
+  plate: string;
+  emirate?: EmirateShortCode;
+  areaId: string;
+  zoneId: string;
+  spaceId: string;
+  spaceType: 'Standard' | 'POD' | 'EV' | 'Restricted';
+  inspectedAt: string;
+  inspectorName: string;
+  compliant: boolean;
+  zeroGrace: boolean;
+  summary: string;
+  fineType?: string;
+  fineAed?: number;
+  caseId?: string;
+  photoUrl?: string;
+  reinspectPhotoUrl?: string;
+  actionTaken: VehicleArchiveAction;
+  vehicleMakeModel?: string;
+  vehicleColor?: string;
+}
+
+export interface CustomerPaidSessionItem {
+  plate: string;
+  areaId: string;
+  zoneId: string;
+  spaceId: string;
+  spaceType: 'Standard' | 'POD' | 'EV' | 'Restricted';
+  validUntil: string;
+  bookedAt: string;
+  durationMinutes: number;
+  totalAed: number;
+  paymentMethod: string;
+  referenceCode: string;
+  vehicleModel?: string;
+  driverId?: string | null;
+}
+
+export type UnifiedVehicleState = 'paid' | 'grace' | 'under_review' | 'violation';
+
+export interface UnifiedVehicleProfile {
+  key: string;
+  plate: string;
+  areaId: string;
+  areaName?: string;
+  zoneId: string;
+  zoneName?: string;
+  spaceId: string;
+  spaceType: 'Standard' | 'POD' | 'EV' | 'Restricted';
+  isLiveParked: boolean;
+  isNew: boolean;
+  hasViolation: boolean;
+  hasNotification: boolean;
+  unreadNotificationCount: number;
+  state: UnifiedVehicleState;
+  paymentStatus: string;
+  sourceLabel: string;
+  lastUpdatedAt: string;
+  summary: string;
+  inspectorName?: string;
+  vehicleMakeModel?: string;
+  vehicleColor?: string;
+  paidSession?: CustomerPaidSessionItem;
+  liveSpace?: ParkingSpace;
+  activeFollowUp?: FieldFollowUp;
+  latestCitation?: InspectionCase;
+  returnedCase?: InspectionCase;
+  linkedTask?: OpsIncident;
+  notifications: ClientPortalNotification[];
+  photos: Array<{ url: string; label: string; timestamp?: string }>;
+  archiveHistory: InspectedVehicleRecord[];
+}
+
+function normalizePlateKey(plate: string): string {
+  return plate.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+}
+
+function formatCountdown(dueAtIso: string, nowMs: number) {
+  const remainingSec = Math.max(0, Math.ceil((new Date(dueAtIso).getTime() - nowMs) / 1000));
+  const mm = Math.floor(remainingSec / 60);
+  const ss = remainingSec % 60;
+  return {
+    label: `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`,
+    remainingSec,
+    pctRemaining: Math.max(0, Math.min(100, (remainingSec / 600) * 100)),
+  };
+}
+
+interface InquiryModalProps {
+  open: boolean;
+  lang: Language;
+  checkResult: any | null;
+  plate: string;
+  areaId: string;
+  zoneId: string;
+  spaceId: string;
+  spaceType: 'Standard' | 'POD' | 'EV' | 'Restricted';
+  evidencePhotoUrl: string;
+  activeFollowUp: FieldFollowUp | null;
+  activeReinspectFollowUp: FieldFollowUp | null;
+  reinspectPresence: '' | 'present' | 'left';
+  fineType: string;
+  fineAed: number;
+  busy: boolean;
+  nowMs: number;
+  previousCountForPlate: number;
+  onClose: () => void;
+  onStartGrace: () => void;
+  onClearFollowUp: (id: string) => void;
+  onSubmitViolationNow: () => void;
+  onOpenCustomizeViolation: () => void;
+  onArchiveAndNext: () => void;
+  onOpenVehicleArchive: (plateFilter?: string) => void;
+}
+
+export function InspectorInquiryResultModal({
+  open,
+  lang,
+  checkResult,
+  plate,
+  areaId,
+  zoneId,
+  spaceId,
+  spaceType,
+  evidencePhotoUrl,
+  activeFollowUp,
+  activeReinspectFollowUp,
+  reinspectPresence,
+  fineType,
+  fineAed,
+  busy,
+  nowMs,
+  previousCountForPlate,
+  onClose,
+  onStartGrace,
+  onClearFollowUp,
+  onSubmitViolationNow,
+  onOpenCustomizeViolation,
+  onArchiveAndNext,
+  onOpenVehicleArchive,
+}: InquiryModalProps) {
+  if (!open || !checkResult) return null;
+
+  const isCompliant = Boolean(checkResult.compliant);
+  const isZeroGrace = Boolean(checkResult.zeroGrace);
+  const followUpCd = activeFollowUp ? formatCountdown(activeFollowUp.dueAt, nowMs) : null;
+  const isGraceRunning = Boolean(followUpCd && followUpCd.remainingSec > 0);
+  const isGraceExpired = Boolean(followUpCd && followUpCd.remainingSec <= 0);
+  const needsReinspectConfirmation = Boolean(activeReinspectFollowUp && reinspectPresence !== 'present');
+  const canSubmitDirectViolation =
+    !isCompliant &&
+    (isZeroGrace || isGraceExpired) &&
+    Boolean(evidencePhotoUrl) &&
+    !needsReinspectConfirmation;
+
+  const toneHeader = isCompliant
+    ? 'from-emerald-600 via-teal-600 to-emerald-700'
+    : isZeroGrace || isGraceExpired
+      ? 'from-rose-600 via-red-600 to-rose-700'
+      : 'from-amber-500 via-orange-500 to-amber-600';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        {/* Top Verdict Banner */}
+        <div className={`bg-gradient-to-r ${toneHeader} text-white p-4 sm:p-5 relative`}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+                {isCompliant ? (
+                  <ShieldCheck className="w-6 h-6 text-white" />
+                ) : isZeroGrace || isGraceExpired ? (
+                  <ShieldAlert className="w-6 h-6 text-white" />
+                ) : (
+                  <Clock className="w-6 h-6 text-white" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-white/85">
+                  {pickLang(lang, { en: 'Live Plate Inquiry Result', ar: 'نتيجة الاستعلام الفوري عن المركبة' })}
+                </div>
+                <h2 className="text-base sm:text-lg font-extrabold leading-tight truncate">
+                  {isCompliant
+                    ? pickLang(lang, { en: 'Compliant — Valid Payment / Permit', ar: 'مركبة ملتزمة — دفع / تصريح ساري' })
+                    : isZeroGrace
+                      ? pickLang(lang, { en: 'Rule Violation — Immediate Audit', ar: 'مخالفة ضوابط — إرسال فوري للتدقيق' })
+                      : isGraceExpired
+                        ? pickLang(lang, { en: '10m Grace Expired — Action Required', ar: 'انتهت مهلة 10 دقائق — مطلوب إجراء' })
+                        : isGraceRunning
+                          ? pickLang(lang, { en: '10-Min Grace Timer Active', ar: 'مهلة الـ 10 دقائق قيد العدّ' })
+                          : pickLang(lang, { en: 'Unpaid — 10-Min Grace Required', ar: 'غير مدفوع — يلزم بدء مهلة 10 دقائق' })}
+                </h2>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              aria-label="Close inquiry popup"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-4 sm:p-5 space-y-4">
+          {/* Plate + Location + Photo Snapshot */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
+            <div className="space-y-1.5 min-w-0">
+              <UaeLicensePlate plate={checkResult.plate || plate} size="md" />
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                  <MapPin className="w-3 h-3 text-[#0054A6]" />
+                  {areaId} · {zoneId || '—'} · {spaceId || '—'}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950/60 text-[#0054A6] dark:text-sky-300">
+                  {spaceType}
+                </span>
+              </div>
+            </div>
+            {evidencePhotoUrl && (
+              <img
+                src={evidencePhotoUrl}
+                alt="Stamped vehicle evidence"
+                className="w-full sm:w-28 h-24 sm:h-20 object-cover rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
+              />
+            )}
+          </div>
+
+          {/* Detailed System Finding */}
+          <div
+            className={`p-3.5 rounded-2xl border text-xs leading-relaxed ${
+              isCompliant
+                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
+                : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-100'
+            }`}
+          >
+            <div className="font-bold mb-0.5">
+              {pickLang(lang, { en: 'Compliance Finding:', ar: 'تفاصيل الفحص:' })}
+            </div>
+            <p>{checkResult.summary}</p>
+          </div>
+
+          {/* Previous Vehicle History Indicator */}
+          {previousCountForPlate > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenVehicleArchive(checkResult.plate || plate)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-indigo-900 dark:text-indigo-200 text-xs font-bold flex items-center justify-between gap-2 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>
+                  {pickLang(lang, {
+                    en: `${previousCountForPlate} previous record(s) found in Vehicles Grid`,
+                    ar: `يوجد ${previousCountForPlate} سجل سابق لهذه المركبة في شبكة المركبات`,
+                  })}
+                </span>
+              </span>
+              <span className="text-[11px] underline shrink-0">
+                {pickLang(lang, { en: 'View', ar: 'عرض' })}
+              </span>
+            </button>
+          )}
+
+          {/* Live 10m Grace Countdown inside Popup if Active */}
+          {!isCompliant && !isZeroGrace && activeFollowUp && followUpCd && (
+            <div
+              className={`p-3.5 rounded-2xl border space-y-2 ${
+                isGraceExpired
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                  {isGraceExpired
+                    ? pickLang(lang, { en: '10-Min Grace Completed', ar: 'اكتملت مهلة الـ 10 دقائق' })
+                    : pickLang(lang, { en: '10-Min Grace Countdown', ar: 'العدّ التنازلي لمهلة 10 دقائق' })}
+                </span>
+                <span
+                  className={`font-mono text-lg font-black tabular-nums ${
+                    isGraceExpired ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {followUpCd.label}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-1000 ${
+                    isGraceExpired ? 'bg-rose-600' : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${isGraceExpired ? 100 : followUpCd.pctRemaining}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Smart Contextual Action Buttons */}
+          <div className="space-y-2 pt-1">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              {pickLang(lang, { en: 'Recommended Action', ar: 'الإجراء المقترح' })}
+            </div>
+
+            {isCompliant ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onArchiveAndNext}
+                  className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{pickLang(lang, { en: 'Archive & Next Vehicle', ar: 'حفظ والانتقال للمركبة التالية' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenCustomizeViolation}
+                  className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-rose-400 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <AlertTriangle className="w-4 h-4 text-rose-500" />
+                  <span>{pickLang(lang, { en: 'Report Rule Violation', ar: 'الإبلاغ عن مخالفة ضوابط' })}</span>
+                </button>
+              </div>
+            ) : !isZeroGrace && !activeFollowUp ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onStartGrace}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  <Clock className="w-4 h-4" />
+                  <span>{pickLang(lang, { en: 'Start 10-Min Grace Timer (With Photo)', ar: 'بدء مهلة 10 دقائق (مع الصورة المختومة)' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onArchiveAndNext}
+                  className="w-full min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  {pickLang(lang, { en: 'Archive & Inspect Next Vehicle', ar: 'حفظ في الأرشيف وفحص مركبة أخرى' })}
+                </button>
+              </div>
+            ) : !isZeroGrace && isGraceRunning && activeFollowUp ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onArchiveAndNext}
+                  className="min-h-[46px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ScanLine className="w-4 h-4" />
+                  <span>{pickLang(lang, { en: 'Keep Grace · Next Car', ar: 'إبقاء المهلة · مركبة تالية' })}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onClearFollowUp(activeFollowUp.id)}
+                  className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الرصد' })}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {canSubmitDirectViolation ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onSubmitViolationNow}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                  >
+                    <ShieldAlert className="w-4 h-4" />
+                    <span>
+                      {pickLang(lang, {
+                        en: `Submit Proposed Violation (${fineType} · AED ${fineAed})`,
+                        ar: `إرسال مخالفة مقترحة للتدقيق (${fineAed} د.إ)`,
+                      })}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenCustomizeViolation}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>
+                      {needsReinspectConfirmation
+                        ? pickLang(lang, {
+                            en: 'Complete Re-Inspection Presence & Photo',
+                            ar: 'أكمل تأكيد وجود المركبة والصورة',
+                          })
+                        : pickLang(lang, {
+                            en: 'Review & Submit Violation Details',
+                            ar: 'مراجعة وتعديل تفاصيل المخالفة',
+                          })}
+                    </span>
+                  </button>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onOpenCustomizeViolation}
+                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {pickLang(lang, { en: 'Edit Violation / Note', ar: 'تعديل النوع / الملاحظة' })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onArchiveAndNext}
+                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {pickLang(lang, { en: 'Archive & Next Car', ar: 'حفظ والانتقال لتالية' })}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type GridFilterKey = 'all' | 'paid' | 'grace' | 'under_review' | 'violation' | 'photos';
+
+interface ArchiveViewProps {
+  lang: Language;
+  records: InspectedVehicleRecord[];
+  customerPaidSessions: CustomerPaidSessionItem[];
+  areaCases: InspectionCase[];
+  spaces: ParkingSpace[];
+  zones: ParkingZone[];
+  parkingAreas: ParkingArea[];
+  selectedAreaId: string;
+  onChangeAreaId: (areaId: string) => void;
+  followUps: FieldFollowUp[];
+  recentCitations: InspectionCase[];
+  returnedCases: InspectionCase[];
+  myTasks: OpsIncident[];
+  notifications: ClientPortalNotification[];
+  nowMs: number;
+  busy?: boolean;
+  initialSearch?: string;
+  onRefresh: () => void;
+  onReinspectVehicle: (rec: {
+    plate: string;
+    zoneId: string;
+    spaceId: string;
+    spaceType?: string;
+    followUpId?: string;
+    openViolationPanel?: boolean;
+  }) => void;
+  onClearFollowUp: (id: string) => void;
+}
+
+export function InspectorVehiclesArchiveView({
+  lang,
+  records,
+  customerPaidSessions,
+  areaCases,
+  spaces,
+  zones,
+  parkingAreas,
+  selectedAreaId,
+  onChangeAreaId,
+  followUps,
+  recentCitations,
+  returnedCases,
+  myTasks,
+  notifications,
+  nowMs,
+  busy = false,
+  initialSearch = '',
+  onRefresh,
+  onReinspectVehicle,
+  onClearFollowUp,
+}: ArchiveViewProps) {
+  const isAr = lang === 'ar';
+  const [search, setSearch] = useState(initialSearch);
+  const [filter, setFilter] = useState<GridFilterKey>('all');
+  const [selectedProfileKey, setSelectedProfileKey] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<{ url: string; caption: string } | null>(null);
+
+  const zoneById = useMemo(() => {
+    const map = new Map<string, ParkingZone>();
+    zones.forEach((z) => map.set(z.id, z));
+    return map;
+  }, [zones]);
+
+  const areaById = useMemo(() => {
+    const map = new Map<string, ParkingArea>();
+    parkingAreas.forEach((a) => map.set(a.id, a));
+    return map;
+  }, [parkingAreas]);
+
+  const allowedZoneIds = useMemo(() => {
+    if (!selectedAreaId || selectedAreaId === 'ALL' || parkingAreas.length === 0) return null;
+    const set = new Set<string>();
+    zones.forEach((z) => {
+      if (z.areaId === selectedAreaId) set.add(z.id);
+    });
+    return set;
+  }, [zones, selectedAreaId, parkingAreas.length]);
+
+  const isInOperatingArea = (zoneId?: string, areaId?: string) => {
+    if (!allowedZoneIds) return true;
+    if (zoneId && allowedZoneIds.has(zoneId)) return true;
+    if (!zoneId && areaId && areaId === selectedAreaId) return true;
+    return false;
+  };
+
+  // Build unified live grid strictly for the inspector's operating Parking Area:
+  // ONLY real vehicles from: (1) Customer App Paid Sessions, (2) 10m Grace Period, (3) Under Review (Operations Audit), (4) Violated
+  const unifiedProfiles = useMemo<UnifiedVehicleProfile[]>(() => {
+    const map = new Map<string, UnifiedVehicleProfile>();
+
+    const ensureProfile = (
+      plateRaw: string,
+      fallbackKey: string,
+      seed: {
+        zoneId?: string;
+        areaId?: string;
+        spaceId?: string;
+        spaceType?: 'Standard' | 'POD' | 'EV' | 'Restricted';
+        timestamp?: string;
+        summary?: string;
+        sourceLabel?: string;
+      }
+    ): UnifiedVehicleProfile => {
+      const cleanPlate = plateRaw.trim();
+      const key = cleanPlate ? `PLATE:${normalizePlateKey(cleanPlate)}` : fallbackKey;
+      const existing = map.get(key);
+      if (existing) {
+        if (seed.zoneId && !existing.zoneId) existing.zoneId = seed.zoneId;
+        if (seed.spaceId && !existing.spaceId) existing.spaceId = seed.spaceId;
+        if (seed.timestamp && new Date(seed.timestamp).getTime() > new Date(existing.lastUpdatedAt).getTime()) {
+          existing.lastUpdatedAt = seed.timestamp;
+        }
+        return existing;
+      }
+      const z = seed.zoneId ? zoneById.get(seed.zoneId) : undefined;
+      const resolvedAreaId = z?.areaId || seed.areaId || (selectedAreaId !== 'ALL' ? selectedAreaId : 'PA-04');
+      const area = areaById.get(resolvedAreaId);
+      const created: UnifiedVehicleProfile = {
+        key,
+        plate: cleanPlate || (seed.spaceId ? `BAY ${seed.spaceId}` : 'VEHICLE'),
+        areaId: resolvedAreaId,
+        areaName: area?.name,
+        zoneId: seed.zoneId || '',
+        zoneName: z?.name,
+        spaceId: seed.spaceId || '',
+        spaceType: seed.spaceType || 'Standard',
+        isLiveParked: false,
+        isNew: false,
+        hasViolation: false,
+        hasNotification: false,
+        unreadNotificationCount: 0,
+        state: 'paid',
+        paymentStatus: 'unknown',
+        sourceLabel: seed.sourceLabel || 'Customer App',
+        lastUpdatedAt: seed.timestamp || new Date().toISOString(),
+        summary: seed.summary || '',
+        notifications: [],
+        photos: [],
+        archiveHistory: [],
+      };
+      map.set(key, created);
+      return created;
+    };
+
+    const addUniquePhoto = (p: UnifiedVehicleProfile, url: string | undefined, label: string, timestamp?: string) => {
+      if (!url) return;
+      if (!p.photos.some((ph) => ph.url === url)) {
+        p.photos.push({ url, label, timestamp });
+      }
+    };
+
+    // 1. REAL Paid Vehicles Logged from the Customer App (in Inspector's Operating Area)
+    for (const sess of customerPaidSessions) {
+      if (!isInOperatingArea(sess.zoneId, sess.areaId)) continue;
+      const p = ensureProfile(sess.plate, `PAID:${sess.plate}`, {
+        zoneId: sess.zoneId,
+        areaId: sess.areaId,
+        spaceId: sess.spaceId,
+        spaceType: sess.spaceType,
+        timestamp: sess.bookedAt,
+        sourceLabel: `Customer App · ${sess.paymentMethod}`,
+      });
+      p.paidSession = sess;
+      p.isLiveParked = true;
+      p.paymentStatus = 'paid';
+      p.zoneId = sess.zoneId;
+      if (sess.spaceId) p.spaceId = sess.spaceId;
+      p.spaceType = sess.spaceType;
+      if (sess.vehicleModel) p.vehicleMakeModel = sess.vehicleModel;
+      const validTime = new Date(sess.validUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      p.summary = pickLang(lang, {
+        en: `Paid via Customer App (${sess.paymentMethod}) · Valid until ${validTime}${sess.totalAed > 0 ? ` · AED ${sess.totalAed.toFixed(2)}` : ''}`,
+        ar: `مدفوع عبر تطبيق العميل (${sess.paymentMethod}) · ساري حتى ${validTime}${sess.totalAed > 0 ? ` · ${sess.totalAed.toFixed(2)} د.إ` : ''}`,
+      });
+    }
+
+    // 2. Active 10-Minute Grace Period Vehicles (in Inspector's Operating Area)
+    for (const fu of followUps) {
+      if (fu.status !== 'open') continue;
+      if (!isInOperatingArea(fu.zoneId)) continue;
+      const p = ensureProfile(fu.plate, `FU:${fu.id}`, {
+        zoneId: fu.zoneId,
+        spaceId: fu.spaceId,
+        timestamp: fu.openedAt,
+        sourceLabel: '10m Grace Period',
+      });
+      p.activeFollowUp = fu;
+      p.isLiveParked = true;
+      if (p.paymentStatus === 'unknown') p.paymentStatus = 'grace_period';
+      const expired = new Date(fu.dueAt).getTime() <= nowMs;
+      if (expired) p.hasViolation = true;
+      if (fu.inspector) p.inspectorName = fu.inspector;
+      p.summary = expired
+        ? pickLang(lang, {
+            en: '10-minute grace expired — ready to re-inspect & submit violation',
+            ar: 'انتهت مهلة الـ 10 دقائق — جاهز لإعادة الفحص وتسجيل المخالفة',
+          })
+        : pickLang(lang, {
+            en: 'In 10-minute grace period — monitoring for payment or departure',
+            ar: 'في فترة السماح (10 دقائق) — قيد المتابعة للدفع أو المغادرة',
+          });
+      addUniquePhoto(p, fu.initialPhotoUrl, pickLang(lang, { en: 'Initial 10m Photo', ar: 'صورة بدء المهلة' }), fu.openedAt);
+      addUniquePhoto(
+        p,
+        fu.reinspectPhotoUrl,
+        pickLang(lang, { en: 'Re-Inspection Photo', ar: 'صورة إعادة الفحص' }),
+        fu.dueAt
+      );
+    }
+
+    // 3. Under Review (Sent to Operations Audit) & Violated Vehicles (in Inspector's Operating Area)
+    const dedupCasesMap = new Map<string, InspectionCase>();
+    for (const c of [...areaCases, ...returnedCases, ...recentCitations]) {
+      if (!dedupCasesMap.has(c.id)) dedupCasesMap.set(c.id, c);
+    }
+    for (const c of dedupCasesMap.values()) {
+      if (!['awaiting_review', 'returned', 'confirmed', 'disputed'].includes(c.stage)) continue;
+      if (!isInOperatingArea(c.zoneId)) continue;
+      const ts = c.initialObservation?.timestamp || c.decisionAt || new Date().toISOString();
+      const p = ensureProfile(c.plate, `CASE:${c.id}`, {
+        zoneId: c.zoneId,
+        spaceId: c.spaceId,
+        timestamp: ts,
+        sourceLabel:
+          c.stage === 'awaiting_review' || c.stage === 'returned' ? 'Operations Audit' : 'Confirmed Violation',
+      });
+      if (c.stage === 'returned') {
+        p.returnedCase = c;
+        p.hasNotification = true;
+      }
+      if (
+        !p.latestCitation ||
+        new Date(ts).getTime() >= new Date(p.latestCitation.initialObservation?.timestamp || 0).getTime()
+      ) {
+        p.latestCitation = c;
+      }
+      if (c.stage === 'confirmed' || c.stage === 'disputed') {
+        p.hasViolation = true;
+        if (p.paymentStatus === 'unknown') p.paymentStatus = 'unpaid';
+      }
+      p.summary = `${c.violationType}${c.notes ? ` — ${c.notes}` : ''}`;
+      addUniquePhoto(p, c.initialObservation?.imageUrl, pickLang(lang, { en: 'Violation Evidence', ar: 'صورة المخالفة' }), ts);
+      addUniquePhoto(
+        p,
+        c.repeatObservation?.imageUrl,
+        pickLang(lang, { en: 'Re-Inspection Evidence', ar: 'صورة إعادة الفحص' }),
+        c.repeatObservation?.timestamp
+      );
+    }
+
+    // 4. Enrich existing area vehicles ONLY with matching live space telemetry, archived photos & notifications
+    for (const sp of spaces) {
+      if (!sp.plate) continue;
+      const existing = map.get(`PLATE:${normalizePlateKey(sp.plate)}`);
+      if (!existing) continue;
+      existing.liveSpace = sp;
+      if (sp.status !== 'free') existing.isLiveParked = true;
+      if (!existing.spaceId) existing.spaceId = sp.code;
+      existing.spaceType = sp.type === 'POD' || sp.type === 'EV' || sp.type === 'Restricted' ? sp.type : 'Standard';
+      if (sp.vehicleType && !existing.vehicleMakeModel) existing.vehicleMakeModel = sp.vehicleType;
+    }
+
+    for (const rec of records) {
+      const existing = map.get(`PLATE:${normalizePlateKey(rec.plate)}`);
+      if (!existing) continue;
+      existing.archiveHistory.push(rec);
+      if (rec.inspectorName && !existing.inspectorName) existing.inspectorName = rec.inspectorName;
+      if (rec.vehicleMakeModel && rec.vehicleMakeModel !== 'Unknown' && !existing.vehicleMakeModel) {
+        existing.vehicleMakeModel = rec.vehicleMakeModel;
+      }
+      if (rec.vehicleColor && rec.vehicleColor !== 'Unknown') existing.vehicleColor = rec.vehicleColor;
+      addUniquePhoto(existing, rec.photoUrl, pickLang(lang, { en: 'Initial Evidence', ar: 'الصورة الأولى' }), rec.inspectedAt);
+      addUniquePhoto(
+        existing,
+        rec.reinspectPhotoUrl,
+        pickLang(lang, { en: 'Re-Inspection Photo', ar: 'صورة إعادة الفحص' }),
+        rec.inspectedAt
+      );
+    }
+
+    for (const t of myTasks) {
+      if (!t.plate) continue;
+      const existing = map.get(`PLATE:${normalizePlateKey(t.plate)}`);
+      if (!existing) continue;
+      existing.linkedTask = t;
+      existing.hasNotification = true;
+      existing.unreadNotificationCount += 1;
+    }
+
+    for (const n of notifications) {
+      if (!n.plate) continue;
+      const existing = map.get(`PLATE:${normalizePlateKey(n.plate)}`);
+      if (!existing) continue;
+      existing.notifications.push(n);
+      existing.hasNotification = true;
+      if (!n.read) existing.unreadNotificationCount += 1;
+    }
+
+    // Finalize exact 4 states: violation | under_review | grace | paid
+    const result = Array.from(map.values()).map((p) => {
+      const z = p.zoneId ? zoneById.get(p.zoneId) : undefined;
+      if (z) {
+        p.zoneName = z.name;
+        p.areaId = z.areaId || p.areaId;
+        const area = areaById.get(p.areaId);
+        if (area) p.areaName = area.name;
+      }
+
+      const isUnderReview = Boolean(
+        p.latestCitation && (p.latestCitation.stage === 'awaiting_review' || p.latestCitation.stage === 'returned')
+      );
+      const isConfirmedViolation = Boolean(
+        p.latestCitation && (p.latestCitation.stage === 'confirmed' || p.latestCitation.stage === 'disputed')
+      );
+      const isGraceOpen = Boolean(p.activeFollowUp && p.activeFollowUp.status === 'open');
+      const isGraceExpired = Boolean(
+        p.activeFollowUp && new Date(p.activeFollowUp.dueAt).getTime() <= nowMs
+      );
+
+      if (isUnderReview) {
+        p.state = 'under_review';
+      } else if (isConfirmedViolation || isGraceExpired) {
+        p.state = 'violation';
+        p.hasViolation = true;
+      } else if (isGraceOpen) {
+        p.state = 'grace';
+      } else {
+        p.state = 'paid';
+      }
+
+      p.isNew = p.unreadNotificationCount > 0;
+      return p;
+    });
+
+    // Sort priority: Under Review -> Violated -> 10m Grace -> Paid (Customer App)
+    const priority: Record<UnifiedVehicleState, number> = {
+      under_review: 0,
+      violation: 1,
+      grace: 2,
+      paid: 3,
+    };
+    return result.sort((a, b) => {
+      if (priority[a.state] !== priority[b.state]) return priority[a.state] - priority[b.state];
+      return new Date(b.lastUpdatedAt).getTime() - new Date(a.lastUpdatedAt).getTime();
+    });
+  }, [
+    customerPaidSessions,
+    areaCases,
+    spaces,
+    records,
+    followUps,
+    recentCitations,
+    returnedCases,
+    myTasks,
+    notifications,
+    nowMs,
+    zoneById,
+    areaById,
+    allowedZoneIds,
+    selectedAreaId,
+    lang,
+    isAr,
+  ]);
+
+  const counts = useMemo(() => {
+    return {
+      all: unifiedProfiles.length,
+      paid: unifiedProfiles.filter((p) => p.state === 'paid').length,
+      grace: unifiedProfiles.filter((p) => p.state === 'grace').length,
+      under_review: unifiedProfiles.filter((p) => p.state === 'under_review').length,
+      violation: unifiedProfiles.filter((p) => p.state === 'violation').length,
+      photos: unifiedProfiles.filter((p) => p.photos.length > 0).length,
+    };
+  }, [unifiedProfiles]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return unifiedProfiles.filter((p) => {
+      if (filter === 'paid' && p.state !== 'paid') return false;
+      if (filter === 'grace' && p.state !== 'grace') return false;
+      if (filter === 'under_review' && p.state !== 'under_review') return false;
+      if (filter === 'violation' && p.state !== 'violation') return false;
+      if (filter === 'photos' && p.photos.length === 0) return false;
+      if (!q) return true;
+      return (
+        p.plate.toLowerCase().includes(q) ||
+        p.zoneId.toLowerCase().includes(q) ||
+        p.spaceId.toLowerCase().includes(q) ||
+        (p.summary || '').toLowerCase().includes(q) ||
+        (p.latestCitation?.id || '').toLowerCase().includes(q) ||
+        p.notifications.some(
+          (n) => n.title.toLowerCase().includes(q) || n.message.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [unifiedProfiles, search, filter]);
+
+  const activeProfile = useMemo(
+    () => (selectedProfileKey ? unifiedProfiles.find((p) => p.key === selectedProfileKey) || null : null),
+    [selectedProfileKey, unifiedProfiles]
+  );
+
+  const stateBadge = (p: UnifiedVehicleProfile) => {
+    if (p.returnedCase) {
+      return {
+        label: pickLang(lang, { en: 'Under Review · Returned', ar: 'قيد المراجعة · مُعادة' }),
+        cls: 'bg-violet-600 text-white',
+        borderCls: 'border-violet-300 dark:border-violet-800',
+      };
+    }
+    if (p.state === 'under_review') {
+      return {
+        label: pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' }),
+        cls: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300',
+        borderCls: 'border-indigo-300/90 dark:border-indigo-800/80',
+      };
+    }
+    if (p.state === 'violation') {
+      return {
+        label: pickLang(lang, { en: 'Violated', ar: 'مخالفة' }),
+        cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
+        borderCls: 'border-rose-300/90 dark:border-rose-800/90',
+      };
+    }
+    if (p.state === 'grace') {
+      return {
+        label: pickLang(lang, { en: 'Grace Period (10m)', ar: 'فترة السماح (10د)' }),
+        cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
+        borderCls: 'border-amber-300/90 dark:border-amber-800/80',
+      };
+    }
+    return {
+      label: pickLang(lang, { en: 'Paid · Customer App', ar: 'مدفوع · تطبيق العميل' }),
+      cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+      borderCls: 'border-emerald-200/90 dark:border-emerald-800/70',
+    };
+  };
+
+  const activeAreaName = useMemo(() => {
+    if (selectedAreaId === 'ALL') return pickLang(lang, { en: 'All Parking Areas', ar: 'جميع مناطق المواقف' });
+    const a = areaById.get(selectedAreaId);
+    return a ? `${a.id} — ${a.name}` : selectedAreaId;
+  }, [selectedAreaId, areaById, lang]);
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Live Filter Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0054A6] to-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <Car className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base font-extrabold text-[#0F2942] dark:text-white truncate">
+                  {pickLang(lang, {
+                    en: 'Area Vehicles Grid',
+                    ar: 'شبكة مركبات المنطقة',
+                  })}
+                </h1>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-[#0054A6] dark:text-sky-300 text-[10.5px] font-extrabold shrink-0">
+                  <MapPin className="w-3 h-3" />
+                  {activeAreaName}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  {pickLang(lang, { en: 'Live Sync', ar: 'تزامن مباشر' })}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {pickLang(lang, {
+                  en: 'Real vehicles in your assigned parking area: Customer App Paid, 10m Grace Period, Under Review, and Violated.',
+                  ar: 'المركبات الفعلية في منطقة عملك فقط: المدفوعة عبر تطبيق العميل، فترة السماح، قيد المراجعة في العمليات، والمخالفة.',
+                })}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {parkingAreas.length > 0 && (
+              <select
+                value={selectedAreaId}
+                onChange={(e) => onChangeAreaId(e.target.value)}
+                className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-[#0054A6] cursor-pointer"
+              >
+                {parkingAreas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.id} — {a.name}
+                  </option>
+                ))}
+                <option value="ALL">{pickLang(lang, { en: 'All Areas', ar: 'جميع المناطق' })}</option>
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={busy}
+              className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#0054A6] text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+              <span>{pickLang(lang, { en: 'Sync', ar: 'تحديث' })}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Search Input */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={pickLang(lang, {
+              en: 'Search plate, bay, zone, or case ID...',
+              ar: 'ابحث برقم اللوحة أو الموقف أو المنطقة أو رقم المخالفة...',
+            })}
+            className="w-full min-h-[42px] ps-9 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Exact 4 Real Vehicle States Filter Pills + All + With Photos */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {(
+            [
+              ['all', pickLang(lang, { en: 'All', ar: 'الكل' }), counts.all],
+              ['paid', pickLang(lang, { en: 'Paid (Customer App)', ar: 'مدفوع' }), counts.paid],
+              ['grace', pickLang(lang, { en: 'Grace Period', ar: 'فترة السماح' }), counts.grace],
+              ['under_review', pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' }), counts.under_review],
+              ['violation', pickLang(lang, { en: 'Violated', ar: 'مخالفة' }), counts.violation],
+              ['photos', pickLang(lang, { en: 'With Photos', ar: 'مع صور' }), counts.photos],
+            ] as Array<[GridFilterKey, string, number]>
+          ).map(([key, label, count]) => {
+            const active = filter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`min-h-[36px] px-3 rounded-xl text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                  active
+                    ? key === 'violation'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : key === 'under_review'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : key === 'grace'
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : key === 'paid'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-[#0054A6] text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                <span>{label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold ${
+                    active ? 'bg-white/20 text-white' : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Live Vehicles Grid */}
+      {filtered.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 border border-slate-200/80 dark:border-slate-800 text-center space-y-2">
+          <Car className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
+            {pickLang(lang, { en: 'No vehicles or notifications match this filter', ar: 'لا توجد مركبات أو إشعارات مطابقة لهذا الفلتر' })}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFilter('all');
+              setSearch('');
+            }}
+            className="mt-1 px-4 py-2 rounded-xl bg-[#0054A6] text-white text-xs font-bold cursor-pointer"
+          >
+            {pickLang(lang, { en: 'Show All Vehicles', ar: 'عرض جميع المركبات' })}
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          {filtered.map((p) => {
+            const badge = stateBadge(p);
+            const followUpCd =
+              p.activeFollowUp && p.activeFollowUp.status === 'open'
+                ? formatCountdown(p.activeFollowUp.dueAt, nowMs)
+                : null;
+
+            return (
+              <div
+                key={p.key}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedProfileKey(p.key)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedProfileKey(p.key);
+                  }
+                }}
+                className={`group text-start bg-white dark:bg-slate-900 rounded-2xl p-4 border ${badge.borderCls} hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3`}
+              >
+                <div className="space-y-2.5">
+                  {/* Top Badges Row */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                      {p.isLiveParked && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          {pickLang(lang, { en: 'Parked', ar: 'متوقفة' })}
+                        </span>
+                      )}
+                      {p.isNew && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[9.5px] font-extrabold uppercase">
+                          {pickLang(lang, { en: 'NEW', ar: 'جديد' })}
+                        </span>
+                      )}
+                    </div>
+                    {p.hasNotification && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold shrink-0">
+                        <BellRing className="w-3 h-3" />
+                        {p.notifications.length + (p.linkedTask ? 1 : 0)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Plate + Location */}
+                  <div className="space-y-1.5">
+                    {p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? (
+                      <div className="font-mono text-sm font-black text-[#0F2942] dark:text-white">{p.plate}</div>
+                    ) : (
+                      <UaeLicensePlate plate={p.plate} size="sm" />
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
+                      <span className="font-bold text-slate-700 dark:text-slate-300">
+                        {p.zoneId || '—'} / {p.spaceId || '—'}
+                      </span>
+                      <span>·</span>
+                      <span>{p.spaceType}</span>
+                      <span>·</span>
+                      <span>
+                        {new Date(p.lastUpdatedAt).toLocaleTimeString('en-GB', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Violation Highlight Box */}
+                  {(p.hasViolation || p.latestCitation) && (
+                    <div className="p-2.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200/90 dark:border-rose-800/70 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-rose-700 dark:text-rose-300">
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                          {p.latestCitation?.violationType ||
+                            pickLang(lang, { en: 'Violation Detected', ar: 'تم رصد مخالفة' })}
+                        </span>
+                        {typeof p.latestCitation?.fineAed === 'number' && (
+                          <span className="font-mono shrink-0">AED {p.latestCitation.fineAed}</span>
+                        )}
+                      </div>
+                      {p.latestCitation && (
+                        <div className="text-[10px] font-mono text-rose-800/80 dark:text-rose-200/80">
+                          {p.latestCitation.id} · {p.latestCitation.stage.replace(/_/g, ' ')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Active 10m Grace Countdown */}
+                  {followUpCd && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-amber-800 dark:text-amber-300 inline-flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5" />
+                        {followUpCd.remainingSec <= 0
+                          ? pickLang(lang, { en: 'Grace Expired', ar: 'انتهت المهلة' })
+                          : pickLang(lang, { en: '10m Grace', ar: 'مهلة 10د' })}
+                      </span>
+                      <span className="font-mono font-black text-amber-900 dark:text-amber-200 tabular-nums">
+                        {followUpCd.label}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Latest Notification Snippet */}
+                  {p.notifications.length > 0 && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/70 dark:border-indigo-800/60 text-[11px] text-indigo-900 dark:text-indigo-200 line-clamp-2">
+                      <span className="font-extrabold">
+                        {isAr ? p.notifications[0].titleAr : p.notifications[0].title}:{' '}
+                      </span>
+                      <span>{isAr ? p.notifications[0].messageAr : p.notifications[0].message}</span>
+                    </div>
+                  )}
+
+                  {/* Summary if no notification/violation box */}
+                  {!p.notifications.length && !p.latestCitation && p.summary && (
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                      {p.summary}
+                    </p>
+                  )}
+
+                  {/* Evidence Photos Preview Strip */}
+                  {p.photos.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      {p.photos.slice(0, 3).map((ph, i) => (
+                        <img
+                          key={i}
+                          src={ph.url}
+                          alt={ph.label}
+                          className="w-14 h-10 object-cover rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-950"
+                        />
+                      ))}
+                      <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        {p.photos.length}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Footer */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold text-[#0054A6] dark:text-sky-400">
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold truncate">{p.sourceLabel}</span>
+                  <span className="inline-flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform shrink-0">
+                    <span>{pickLang(lang, { en: 'Open Vehicle Profile', ar: 'فتح ملف المركبة' })}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ===================== FULL VEHICLE PROFILE MODAL ===================== */}
+      {activeProfile && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedProfileKey(null)}
+        >
+          <div
+            className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Profile Top Header */}
+            <div className="bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-sky-700 text-white p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-sky-200">
+                      {pickLang(lang, { en: 'Live Vehicle Profile', ar: 'ملف المركبة المباشر' })}
+                    </span>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${stateBadge(activeProfile).cls}`}>
+                      {stateBadge(activeProfile).label}
+                    </span>
+                    {activeProfile.isLiveParked && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-100 text-[10px] font-bold">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                        {pickLang(lang, { en: 'Currently Parked', ar: 'متوقفة حالياً' })}
+                      </span>
+                    )}
+                  </div>
+                  {activeProfile.plate.startsWith('BAY ') || activeProfile.plate === 'ZONE ALERT' ? (
+                    <div className="font-mono text-lg font-black">{activeProfile.plate}</div>
+                  ) : (
+                    <UaeLicensePlate plate={activeProfile.plate} size="md" />
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProfileKey(null)}
+                  className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Close vehicle profile"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Profile Body */}
+            <div className="p-4 sm:p-5 space-y-4">
+              {/* Telemetry & Location Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">
+                    {pickLang(lang, { en: 'Area / Zone', ar: 'المنطقة' })}
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-0.5 truncate">
+                    {activeProfile.areaId} · {activeProfile.zoneId || '—'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">
+                    {pickLang(lang, { en: 'Bay / Slot', ar: 'الموقف' })}
+                  </div>
+                  <div className="text-xs font-mono font-extrabold text-slate-900 dark:text-white mt-0.5">
+                    {activeProfile.spaceId || '—'} ({activeProfile.spaceType})
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">
+                    {pickLang(lang, { en: 'Payment State', ar: 'حالة الدفع' })}
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-0.5 capitalize">
+                    {activeProfile.paymentStatus}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">
+                    {pickLang(lang, { en: 'Source / Time', ar: 'المصدر / الوقت' })}
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white mt-0.5 truncate">
+                    {activeProfile.sourceLabel} ·{' '}
+                    {new Date(activeProfile.lastUpdatedAt).toLocaleTimeString('en-GB', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Violation & Audit Details */}
+              {(activeProfile.hasViolation || activeProfile.latestCitation || activeProfile.returnedCase) && (
+                <div className="p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-rose-800 dark:text-rose-200">
+                      <FileWarning className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        {activeProfile.latestCitation
+                          ? `${activeProfile.latestCitation.violationType} (${activeProfile.latestCitation.id})`
+                          : pickLang(lang, { en: 'Violation Flagged on Vehicle', ar: 'مخالفة مرصودة على المركبة' })}
+                      </span>
+                    </div>
+                    {typeof activeProfile.latestCitation?.fineAed === 'number' && (
+                      <span className="font-mono text-xs font-black text-rose-700 dark:text-rose-300">
+                        AED {activeProfile.latestCitation.fineAed}
+                      </span>
+                    )}
+                  </div>
+                  {activeProfile.latestCitation && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-rose-900/90 dark:text-rose-200/90">
+                      <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/70 font-mono">
+                        Stage: {activeProfile.latestCitation.stage.replace(/_/g, ' ')}
+                      </span>
+                      {activeProfile.latestCitation.settlementStatus && (
+                        <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/70 font-mono">
+                          Settlement: {activeProfile.latestCitation.settlementStatus}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {activeProfile.returnedCase?.returnReason && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200">
+                      <strong>{pickLang(lang, { en: 'Control Room Return Note:', ar: 'ملاحظة إعادة التدقيق:' })}</strong>{' '}
+                      {activeProfile.returnedCase.returnReason}
+                    </div>
+                  )}
+                  {activeProfile.latestCitation?.notes && (
+                    <p className="text-xs text-rose-900/85 dark:text-rose-200/85">{activeProfile.latestCitation.notes}</p>
+                  )}
+                </div>
+              )}
+
+              {/* Active 10m Grace Countdown inside Profile */}
+              {activeProfile.activeFollowUp && activeProfile.activeFollowUp.status === 'open' && (() => {
+                const cd = formatCountdown(activeProfile.activeFollowUp.dueAt, nowMs);
+                const expired = cd.remainingSec <= 0;
+                return (
+                  <div
+                    className={`p-3.5 rounded-2xl border space-y-2 ${
+                      expired
+                        ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700'
+                        : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-amber-600" />
+                        {expired
+                          ? pickLang(lang, { en: '10-Min Grace Expired — Ready for Re-Inspection', ar: 'انتهت المهلة — جاهز لإعادة التفتيش' })
+                          : pickLang(lang, { en: '10-Min Grace Active', ar: 'مهلة الـ 10 دقائق نشطة' })}
+                      </span>
+                      <span className="font-mono text-base font-black tabular-nums">{cd.label}</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${expired ? 'bg-rose-600' : 'bg-amber-500'}`}
+                        style={{ width: `${expired ? 100 : cd.pctRemaining}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Linked Notifications & Dispatches */}
+              {(activeProfile.notifications.length > 0 || activeProfile.linkedTask) && (
+                <div className="space-y-2">
+                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <Bell className="w-4 h-4 text-indigo-600" />
+                    <span>{pickLang(lang, { en: 'Linked Notifications & Alerts', ar: 'الإشعارات والتنبيهات المرتبطة' })}</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeProfile.linkedTask && (
+                      <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800 text-xs">
+                        <div className="font-extrabold text-[#0054A6] dark:text-sky-300">
+                          {activeProfile.linkedTask.id} · {isAr ? activeProfile.linkedTask.titleAr : activeProfile.linkedTask.title}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          {pickLang(lang, { en: 'Dispatch Stage:', ar: 'مرحلة المهمة:' })} {activeProfile.linkedTask.stage}
+                        </div>
+                      </div>
+                    )}
+                    {activeProfile.notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/70 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-indigo-950 dark:text-indigo-200">
+                            {isAr ? n.titleAr : n.title}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                            {new Date(n.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </div>
+                        <p className="text-[11.5px] text-indigo-900/80 dark:text-indigo-200/80 mt-0.5">
+                          {isAr ? n.messageAr : n.message}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Evidence Photos Gallery */}
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Camera className="w-4 h-4 text-[#0054A6]" />
+                  <span>
+                    {pickLang(lang, { en: 'Captured Evidence Photos', ar: 'صور الإثبات الملتقطة' })} (
+                    {activeProfile.photos.length})
+                  </span>
+                </div>
+                {activeProfile.photos.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 text-center">
+                    {pickLang(lang, {
+                      en: 'No photos taken yet for this vehicle. Inspect to capture stamped evidence.',
+                      ar: 'لم يتم التقاط صور لهذه المركبة بعد. ابدأ الفحص لالتقاط صورة مختومة.',
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {activeProfile.photos.map((ph, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          setLightboxUrl({
+                            url: ph.url,
+                            caption: `${activeProfile.plate} · ${activeProfile.zoneId}/${activeProfile.spaceId} · ${ph.label}`,
+                          })
+                        }
+                        className="group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950 text-start cursor-pointer"
+                      >
+                        <img
+                          src={ph.url}
+                          alt={ph.label}
+                          className="w-full h-28 object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 px-2 py-1 bg-slate-950/75 text-white text-[10px] font-bold flex items-center justify-between">
+                          <span className="truncate">{ph.label}</span>
+                          <Eye className="w-3 h-3 shrink-0" />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Direct Field Actions to Update Vehicle State */}
+              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = activeProfile;
+                    setSelectedProfileKey(null);
+                    onReinspectVehicle({
+                      plate: p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? '' : p.plate,
+                      zoneId: p.zoneId,
+                      spaceId: p.spaceId,
+                      spaceType: p.spaceType,
+                      followUpId: p.activeFollowUp?.id,
+                    });
+                  }}
+                  className="min-h-[46px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <ScanLine className="w-4 h-4" />
+                  <span>
+                    {activeProfile.activeFollowUp
+                      ? pickLang(lang, { en: 'Re-Inspect Vehicle (10m Grace)', ar: 'إعادة فحص المركبة (المهلة)' })
+                      : pickLang(lang, { en: 'Inspect / Verify Vehicle', ar: 'فحص / استعلام عن المركبة' })}
+                  </span>
+                </button>
+
+                {activeProfile.activeFollowUp ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      const id = activeProfile.activeFollowUp!.id;
+                      onClearFollowUp(id);
+                      setSelectedProfileKey(null);
+                    }}
+                    className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Clear Observation / Paid', ar: 'إغلاق الرصد / ملتزم' })}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const p = activeProfile;
+                      setSelectedProfileKey(null);
+                      onReinspectVehicle({
+                        plate: p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? '' : p.plate,
+                        zoneId: p.zoneId,
+                        spaceId: p.spaceId,
+                        spaceType: p.spaceType,
+                        openViolationPanel: true,
+                      });
+                    }}
+                    className="min-h-[46px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ShieldAlert className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Propose Violation for Audit', ar: 'تسجيل مخالفة للتدقيق' })}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <div
+            className="max-w-3xl w-full bg-slate-900 rounded-2xl border border-slate-700 overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-800 text-white">
+              <span className="text-xs font-mono font-bold truncate">{lightboxUrl.caption}</span>
+              <button
+                type="button"
+                onClick={() => setLightboxUrl(null)}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={lightboxUrl.url}
+              alt={lightboxUrl.caption}
+              className="w-full max-h-[75dvh] object-contain bg-black"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

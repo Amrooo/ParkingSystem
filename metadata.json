@@ -1,0 +1,8 @@
+{
+  "name": "ParkHub Smart Parking Ecosystem",
+  "description": "Centralized smart parking management hub integrating Robots Management System (RMS), Cameras Management System (VMS), and Automatic Number Plate Recognition (ANPR) with live digital twin mapping and automated compliance inspection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "data": {
+    "payload": {
+      "original": {
+        "photos": [],
+        "eventId": "PU_16:1795167709476",
+        "vehicle": null,
+        "eventType": "observation",
+        "observedAt": "2026-11-20T09:41:49.476219098Z",
+        "provenance": "synthetic",
+        "encounterId": "e324588ad02f39c0eb5a98e8ced155b7",
+        "mapRevision": 1,
+        "territoryId": "moscow-pilot",
+        "qualityFlags": [],
+        "violationTypes": [],
+        "slotObservations": [
+          {
+            "slotId": "PU_16",
+            "occupancy": "free",
+            "parkingState": "unknown",
+            "bindingStatus": "reliable"
+          }
+        ]
+      }
+    },
+    "occurredAt": "2026-11-20T09:41:49.476219098Z",
+    "messageType": "nonpayment.submitted",
+    "correlationId": "PU_16:1795167709476",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "nonpayment.submitted",
+  "chat_id": "e324588ad02f39c0eb5a98e8ced155b7",
+  "message_id": "nonpayment.submitted:PU_16:1795167709476",
+  "channel_token": "[redacted]"
+}

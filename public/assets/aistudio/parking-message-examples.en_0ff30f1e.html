@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parking observations from RMS to PMS</title>
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f6f7f4;color:#172925;font:16px/1.55 system-ui,sans-serif}main{max-width:1040px;margin:auto;padding:40px 24px 70px}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,5vw,52px);line-height:1.1;letter-spacing:-.045em}h2{font-size:27px;line-height:1.18;margin:0 0 10px}h3{font-size:19px}header p{max-width:78ch;margin-top:16px}nav{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0 36px}a{color:#145d52}nav a,button{border:1px solid #9bb6ac;border-radius:7px;padding:7px 12px;font:inherit;text-decoration:none;background:white}button{color:white;background:#165f52;cursor:pointer}.card{background:white;border:1px solid #d3ddd7;border-radius:12px;margin-top:10px;padding:17px 20px}.top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}.meta{font-size:14px;color:#4b605a;margin:7px 0}.card p{margin:7px 0}section{margin-top:32px;scroll-margin-top:20px}summary{color:#145d52;cursor:pointer;width:fit-content}pre{overflow:auto;max-height:32rem;background:#162c28;color:#e1f5eb;border-radius:8px;padding:16px;font-size:13px;tab-size:2}code{overflow-wrap:anywhere}dl{margin:14px 0;background:white;border-radius:8px;padding:4px 16px}dl div{display:grid;grid-template-columns:minmax(180px,32%) 1fr;gap:10px;border-bottom:1px solid #e0e7e1;padding:10px 0}dl div:last-child{border:0}dd{margin:0}dt{font-family:monospace;color:#194e45}.feedback{font-size:14px;color:#145d52}.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}@media(max-width:600px){main{padding:24px 14px}.card{padding:14px}dl div{display:block}dd{margin-top:4px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<main><header><h1>Parking observations from RMS to PMS</h1>
+<p>Six messages from the journal at <b>pms.theinvaders.pro</b>. Each message was received in <code>live</code> mode, has a processing status of <code>processed</code>, and carries the <code>synthetic</code> provenance label. The pilot system received and processed these messages with test observations.</p>
+<p>Use the copy button to copy the full RabbitMQ message body as JSON. The exchange is <code>robot_ms</code> and the routing key is <code>rms_w11</code>. The journal redacts the <code>channel_token</code> secret. The journal entry number, receipt time, and links between examples appear outside the message body.</p></header>
+<nav aria-label="Sections"><a href="#arrival">Vehicle arrival</a><a href="#departure">Vehicle departure</a><a href="#accessible">Accessible parking</a><a href="#fields">Field reference</a></nav>
+<section id="arrival"><h2>Vehicle arrival</h2><p>This is the first observation that caused PMS to open a parking session. The space is occupied (occupied), the vehicle is parked (parked), and the observation is reliably linked to the space (reliable). The observation timestamp records when RMS detected the vehicle.</p>
+<article class="card" id="m4299"><div class="top"><h3>F32680 · PU_16</h3><div class="tools"><span class="feedback" aria-live="polite"></span><button type="button" aria-label="Copy JSON for message 4299">Copy JSON</button></div></div><p class="meta">Journal entry #4299 · nonpayment.submitted · received 2026-11-20T09:33:59.312825+00:00</p><p>PMS opened parking session CASE-000950. <a href="#m4315">Departure · #4315</a></p><details><summary>Message body</summary><pre tabindex="0"><code>{
+  &quot;data&quot;: {
+    &quot;payload&quot;: {
+      &quot;original&quot;: {
+        &quot;photos&quot;: [
+          {
+            &quot;url&quot;: &quot;https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/19e3c8b2-4f0e-4bf9-9c29-78049cabea7e/photo-1.jpg&quot;,
+            &quot;sha256&quot;: &quot;63c7565e0b80ee24c3f7495990715e69e39ec0414d5b87c7d6c23a0d29ff3380&quot;,
+            &quot;viewType&quot;: &quot;plate&quot;,
+            &quot;sizeBytes&quot;: 490466,
+            &quot;capturedAt&quot;: &quot;2026-11-20T09:32:08.832531032Z&quot;,
+            &quot;contentType&quot;: &quot;image/jpeg&quot;,
+            &quot;facesMasked&quot;: true
+          }
+        ],
+        &quot;eventId&quot;: &quot;19e3c8b2-4f0e-4bf9-9c29-78049cabea7e&quot;,
+        &quot;vehicle&quot;: {
+          &quot;region&quot;: &quot;FU&quot;,
+          &quot;country&quot;: &quot;AE&quot;,
+          &quot;vehicleId&quot;: &quot;19e3c8b2-4f0e-4bf9-9c29-78049cabea7e&quot;,
+          &quot;numberText&quot;: &quot;F32680&quot;,
+          &quot;plateFormat&quot;: null,
+          &quot;vehicle_bbox&quot;: {
+            &quot;corners&quot;: [
+              {
+                &quot;lat&quot;: 55.7803265,
+                &quot;lon&quot;: 37.7109617
+              },
+              {
+                &quot;lat&quot;: 55.7803601,
+                &quot;lon&quot;: 37.7109946
+              },
+              {
+                &quot;lat&quot;: 55.780368,
+                &quot;lon&quot;: 37.710969
+              },
+              {
+                &quot;lat&quot;: 55.7803344,
+                &quot;lon&quot;: 37.7109361
+              }
+            ]
+          },
+          &quot;identityStatus&quot;: &quot;reliable&quot;
+        },
+        &quot;eventType&quot;: &quot;observation&quot;,
+        &quot;observedAt&quot;: &quot;2026-11-20T09:32:08.832531032Z&quot;,
+        &quot;provenance&quot;: &quot;synthetic&quot;,
+        &quot;encounterId&quot;: &quot;8a3c787c217841caf58b8745a2e98580&quot;,
+        &quot;mapRevision&quot;: 1,
+        &quot;territoryId&quot;: &quot;moscow-pilot&quot;,
+        &quot;qualityFlags&quot;: [],
+        &quot;operatorReview&quot;: &quot;confirmed&quot;,
+        &quot;violationTypes&quot;: [],
+        &quot;slotObservations&quot;: [
+          {
+            &quot;slotId&quot;: &quot;PU_16&quot;,
+            &quot;occupancy&quot;: &quot;occupied&quot;,
+            &quot;parkingState&quot;: &quot;parked&quot;,
+            &quot;bindingStatus&quot;: &quot;reliable&quot;
+          }
+        ]
+      }
+    },
+    &quot;occurredAt&quot;: &quot;2026-11-20T09:33:59.261Z&quot;,
+    &quot;messageType&quot;: &quot;nonpayment.submitted&quot;,
+    &quot;correlationId&quot;: &quot;19e3c8b2-4f0e-4bf9-9c29-78049cabea7e&quot;,
+    &quot;contractVersion&quot;: &quot;1.0.0-draft.6&quot;,
+    &quot;integrationClientId&quot;: &quot;rms-ajman-01&quot;
+  },
+  &quot;text&quot;: &quot;nonpayment.submitted&quot;,
+  &quot;chat_id&quot;: &quot;8a3c787c217841caf58b8745a2e98580&quot;,
+  &quot;message_id&quot;: &quot;nonpayment.submitted:19e3c8b2-4f0e-4bf9-9c29-78049cabea7e&quot;,
+  &quot;channel_token&quot;: &quot;[redacted]&quot;
+}</code></pre></details></article>
+<article class="card" id="m4300"><div class="top"><h3>M88041 · PU_17</h3><div class="tools"><span class="feedback" aria-live="polite"></span><button type="button" aria-label="Copy JSON for message 4300">Copy JSON</button></div></div><p class="meta">Journal entry #4300 · nonpayment.submitted · received 2026-11-20T09:34:00.748152+00:00</p><p>PMS opened parking session CASE-000951. <a href="#m4312">Departure · #4312</a></p><details><summary>Message body</summary><pre tabindex="0"><code>{
+  &quot;data&quot;: {
+    &quot;payload&quot;: {
+      &quot;original&quot;: {
+        &quot;photos&quot;: [
+          {
+            &quot;url&quot;: &quot;https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/9eb26bca-3736-4b39-b5db-aacc9ea22012/photo-1.jpg&quot;,
+            &quot;sha256&quot;: &quot;911803dc4bb1bfd6f4e8b23fa54bd7c8a466041fdf9483ebc75606c0c0113757&quot;,
+            &quot;viewType&quot;: &quot;plate&quot;,
+            &quot;sizeBytes&quot;: 456406,
+            &quot;capturedAt&quot;: &quot;2026-11-20T09:32:14.558829313Z&quot;,
+            &quot;contentType&quot;: &quot;image/jpeg&quot;,
+            &quot;facesMasked&quot;: true
+          }
+        ],
+        &quot;eventId&quot;: &quot;9eb26bca-3736-4b39-b5db-aacc9ea22012&quot;,
+        &quot;vehicle&quot;: {
+          &quot;region&quot;: &quot;RK&quot;,
+          &quot;country&quot;: &quot;AE&quot;,
+          &quot;vehicleId&quot;: &quot;9eb26bca-3736-4b39-b5db-aacc9ea22012&quot;,
+          &quot;numberText&quot;: &quot;M88041&quot;,
+          &quot;plateFormat&quot;: null,
+          &quot;vehicle_bbox&quot;: {
+            &quot;corners&quot;: [
+              {
+                &quot;lat&quot;: 55.7803398,
+                &quot;lon&quot;: 37.710928
+              },
+              {
+                &quot;lat&quot;: 55.7803731,
+                &quot;lon&quot;: 37.7109609
+              },
+              {
+                &quot;lat&quot;: 55.7803813,
+                &quot;lon&quot;: 37.7109345
+              },
+              {
+                &quot;lat&quot;: 55.780348,
+                &quot;lon&quot;: 37.7109016
+              }
+            ]
+          },
+          &quot;identityStatus&quot;: &quot;reliable&quot;
+        },
+        &quot;eventType&quot;: &quot;observation&quot;,
+        &quot;observedAt&quot;: &quot;2026-11-20T09:32:14.558829313Z&quot;,
+        &quot;provenance&quot;: &quot;synthetic&quot;,
+        &quot;encounterId&quot;: &quot;dd125732428544f009b62a906003dad8&quot;,
+        &quot;mapRevision&quot;: 1,
+        &quot;territoryId&quot;: &quot;moscow-pilot&quot;,
+        &quot;qualityFlags&quot;: [],
+        &quot;operatorReview&quot;: &quot;confirmed&quot;,
+        &quot;violationTypes&quot;: [],
+        &quot;slotObservations&quot;: [
+          {
+            &quot;slotId&quot;: &quot;PU_17&quot;,
+            &quot;occupancy&quot;: &quot;occupied&quot;,
+            &quot;parkingState&quot;: &quot;parked&quot;,
+            &quot;bindingStatus&quot;: &quot;reliable&quot;
+          }
+        ]
+      }
+    },
+    &quot;occurredAt&quot;: &quot;2026-11-20T09:34:00.698Z&quot;,
+    &quot;messageType&quot;: &quot;nonpayment.submitted&quot;,
+    &quot;correlationId&quot;: &quot;9eb26bca-3736-4b39-b5db-aacc9ea22012&quot;,
+    &quot;contractVersion&quot;: &quot;1.0.0-draft.6&quot;,
+    &quot;integrationClientId&quot;: &quot;rms-ajman-01&quot;
+  },
+  &quot;text&quot;: &quot;nonpayment.submitted&quot;,
+  &quot;chat_id&quot;: &quot;dd125732428544f009b62a906003dad8&quot;,
+  &quot;message_id&quot;: &quot;nonpayment.submitted:9eb26bca-3736-4b39-b5db-aacc9ea22012&quot;,
+  &quot;channel_token&quot;: &quot;[redacted]&quot;
+}</code></pre></details></article>
+</section>
+<section id="departure"><h2>Vehicle departure</h2><p>RMS reported the same space as free. In the message, vehicle is null and the photos array is empty. PMS closed the existing parking session with the reason departed. The plate number shown below comes from the linked arrival observation.</p>
+<article class="card" id="m4315"><div class="top"><h3>Space PU_16 became free</h3><div class="tools"><span class="feedback" aria-live="polite"></span><button type="button" aria-label="Copy JSON for message 4315">Copy JSON</button></div></div><p class="meta">Journal entry #4315 · nonpayment.submitted · received 2026-11-20T09:41:49.501633+00:00</p><p>PMS closed parking session CASE-000950 for vehicle F32680. <a href="#m4299">Arrival · #4299</a></p><details><summary>Message body</summary><pre tabindex="0"><code>{
+  &quot;data&quot;: {
+    &quot;payload&quot;: {
+      &quot;original&quot;: {
+        &quot;photos&quot;: [],
+        &quot;eventId&quot;: &quot;PU_16:1795167709476&quot;,
+        &quot;vehicle&quot;: null,
+        &quot;eventType&quot;: &quot;observation&quot;,
+        &quot;observedAt&quot;: &quot;2026-11-20T09:41:49.476219098Z&quot;,
+        &quot;provenance&quot;: &quot;synthetic&quot;,
+        &quot;encounterId&quot;: &quot;e324588ad02f39c0eb5a98e8ced155b7&quot;,
+        &quot;mapRevision&quot;: 1,
+        &quot;territoryId&quot;: &quot;moscow-pilot&quot;,
+        &quot;qualityFlags&quot;: [],
+        &quot;violationTypes&quot;: [],
+        &quot;slotObservations&quot;: [
+          {
+            &quot;slotId&quot;: &quot;PU_16&quot;,
+            &quot;occupancy&quot;: &quot;free&quot;,
+            &quot;parkingState&quot;: &quot;unknown&quot;,
+            &quot;bindingStatus&quot;: &quot;reliable&quot;
+          }
+        ]
+      }
+    },
+    &quot;occurredAt&quot;: &quot;2026-11-20T09:41:49.476219098Z&quot;,
+    &quot;messageType&quot;: &quot;nonpayment.submitted&quot;,
+    &quot;correlationId&quot;: &quot;PU_16:1795167709476&quot;,
+    &quot;contractVersion&quot;: &quot;1.0.0-draft.6&quot;,
+    &quot;integrationClientId&quot;: &quot;rms-ajman-01&quot;
+  },
+  &quot;text&quot;: &quot;nonpayment.submitted&quot;,
+  &quot;chat_id&quot;: &quot;e324588ad02f39c0eb5a98e8ced155b7&quot;,
+  &quot;message_id&quot;: &quot;nonpayment.submitted:PU_16:1795167709476&quot;,
+  &quot;channel_token&quot;: &quot;[redacted]&quot;
+}</code></pre></details></article>
+<article class="card" id="m4312"><div class="top"><h3>Space PU_17 became free</h3><div class="tools"><span class="feedback" aria-live="polite"></span><button type="button" aria-label="Copy JSON for message 4312">Copy JSON</button></div></div><p class="meta">Journal entry #4312 · nonpayment.submitted · received 2026-11-20T09:39:13.765832+00:00</p><p>PMS closed parking session CASE-000951 for vehicle M88041. <a href="#m4300">Arrival · #4300</a></p><details><summary>Message body</summary><pre tabindex="0"><code>{
+  &quot;data&quot;: {
+    &quot;payload&quot;: {
+      &quot;original&quot;: {
+        &quot;photos&quot;: [],
+        &quot;eventId&quot;: &quot;PU_17:1795167553476&quot;,
+        &quot;vehicle&quot;: null,
+        &quot;eventType&quot;: &quot;observation&quot;,
+        &quot;observedAt&quot;: &quot;2026-11-20T09:39:13.476513079Z&quot;,
+        &quot;provenance&quot;: &quot;synthetic&quot;,
+        &quot;encounterId&quot;: &quot;afb2c99047012c28fbcc5f3eedb1dc1f&quot;,
+        &quot;mapRevision&quot;: 1,
+        &quot;territoryId&quot;: &quot;moscow-pilot&quot;,
+        &quot;qualityFlags&quot;: [],
+        &quot;violationTypes&quot;: [],
+        &quot;slotObservations&quot;: [
+          {
+            &quot;slotId&quot;: &quot;PU_17&quot;,
+            &quot;occupancy&quot;: &quot;free&quot;,
+            &quot;parkingState&quot;: &quot;unknown&quot;,
+            &quot;bindingStatus&quot;: &quot;reliable&quot;
+          }
+        ]
+      }
+    },
+    &quot;occurredAt&quot;: &quot;2026-11-20T09:39:13.476513079Z&quot;,
+    &quot;messageType&quot;: &quot;nonpayment.submitted&quot;,
+    &quot;correlationId&quot;: &quot;PU_17:1795167553476&quot;,
+    &quot;contractVersion&quot;: &quot;1.0.0-draft.6&quot;,
+    &quot;integrationClientId&quot;: &quot;rms-ajman-01&quot;
+  },
+  &quot;text&quot;: &quot;nonpayment.submitted&quot;,
+  &quot;chat_id&quot;: &quot;afb2c99047012c28fbcc5f3eedb1dc1f&quot;,
+  &quot;message_id&quot;: &quot;nonpayment.submitted:PU_17:1795167553476&quot;,
+  &quot;channel_token&quot;: &quot;[redacted]&quot;
+}</code></pre></details></article>
+</section>
+<section id="accessible"><h2>Vehicle in an accessible parking space</h2><p>RMS sent violation.submitted with the event type violation_candidate. The code in violationTypes identifies the reason for review. PMS stores the operator’s decision separately. Both linked cases had the status confirmed when checked.</p>
+<article class="card" id="m4252"><div class="top"><h3>T92602 · PU_12</h3><div class="tools"><span class="feedback" aria-live="polite"></span><button type="button" aria-label="Copy JSON for message 4252">Copy JSON</button></div></div><p class="meta">Journal entry #4252 · violation.submitted · received 2026-11-19T15:22:43.932011+00:00</p><p>RMS sent disabled_spot. PMS recorded case CASE-000928 with the type accessible_without_permit.</p><details><summary>Message body</summary><pre tabindex="0"><code>{
+  &quot;data&quot;: {
+    &quot;payload&quot;: {
+      &quot;original&quot;: {
+        &quot;photos&quot;: [
+          {
+            &quot;url&quot;: &quot;https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/f453c3c9-246e-43fa-9b89-e6279d8cf02d/photo-1.jpg&quot;,
+            &quot;sha256&quot;: &quot;3ee61739958cbe61f3148d9bc559869e27fc4d096786b262da0222a615f02e08&quot;,
+            &quot;viewType&quot;: &quot;plate&quot;,
+            &quot;sizeBytes&quot;: 504042,
+            &quot;capturedAt&quot;: &quot;2026-11-19T15:21:53.947766447Z&quot;,
+            &quot;contentType&quot;: &quot;image/jpeg&quot;,
+            &quot;facesMasked&quot;: true
+          }
+        ],
+        &quot;eventId&quot;: &quot;f453c3c9-246e-43fa-9b89-e6279d8cf02d&quot;,
+        &quot;vehicle&quot;: {
+          &quot;region&quot;: &quot;FU&quot;,
+          &quot;country&quot;: &quot;AE&quot;,
+          &quot;vehicleId&quot;: &quot;f453c3c9-246e-43fa-9b89-e6279d8cf02d&quot;,
+          &quot;numberText&quot;: &quot;T92602&quot;,
+          &quot;plateFormat&quot;: null,
+          &quot;vehicle_bbox&quot;: {
+            &quot;corners&quot;: [
+              {
+                &quot;lat&quot;: 55.7804151,
+                &quot;lon&quot;: 37.7106057
+              },
+              {
+                &quot;lat&quot;: 55.7804364,
+                &quot;lon&quot;: 37.710665
+              },
+              {
+                &quot;lat&quot;: 55.7804504,
+                &quot;lon&quot;: 37.7106491
+              },
+              {
+                &quot;lat&quot;: 55.780429,
+                &quot;lon&quot;: 37.7105898
+              }
+            ]
+          },
+          &quot;identityStatus&quot;: &quot;reliable&quot;
+        },
+        &quot;eventType&quot;: &quot;violation_candidate&quot;,
+        &quot;observedAt&quot;: &quot;2026-11-19T15:21:53.947766447Z&quot;,
+        &quot;provenance&quot;: &quot;synthetic&quot;,
+        &quot;encounterId&quot;: &quot;15cdc083972b2d76d100388620e33d41&quot;,
+        &quot;mapRevision&quot;: 1,
+        &quot;territoryId&quot;: &quot;moscow-pilot&quot;,
+        &quot;qualityFlags&quot;: [],
+        &quot;operatorReview&quot;: &quot;confirmed&quot;,
+        &quot;violationTypes&quot;: [
+          &quot;disabled_spot&quot;
+        ],
+        &quot;slotObservations&quot;: [
+          {
+            &quot;slotId&quot;: &quot;PU_12&quot;,
+            &quot;occupancy&quot;: &quot;occupied&quot;,
+            &quot;parkingState&quot;: &quot;parked&quot;,
+            &quot;bindingStatus&quot;: &quot;reliable&quot;
+          }
+        ]
+      }
+    },
+    &quot;occurredAt&quot;: &quot;2026-11-19T15:22:43.838Z&quot;,
+    &quot;messageType&quot;: &quot;violation.submitted&quot;,
+    &quot;correlationId&quot;: &quot;f453c3c9-246e-43fa-9b89-e6279d8cf02d&quot;,
+    &quot;contractVersion&quot;: &quot;1.0.0-draft.6&quot;,
+    &quot;integrationClientId&quot;: &quot;rms-ajman-01&quot;
+  },
+  &quot;text&quot;: &quot;violation.submitted&quot;,
+  &quot;chat_id&quot;: &quot;15cdc083972b2d76d100388620e33d41&quot;,
+  &quot;message_id&quot;: &quot;violation.submitted:f453c3c9-246e-43fa-9b89-e6279d8cf02d&quot;,
+  &quot;channel_token&quot;: &quot;[redacted]&quot;
+}</code></pre></details></article>
+<article class="card" id="m3974"><div class="top"><h3>E8595 · PU_12</h3><div class="tools"><span class="feedback" aria-live="polite"></span><button type="button" aria-label="Copy JSON for message 3974">Copy JSON</button></div></div><p class="meta">Journal entry #3974 · violation.submitted · received 2026-11-12T08:10:29.012501+00:00</p><p>RMS sent accessible_without_permit. PMS recorded case CASE-000857 with the same type.</p><details><summary>Message body</summary><pre tabindex="0"><code>{
+  &quot;data&quot;: {
+    &quot;payload&quot;: {
+      &quot;original&quot;: {
+        &quot;photos&quot;: [
+          {
+            &quot;url&quot;: &quot;https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selstorage.ru/rms-ajman-01/36aac5db-ac0a-454c-a7d0-5bcdc4ad5578/photo-1.jpg&quot;,
+            &quot;sha256&quot;: &quot;acf173822e42c2df889438f9670db659733275c082cfcc878981fd035700e0f5&quot;,
+            &quot;viewType&quot;: &quot;plate&quot;,
+            &quot;sizeBytes&quot;: 400994,
+            &quot;capturedAt&quot;: &quot;2026-11-01T10:30:01.193790351Z&quot;,
+            &quot;imageWidth&quot;: 1920,
+            &quot;contentType&quot;: &quot;image/jpeg&quot;,
+            &quot;facesMasked&quot;: true,
+            &quot;imageHeight&quot;: 1080
+          }
+        ],
+        &quot;zoneId&quot;: &quot;PZ_4&quot;,
+        &quot;eventId&quot;: &quot;36aac5db-ac0a-454c-a7d0-5bcdc4ad5578&quot;,
+        &quot;vehicle&quot;: {
+          &quot;region&quot;: &quot;DU&quot;,
+          &quot;country&quot;: &quot;AE&quot;,
+          &quot;vehicleId&quot;: &quot;e010ceac-280d-4455-87de-2207caf0533f&quot;,
+          &quot;numberText&quot;: &quot;E8595&quot;,
+          &quot;vehicle_bbox&quot;: {
+            &quot;corners&quot;: [
+              {
+                &quot;lat&quot;: 55.78044980758663,
+                &quot;lon&quot;: 37.71065188506443
+              },
+              {
+                &quot;lat&quot;: 55.78042992739836,
+                &quot;lon&quot;: 37.71059486433875
+              },
+              {
+                &quot;lat&quot;: 55.78041694809843,
+                &quot;lon&quot;: 37.71060917307329
+              },
+              {
+                &quot;lat&quot;: 55.780436828286696,
+                &quot;lon&quot;: 37.710666193798964
+              }
+            ]
+          },
+          &quot;identityStatus&quot;: &quot;reliable&quot;
+        },
+        &quot;eventType&quot;: &quot;violation_candidate&quot;,
+        &quot;observedAt&quot;: &quot;2026-11-12T08:10:28.923Z&quot;,
+        &quot;provenance&quot;: &quot;synthetic&quot;,
+        &quot;encounterId&quot;: &quot;e010ceac-280d-4455-87de-2207caf0533f&quot;,
+        &quot;mapRevision&quot;: 1,
+        &quot;territoryId&quot;: &quot;moscow-pilot&quot;,
+        &quot;qualityFlags&quot;: [],
+        &quot;violationTypes&quot;: [
+          &quot;accessible_without_permit&quot;
+        ],
+        &quot;slotObservations&quot;: [
+          {
+            &quot;slotId&quot;: &quot;PU_12&quot;,
+            &quot;occupancy&quot;: &quot;occupied&quot;,
+            &quot;parkingState&quot;: &quot;parked&quot;,
+            &quot;bindingStatus&quot;: &quot;reliable&quot;
+          }
+        ]
+      }
+    },
+    &quot;occurredAt&quot;: &quot;2026-11-12T08:10:28.923Z&quot;,
+    &quot;messageType&quot;: &quot;violation.submitted&quot;,
+    &quot;correlationId&quot;: &quot;36aac5db-ac0a-454c-a7d0-5bcdc4ad5578&quot;,
+    &quot;contractVersion&quot;: &quot;1.0.0-draft.6&quot;,
+    &quot;integrationClientId&quot;: &quot;rms-ajman-01&quot;
+  },
+  &quot;text&quot;: &quot;violation.submitted&quot;,
+  &quot;chat_id&quot;: &quot;e010ceac-280d-4455-87de-2207caf0533f&quot;,
+  &quot;message_id&quot;: &quot;8ba27626-903f-4c3c-990c-8069aafb7c2b&quot;,
+  &quot;channel_token&quot;: &quot;[redacted]&quot;
+}</code></pre></details></article>
+</section>
+<section id="fields"><h2>Field reference</h2>
+<h3>Message envelope</h3><dl><div><dt>channel_token</dt><dd>RMS channel secret. The journal replaces it with [redacted].</dd></div><div><dt>chat_id</dt><dd>Identifier for the message exchange context.</dd></div><div><dt>message_id</dt><dd>Message identifier used to detect duplicate deliveries.</dd></div><div><dt>text</dt><dd>Text label supplied by the sender. In these examples, it matches the message type.</dd></div><div><dt>data</dt><dd>Integration protocol data.</dd></div><div><dt>data.contractVersion</dt><dd>Contract version declared by the sender.</dd></div><div><dt>data.messageType</dt><dd>Message type. These examples use nonpayment.submitted for both occupied and free spaces. Use the observation and payment data to determine vehicle movement and payment status.</dd></div><div><dt>data.integrationClientId</dt><dd>Identifier for the RMS integration client.</dd></div><div><dt>data.occurredAt</dt><dd>Event timestamp in the message envelope. The observedAt field records when RMS observed the space. The PMS journal records when the message was received.</dd></div><div><dt>data.correlationId</dt><dd>Identifier used to match related messages.</dd></div><div><dt>data.payload.original</dt><dd>Original RMS observation. Field paths in the following sections are relative to this object.</dd></div><div><dt>data.payload.corrections</dt><dd>Optional manual corrections from the RMS operator. All six examples omit this field. During processing, PMS applies corrections to original and replaces any supplied arrays in full.</dd></div></dl>
+<h3>Observation and parking space</h3><dl><div><dt>eventId / encounterId</dt><dd>Identifier of the individual event and identifier of the vehicle encounter in RMS, respectively.</dd></div><div><dt>eventType</dt><dd>observation reports a state observation. violation_candidate flags a suspected violation for review.</dd></div><div><dt>observedAt</dt><dd>Observation timestamp reported by RMS. The Z suffix indicates UTC.</dd></div><div><dt>territoryId / zoneId</dt><dd>Identifiers for the territory and parking zone. Example #3974 explicitly includes zoneId.</dd></div><div><dt>mapRevision</dt><dd>Map revision RMS used to link the observation to a parking space.</dd></div><div><dt>slotObservations[].slotId</dt><dd>Identifier of the observed parking space.</dd></div><div><dt>slotObservations[].occupancy</dt><dd>occupied indicates an occupied space, and free indicates a vacant space. A repeated occupied observation can belong to the same parking session.</dd></div><div><dt>slotObservations[].parkingState</dt><dd>Vehicle state at the space. parked indicates a parked vehicle, and unknown indicates an undetermined state. After a departure, occupancy=free indicates that the space is vacant.</dd></div><div><dt>slotObservations[].bindingStatus</dt><dd>Quality of the link between the observation and the space. reliable indicates a reliable match.</dd></div><div><dt>violationTypes[]</dt><dd>Codes for suspected violations. The empty array in the first four messages indicates that RMS supplied no violation code.</dd></div><div><dt>provenance / qualityFlags[]</dt><dd>Data provenance and observation quality flags. These examples use synthetic and an empty list of flags.</dd></div><div><dt>operatorReview</dt><dd>RMS review status. The value confirmed refers to the RMS review. The case decision is made in PMS.</dd></div></dl>
+<h3>Vehicle and photos</h3><dl><div><dt>vehicle</dt><dd>Data for the identified vehicle. Both messages reporting a vacant space have the value null.</dd></div><div><dt>vehicle.vehicleId / numberText</dt><dd>Vehicle identifier in the source system and the recognized plate number. Both fields are inside vehicle.</dd></div><div><dt>vehicle.country / region / plateFormat</dt><dd>Country, region of registration, and license plate format. A null plateFormat indicates an unspecified format.</dd></div><div><dt>vehicle.identityStatus</dt><dd>Vehicle identification status. In the examples that include a vehicle, the status is reliable.</dd></div><div><dt>vehicle.vehicle_bbox.corners[].lat / lon</dt><dd>Latitude and longitude of the corners of the vehicle’s geographic outline.</dd></div><div><dt>photos[]</dt><dd>Photos attached to the observation. An empty array [] indicates that no photos were attached.</dd></div><div><dt>photos[].url / viewType</dt><dd>Photo URL and view type.</dd></div><div><dt>photos[].capturedAt</dt><dd>Capture timestamp for the individual photo.</dd></div><div><dt>photos[].contentType / sizeBytes / sha256</dt><dd>MIME type, declared size in bytes, and SHA-256 hash of the file.</dd></div><div><dt>photos[].imageWidth / imageHeight</dt><dd>Image dimensions in pixels, when supplied by the source.</dd></div><div><dt>photos[].facesMasked</dt><dd>Face masking flag supplied by the source.</dd></div></dl>
+</section></main><script>
+for(const button of document.querySelectorAll('button')){
+ button.addEventListener('click',async()=>{
+  const card=button.closest('article'), code=card.querySelector('pre code'), result=card.querySelector('.feedback');
+  try{
+   try{await navigator.clipboard.writeText(code.textContent)}
+   catch{const box=document.createElement('textarea');box.value=code.textContent;box.style.cssText='position:fixed;left:-9999px';document.body.append(box);box.select();let ok;try{ok=document.execCommand('copy')}finally{box.remove();button.focus()}if(!ok)throw Error()}
+   result.textContent='JSON copied';
+  }catch{card.querySelector('details').open=true;const range=document.createRange();range.selectNodeContents(code);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);result.textContent='JSON selected. Press Ctrl+C or ⌘C to copy.'}
+ })
+}
+</script></html>

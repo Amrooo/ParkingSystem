@@ -1,0 +1,10 @@
+fast-alpr==0.4.0
+fast-plate-ocr==1.1.0
+fastapi==0.165.0
+numpy
+onnxruntime
+open-image-models==0.6.0
+opencv-python-headless
+python-multipart==0.0.34
+rapidocr-onnxruntime==1.4.4
+uvicorn==0.55.0

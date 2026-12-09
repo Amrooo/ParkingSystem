@@ -1,0 +1,77 @@
+[
+  {
+    "reference": "PP-1796719307896-624",
+    "plate": "DXB Z 77009",
+    "zoneId": "PZ_A1",
+    "validFrom": "2026-12-08T08:41:47.896Z",
+    "validUntil": "2026-12-08T10:41:47.896Z",
+    "source": "manual",
+    "provider": "Manual Desk",
+    "status": "active",
+    "createdAt": "2026-12-08T08:41:47.896Z",
+    "createdBy": "Operator"
+  },
+  {
+    "reference": "PP-1796719307782-751",
+    "plate": "DXB Z 77001",
+    "zoneId": "PZ_A1",
+    "validFrom": "2026-12-08T08:30:47.782Z",
+    "validUntil": "2026-12-08T10:41:47.782Z",
+    "source": "driver_app",
+    "provider": "ParkPay Mobile",
+    "amountAed": 12,
+    "status": "active",
+    "createdAt": "2026-12-08T08:41:47.782Z",
+    "createdBy": "Journey Simulator"
+  },
+  {
+    "reference": "PP-1796719289870-534",
+    "plate": "DXB Z 77009",
+    "zoneId": "PA-04",
+    "validFrom": "2026-12-08T08:41:29.870Z",
+    "validUntil": "2026-12-08T10:41:29.870Z",
+    "source": "manual",
+    "provider": "Manual Desk",
+    "status": "active",
+    "createdAt": "2026-12-08T08:41:29.870Z",
+    "createdBy": "Operator"
+  },
+  {
+    "reference": "PP-1796719289836-966",
+    "plate": "DXB Z 77001",
+    "zoneId": "PZ_A1",
+    "validFrom": "2026-12-08T08:30:29.836Z",
+    "validUntil": "2026-12-08T10:41:29.836Z",
+    "source": "driver_app",
+    "provider": "ParkPay Mobile",
+    "amountAed": 12,
+    "status": "active",
+    "createdAt": "2026-12-08T08:41:29.836Z",
+    "createdBy": "Journey Simulator"
+  },
+  {
+    "reference": "PP-1796719267880-461",
+    "plate": "DXB Z 77009",
+    "zoneId": "PA-04",
+    "validFrom": "2026-12-08T08:41:07.880Z",
+    "validUntil": "2026-12-08T10:41:07.880Z",
+    "source": "manual",
+    "provider": "Manual Desk",
+    "status": "active",
+    "createdAt": "2026-12-08T08:41:07.880Z",
+    "createdBy": "Operator"
+  },
+  {
+    "reference": "PP-1796719267835-173",
+    "plate": "DXB Z 77001",
+    "zoneId": "PZ_A1",
+    "validFrom": "2026-12-08T08:30:07.834Z",
+    "validUntil": "2026-12-08T10:41:07.834Z",
+    "source": "driver_app",
+    "provider": "ParkPay Mobile",
+    "amountAed": 12,
+    "status": "active",
+    "createdAt": "2026-12-08T08:41:07.835Z",
+    "createdBy": "Journey Simulator"
+  }
+]

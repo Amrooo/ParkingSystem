@@ -1,0 +1,30 @@
+[
+  {
+    "id": "LRN-1796719469924-627",
+    "rawPlate": "AD 5 12345",
+    "finalPlate": "AD 5 12345",
+    "emirate": "AD",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.982,
+    "source": "case_review",
+    "actor": "Amro Ahmed",
+    "caseId": "CASE-000163",
+    "imageUrl": "/assets/images/violation_evidence_sedan_1794650503530.jpg",
+    "createdAt": "2026-12-08T08:44:29.924Z"
+  },
+  {
+    "id": "LRN-1796719307906-513",
+    "rawPlate": "AJM C 61031",
+    "finalPlate": "DXB Z 77009",
+    "emirate": "DXB",
+    "category": "private",
+    "wasCorrected": true,
+    "confidence": 0.988,
+    "source": "case_review",
+    "actor": "Amro Ahmed",
+    "caseId": "CASE-000142",
+    "imageUrl": "https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selstorage.ru/rms-ajman-01/c5065662-c01e-423b-8f31-a2de26d6845e/photo-1.jpg",
+    "createdAt": "2026-12-08T08:41:47.906Z"
+  }
+]

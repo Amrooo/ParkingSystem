@@ -1,0 +1,17 @@
+{
+  "data": {
+    "payload": {
+      "hello": "pms"
+    },
+    "producer": "rms",
+    "occurredAt": "2026-10-07T15:10:24.123981Z",
+    "messageType": "manual.ping",
+    "correlationId": "test-manual-001",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "manual.ping",
+  "chat_id": "test-manual-001",
+  "message_id": "manual.ping:test-manual-001",
+  "channel_token": "[redacted]"
+}

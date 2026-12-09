@@ -1,0 +1,4745 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  Bell,
+  Bot,
+  CalendarClock,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  Globe,
+  Heart,
+  History,
+  Lock,
+  LogOut,
+  MapPin,
+  MessageSquareWarning,
+  Moon,
+  Pencil,
+  Plus,
+  QrCode,
+  Radar,
+  Search,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Star,
+  Sun,
+  TicketCheck,
+  Trash2,
+  Wallet,
+  X,
+  Zap,
+} from 'lucide-react';
+import type {
+  DriverBootstrapPayload,
+  DriverReceipt,
+  DriverVehicle,
+  InspectionCase,
+  ParkingZone,
+} from '../types/parkingHub';
+import { UaeLicensePlate } from '../components/UaePlateAndDossier';
+import {
+  PlatePhotoScanner,
+  mapEmirateCodeToDriverName,
+  type PlateScanResult,
+} from '../components/PlatePhotoScanner';
+import { ResilientImage } from '../components/StatusText';
+import { ICON_PMS_PNG, SaaedLogo } from '../components/BrandLogos';
+import { PortalNotificationsBell, type ClientPortalNotification } from '../components/PortalNotificationsBell';
+import {
+  AnprPlateScanIcon,
+  ColorSwatchIcon,
+  EvBoltBadgeIcon,
+  EvidenceLensIcon,
+  NavAccountIcon,
+  NavHomeIcon,
+  NavParkIcon,
+  NavTicketIcon,
+  NavVehicleIcon,
+  ParkingPrecinctIcon,
+  PodAccessibleIcon,
+  SwitchDriverIcon,
+} from './DriverIcons';
+import {
+  bookParkingSession,
+  deleteDriverVehicle,
+  disputeCitationFine,
+  driverApiUrl,
+  extendParkingSession,
+  fetchDriverState,
+  payCitationFine,
+  purchaseDriverPermit,
+  stopParkingSession,
+  toggleDriverPermitAutoRenew,
+  topUpDriverWallet,
+  updateDriverAuth,
+  upsertDriverVehicle,
+} from './driverApi';
+import {
+  formatDistance,
+  getZoneCoords,
+  haversineMeters,
+  ParkingMapLocator,
+  YandexMiniZoneMap,
+} from './ParkingMapLocator';
+import { ParkingTicketCard, TicketQrModal, type ParkingTicketData } from './ParkingTicketCard';
+import { SealedParkingAgent } from './SealedParkingAgent';
+import {
+  PaymentMethodIcon,
+  SimulatedPaymentGatewayOverlay,
+  type SimulatedGatewayState,
+} from './PaymentMethodWidgets';
+import { Icon3DAiSparkOrb, Icon3DParkingPin, Icon3DWalletCard } from '../components/Rich3DIcons';
+import { OfflineIndicator, PWAInstallButton } from './usePWAInstall';
+import {
+  aerialPlazaMap,
+  anprCameraFeedA,
+  anprCameraFeedB,
+  carEvStudio,
+  carSedanStudio,
+  carSuvStudio,
+  heroParkingBanner,
+  operatorAvatar,
+  resolveMediaUrl,
+  walkthroughCoupePng,
+  walkthroughEvCrossoverPng,
+  walkthroughRoadsterPng,
+} from '../assets/media';
+
+type DriverTab = 'home' | 'book' | 'activity' | 'vehicles' | 'account';
+type ActivitySubTab = 'ongoing' | 'history' | 'fines';
+
+const PAYMENT_METHODS: DriverReceipt['paymentMethod'][] = [
+  'Apple Pay',
+  'Google Pay',
+  'ParkPay Wallet',
+  'Visa •• 4821',
+  'SMS Parking',
+];
+
+const EMIRATES: DriverVehicle['emirate'][] = [
+  'Abu Dhabi',
+  'Dubai',
+  'Sharjah',
+  'Ajman',
+  'Umm Al Quwain',
+  'Ras Al Khaimah',
+  'Fujairah',
+];
+
+const ZONE_THUMBNAILS: Record<string, string> = {
+  PZ_A1: aerialPlazaMap,
+  PZ_B2: heroParkingBanner,
+  PZ_C3: anprCameraFeedA,
+  PZ_D4: anprCameraFeedB,
+  PZ_R1: heroParkingBanner,
+  PZ_R2: aerialPlazaMap,
+  PZ_R3: anprCameraFeedB,
+  PZ_Y1: aerialPlazaMap,
+  PZ_Y2: heroParkingBanner,
+  PZ_Y3: anprCameraFeedA,
+};
+
+const DRIVER_AVATAR_URL = operatorAvatar;
+
+const INITIAL_FALLBACK_DATA: DriverBootstrapPayload = {
+  updatedAt: new Date().toISOString(),
+  driver: {
+    id: 'DRV-UAE-8841',
+    fullName: 'Khalid Al Mansoori',
+    fullNameAr: 'خالد المنصوري',
+    phone: '+971 50 482 9104',
+    email: 'khalid.m@abudhabi.ae',
+    uaePassVerified: true,
+    walletBalanceAed: 345.5,
+    smsAlertsEnabled: true,
+    autoRenewEnabled: false,
+  },
+  vehicles: [],
+  receipts: [],
+  parkingAreas: [
+    {
+      id: 'PA-01',
+      code: 'CORNICHE',
+      name: 'Corniche District',
+      nameAr: 'منطقة الكورنيش',
+      district: 'Abu Dhabi Corniche',
+      lat: 24.4968,
+      lng: 54.3562,
+    },
+  ],
+  zones: [
+    {
+      id: 'PZ_A1',
+      code: 'PZ_A1',
+      areaId: 'PA-01',
+      areaName: 'Corniche District',
+      name: 'Corniche Promenade',
+      category: 'Standard',
+      tariffPeakAed: 6,
+      tariffOffPeakAed: 3,
+      maxDurationHours: 4,
+      gracePeriodMinutes: 10,
+      bounds: { x: 148, y: 112, w: 58, h: 245 },
+      lat: 24.4968,
+      lng: 54.3562,
+      address: 'Corniche Road West, Al Bateen, Abu Dhabi',
+    },
+    {
+      id: 'PZ_B2',
+      code: 'PZ_B2',
+      areaId: 'PA-01',
+      areaName: 'Corniche District',
+      name: 'Business Bay Plaza',
+      category: 'Premium',
+      tariffPeakAed: 10,
+      tariffOffPeakAed: 5,
+      maxDurationHours: 2,
+      gracePeriodMinutes: 10,
+      bounds: { x: 310, y: 112, w: 58, h: 245 },
+      lat: 24.4922,
+      lng: 54.3665,
+      address: 'Hamdan Bin Mohammed St, Al Danah, Abu Dhabi',
+    },
+  ],
+  spaces: [],
+  cases: [],
+  paymentsPermits: [],
+  activeConfig: {
+    id: 'cfg_default',
+    name: 'Default System Config',
+    description: 'Fallback config',
+    updatedAt: new Date().toISOString(),
+    updatedBy: 'system',
+    defaultAdminLanguage: 'en',
+    zoneConfigs: {},
+    fines: {
+      nonPaymentAed: 150,
+      overstayAed: 100,
+      podMisuseAed: 1000,
+      evNonChargingAed: 500,
+      restrictedZoneAed: 200,
+      repeatOffenderMultiplier: 2,
+      earlyPaymentDiscountPct: 25,
+    },
+    enforcement: {
+      initialGraceMin: 10,
+      systemRecheckMin: 5,
+      robotReinspectMin: 10,
+      anprConfidenceThresholdPct: 90,
+      autoDispatchRobotOnUnpaid: true,
+      autoConfirmRestrictedZone: true,
+      speedPatrolMps: 3.5,
+      batteryReturnThresholdPct: 20,
+    },
+    operations: {
+      peakStartHour: 8,
+      peakEndHour: 22,
+      vatPct: 5,
+      serviceFeeAed: 2,
+      targetOccupancyCeilingPct: 85,
+      dynamicGuidanceEnabled: true,
+      nightFreeParking: true,
+    },
+  },
+};
+
+function getVehicleStudioPhoto(variant: 'sedan' | 'suv' | 'ev'): string {
+  if (variant === 'ev') return carEvStudio;
+  if (variant === 'suv') return carSuvStudio;
+  return carSedanStudio;
+}
+
+function StudioCarPhoto({
+  variant = 'sedan',
+  alt = 'UAE Vehicle',
+  className = '',
+}: {
+  variant?: 'sedan' | 'suv' | 'ev';
+  alt?: string;
+  className?: string;
+}) {
+  return (
+    <div className={`relative w-full overflow-hidden bg-white dark:bg-slate-900 ${className}`}>
+      <img
+        src={getVehicleStudioPhoto(variant)}
+        alt={alt}
+        className="w-full h-full object-cover object-center"
+        referrerPolicy="no-referrer"
+      />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white via-white/40 to-transparent dark:from-slate-900 dark:via-slate-900/40" />
+    </div>
+  );
+}
+
+function getWalkthroughVehicleImage(variant: 'coupe' | 'ev_crossover' | 'roadster'): string {
+  if (variant === 'ev_crossover') return walkthroughEvCrossoverPng;
+  if (variant === 'roadster') return walkthroughRoadsterPng;
+  return walkthroughCoupePng;
+}
+
+function WalkthroughCarVisual({
+  variant,
+  alt,
+}: {
+  variant: 'coupe' | 'ev_crossover' | 'roadster';
+  alt: string;
+}) {
+  return (
+    <div className="relative w-full h-40 sm:h-52 flex items-center justify-center px-6 bg-transparent">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 w-3/4 h-4 rounded-full bg-slate-900/15 dark:bg-emerald-400/15 blur-md"
+      />
+      <img
+        src={getWalkthroughVehicleImage(variant)}
+        alt={alt}
+        className="relative z-10 max-h-full max-w-full w-auto h-auto object-contain drop-shadow-[0_12px_18px_rgba(15,23,42,0.16)]"
+        referrerPolicy="no-referrer"
+      />
+    </div>
+  );
+}
+
+function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onChange}
+      className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+        checked ? 'bg-[#4A9F72]' : 'bg-slate-300 dark:bg-slate-700'
+      }`}
+    >
+      <div
+        className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+          checked ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  );
+}
+
+function readStoredPref(key: string, fallback: string): string {
+  try {
+    return window.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export interface DriverAppEmbeddedSession {
+  user?: {
+    id?: string;
+    fullName?: string;
+    fullNameAr?: string;
+    email?: string;
+  };
+  initialLang?: 'en' | 'ar';
+  onSignOut?: () => void;
+}
+
+export interface DriverAppProps {
+  embeddedSession?: DriverAppEmbeddedSession;
+}
+
+export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
+  const [lang, setLang] = useState<'en' | 'ar'>(() =>
+    embeddedSession?.initialLang
+      ? embeddedSession.initialLang
+      : readStoredPref('saaed_driver_lang', 'en') === 'ar'
+        ? 'ar'
+        : 'en'
+  );
+  const [darkMode, setDarkMode] = useState(() => readStoredPref('saaed_driver_dark', '0') === '1');
+  const [signedIn, setSignedIn] = useState(
+    () => Boolean(embeddedSession) || readStoredPref('saaed_driver_signed_in', '0') === '1'
+  );
+  const [activeDriverId, setActiveDriverId] = useState<string>(() => {
+    const embeddedId = embeddedSession?.user?.id || embeddedSession?.user?.email;
+    if (embeddedId) return embeddedId;
+    return readStoredPref('saaed_driver_id', 'DRV-UAE-8841');
+  });
+
+  useEffect(() => {
+    const embeddedId = embeddedSession?.user?.id || embeddedSession?.user?.email;
+    if (embeddedId && embeddedId !== activeDriverId) {
+      setActiveDriverId(embeddedId);
+    }
+  }, [embeddedSession?.user?.id, embeddedSession?.user?.email]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('saaed_driver_id', activeDriverId);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeDriverId]);
+  const [loginPhone, setLoginPhone] = useState('+971 50 482 9104');
+  const [loginOtp, setLoginOtp] = useState('8841');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<DriverTab>('home');
+  const [activitySubTab, setActivitySubTab] = useState<ActivitySubTab>('ongoing');
+  const [activeQrTicket, setActiveQrTicket] = useState<ParkingTicketData | null>(null);
+  const [showLeftDrawer, setShowLeftDrawer] = useState(false);
+  const [showAiAgent, setShowAiAgent] = useState(false);
+  const [walkthroughStep, setWalkthroughStep] = useState(0);
+  const [favoriteZones, setFavoriteZones] = useState<string[]>(['PZ_A1']);
+  const walkthroughTouchStartXRef = useRef(0);
+
+  const [data, setData] = useState<DriverBootstrapPayload>(INITIAL_FALLBACK_DATA);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Booking Flow State
+  const [selectedAreaId, setSelectedAreaId] = useState<string>('ALL');
+  const [selectedPlate, setSelectedPlate] = useState('AD 5 12345');
+  const [customPlateMode, setCustomPlateMode] = useState(false);
+  const [customPlateInput, setCustomPlateInput] = useState('');
+  const [selectedZoneId, setSelectedZoneId] = useState('PZ_A1');
+  const [selectedBayId, setSelectedBayId] = useState<string>('AUTO');
+  const [durationMinutes, setDurationMinutes] = useState<number>(120);
+  const [tariffMode, setTariffMode] = useState<'peak' | 'off_peak'>('peak');
+  const [bookingMode, setBookingMode] = useState<'now' | 'advance'>('now');
+  const [advanceDelayMin, setAdvanceDelayMin] = useState<number>(30);
+  const [paymentMethod, setPaymentMethod] = useState<DriverReceipt['paymentMethod']>('Apple Pay');
+  const [cardNumberInput, setCardNumberInput] = useState('4111 1111 1111 1111');
+  const [cardOtpInput, setCardOtpInput] = useState('123456');
+
+  // Fines Lookup, Dispute & Payment Modal State
+  const [finePlateQuery, setFinePlateQuery] = useState('');
+  const [payingCase, setPayingCase] = useState<InspectionCase | null>(null);
+  const [disputingCase, setDisputingCase] = useState<InspectionCase | null>(null);
+  const [disputeReason, setDisputeReason] = useState('Active ParkPay / SMS parking ticket covered this period');
+  const [inspectedCase, setInspectedCase] = useState<InspectionCase | null>(null);
+  const [finePaymentMethod, setFinePaymentMethod] = useState<DriverReceipt['paymentMethod']>('Apple Pay');
+  const [simGateway, setSimGateway] = useState<SimulatedGatewayState | null>(null);
+
+  // Permits & Vehicles UI State
+  const [showAddVehicle, setShowAddVehicle] = useState(false);
+  const [editingVehicleMode, setEditingVehicleMode] = useState(false);
+  const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null);
+  const [showCardsSheet, setShowCardsSheet] = useState(false);
+  const [showPermitsModal, setShowPermitsModal] = useState(false);
+  const [permitTypeInput, setPermitTypeInput] = useState<'Resident Permit' | 'EV Pass' | 'POD Permit' | 'Company Permit'>('Resident Permit');
+  const [permitZoneInput, setPermitZoneInput] = useState<string>('ALL');
+  const [permitDaysInput, setPermitDaysInput] = useState<number>(30);
+  const [newEmirate, setNewEmirate] = useState<DriverVehicle['emirate']>('Abu Dhabi');
+  const [newCode, setNewCode] = useState('5');
+  const [newNumber, setNewNumber] = useState('');
+  const [newModel, setNewModel] = useState('');
+  const [newVehicleType, setNewVehicleType] = useState('Sedan');
+  const [newColor, setNewColor] = useState('White');
+  const [newCategory, setNewCategory] = useState<DriverVehicle['category']>('Standard');
+
+  const isAr = lang === 'ar';
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('saaed_driver_lang', lang);
+      window.localStorage.setItem('saaed_driver_dark', darkMode ? '1' : '0');
+      window.localStorage.setItem('saaed_driver_signed_in', signedIn ? '1' : '0');
+      window.localStorage.setItem('saaed_driver_id', activeDriverId);
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [lang, darkMode, signedIn, activeDriverId]);
+
+  useEffect(() => {
+    if (embeddedSession) {
+      setSignedIn(true);
+    }
+  }, [embeddedSession]);
+
+  useEffect(() => {
+    if (!signedIn) {
+      setWalkthroughStep(0);
+    }
+  }, [signedIn]);
+
+  const handleDriverSignOut = useCallback(() => {
+    setShowLeftDrawer(false);
+    if (embeddedSession?.onSignOut) {
+      embeddedSession.onSignOut();
+      return;
+    }
+    setSignedIn(false);
+  }, [embeddedSession]);
+
+  useEffect(() => {
+    document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+    document.documentElement.lang = lang;
+  }, [isAr, lang]);
+
+  useEffect(() => {
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const loadDriverData = useCallback(
+    async (overrideDriverId?: string) => {
+      setLoading(true);
+      try {
+        const targetId = overrideDriverId || activeDriverId;
+        const payload = await fetchDriverState(targetId);
+        setData(payload);
+        setError(null);
+        setSelectedPlate((prev) => {
+          if (prev && payload.vehicles.some((v) => v.plate === prev)) return prev;
+          return payload.vehicles.find((v) => v.isDefault)?.plate || payload.vehicles[0]?.plate || '';
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to reach ParkHub API');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [activeDriverId]
+  );
+
+  useEffect(() => {
+    loadDriverData(activeDriverId);
+    const es = new EventSource(driverApiUrl('/api/hub/stream'));
+    es.onmessage = () => {
+      loadDriverData(activeDriverId);
+    };
+    return () => es.close();
+  }, [loadDriverData, activeDriverId]);
+
+  const myPlatesSet = useMemo(() => {
+    return new Set((data?.vehicles || []).map((v) => v.plate.toUpperCase()));
+  }, [data]);
+
+  const activeParkingSessions = useMemo(() => {
+    if (!data) return [];
+    return data.paymentsPermits.filter(
+      (p) =>
+        p.status === 'active' &&
+        p.type === 'Active Session' &&
+        new Date(p.validUntil).getTime() > nowMs &&
+        myPlatesSet.has(p.plate.toUpperCase())
+    );
+  }, [data, myPlatesSet, nowMs]);
+
+  const myUnpaidCases = useMemo(() => {
+    if (!data) return [];
+    return data.cases.filter((c) => {
+      const isSettled = c.settlementStatus && c.settlementStatus !== 'unpaid';
+      const isDismissed = c.stage === 'rejected';
+      return !isSettled && !isDismissed && myPlatesSet.has(c.plate.toUpperCase());
+    });
+  }, [data, myPlatesSet]);
+
+  const filteredFines = useMemo(() => {
+    if (!data) return [];
+    const query = finePlateQuery.trim().toUpperCase();
+    return data.cases.filter((c) => {
+      if (c.stage === 'rejected') return false;
+      if (query) {
+        return c.plate.toUpperCase().includes(query) || c.id.toUpperCase().includes(query);
+      }
+      return myPlatesSet.has(c.plate.toUpperCase()) || !c.settlementStatus || c.settlementStatus === 'unpaid';
+    });
+  }, [data, finePlateQuery, myPlatesSet]);
+
+  const parkingAreas = useMemo(() => {
+    if (data?.parkingAreas && data.parkingAreas.length > 0) return data.parkingAreas;
+    const seen = new Map<string, { id: string; code: string; name: string; nameAr?: string }>();
+    for (const z of data?.zones || []) {
+      const aId = z.areaId || 'PA-01';
+      if (!seen.has(aId)) {
+        seen.set(aId, {
+          id: aId,
+          code: aId,
+          name: z.areaName || 'Abu Dhabi District',
+          nameAr: z.areaName || 'أبوظبي',
+        });
+      }
+    }
+    return Array.from(seen.values());
+  }, [data?.parkingAreas, data?.zones]);
+
+  const filteredZones = useMemo(() => {
+    const allZones = data?.zones || [];
+    if (selectedAreaId === 'ALL') return allZones;
+    const matched = allZones.filter((z) => (z.areaId || 'PA-01') === selectedAreaId);
+    return matched.length > 0 ? matched : allZones;
+  }, [data?.zones, selectedAreaId]);
+
+  useEffect(() => {
+    if (filteredZones.length > 0 && !filteredZones.some((z) => z.id === selectedZoneId)) {
+      setSelectedZoneId(filteredZones[0].id);
+      setSelectedBayId('AUTO');
+    }
+  }, [filteredZones, selectedZoneId]);
+
+  const selectedZone: ParkingZone | undefined = useMemo(
+    () => data?.zones.find((z) => z.id === selectedZoneId) || filteredZones[0] || data?.zones[0],
+    [data?.zones, filteredZones, selectedZoneId]
+  );
+
+  // Clamp selected duration when switching to a zone with a lower maxDurationHours limit
+  useEffect(() => {
+    if (!selectedZone) return;
+    const maxMins = selectedZone.maxDurationHours * 60;
+    if (durationMinutes > maxMins) {
+      setDurationMinutes(maxMins);
+    }
+  }, [selectedZone, durationMinutes]);
+
+  const freeBaysInSelectedZone = useMemo(() => {
+    if (!data || !selectedZone) return [];
+    return data.spaces.filter((s) => s.zoneId === selectedZone.id && s.status === 'free' && s.type !== 'Restricted');
+  }, [data, selectedZone]);
+
+  // Vehicles detected on-street by RMS patrol robots or ANPR without an active paid session yet
+  const detectedUnpaidBays = useMemo(() => {
+    if (!data) return [];
+    const activeSessionPlates = new Set(activeParkingSessions.map((s) => s.plate.toUpperCase()));
+    return data.spaces.filter(
+      (s) =>
+        s.status !== 'free' &&
+        s.plate &&
+        myPlatesSet.has(s.plate.toUpperCase()) &&
+        !activeSessionPlates.has(s.plate.toUpperCase()) &&
+        (s.paymentStatus === 'unpaid' || s.paymentStatus === 'grace_period')
+    );
+  }, [data, myPlatesSet, activeParkingSessions]);
+
+  const liveNetworkSummary = useMemo(() => {
+    const visibleZoneIds = new Set(filteredZones.map((z) => z.id));
+    const visibleSpaces = (data?.spaces || []).filter((s) => visibleZoneIds.has(s.zoneId));
+    const freeTotal = visibleSpaces.filter((s) => s.status === 'free' && s.type !== 'Restricted').length;
+    const evFree = visibleSpaces.filter((s) => s.status === 'free' && s.type === 'EV').length;
+    const podFree = visibleSpaces.filter((s) => s.status === 'free' && s.type === 'POD').length;
+    return { total: visibleSpaces.length, freeTotal, evFree, podFree, zoneCount: filteredZones.length };
+  }, [filteredZones, data?.spaces]);
+
+  const activeSelectedVehicle = useMemo(
+    () => data?.vehicles.find((v) => v.plate === selectedPlate) || data?.vehicles[0],
+    [data?.vehicles, selectedPlate]
+  );
+
+  const focusedVehicle = useMemo(
+    () => data?.vehicles.find((v) => v.id === focusedVehicleId) || data?.vehicles[0],
+    [data?.vehicles, focusedVehicleId]
+  );
+
+  const currentPlateToBook = customPlateMode ? customPlateInput.trim().toUpperCase() : selectedPlate;
+
+  const activePlateSession = useMemo(() => {
+    if (!currentPlateToBook) return undefined;
+    return activeParkingSessions.find((s) => s.plate.toUpperCase() === currentPlateToBook);
+  }, [activeParkingSessions, currentPlateToBook]);
+
+  const expiringSoonSessions = useMemo(() => {
+    return activeParkingSessions.filter((s) => {
+      const rem = new Date(s.validUntil).getTime() - nowMs;
+      return rem > 0 && rem <= 15 * 60_000;
+    });
+  }, [activeParkingSessions, nowMs]);
+
+  const myActivePermits = useMemo(() => {
+    if (!data) return [];
+    return data.paymentsPermits.filter(
+      (p) =>
+        p.status === 'active' &&
+        p.type !== 'Active Session' &&
+        myPlatesSet.has(p.plate.toUpperCase()) &&
+        new Date(p.validUntil).getTime() > nowMs
+    );
+  }, [data, myPlatesSet, nowMs]);
+
+  const lastParkedZone = useMemo(() => {
+    if (!data?.receipts?.length || !data?.zones?.length) return undefined;
+    const recent = data.receipts.find(
+      (r) => r.kind === 'parking_booking' && r.zoneId && data.zones.some((z) => z.id === r.zoneId)
+    );
+    if (!recent?.zoneId) return undefined;
+    return data.zones.find((z) => z.id === recent.zoneId);
+  }, [data?.receipts, data?.zones]);
+
+  const handleApplyScannedVehicle = useCallback(
+    (scan: PlateScanResult) => {
+      if (scan.emirateCode && scan.emirateCode !== 'OTHER') {
+        setNewEmirate(mapEmirateCodeToDriverName(scan.emirateCode));
+      }
+      if (scan.plateCode) setNewCode(scan.plateCode);
+      if (scan.plateNumber) setNewNumber(scan.plateNumber);
+      if (scan.vehicleMakeModel && scan.vehicleMakeModel.toLowerCase() !== 'unknown') {
+        setNewModel(scan.vehicleMakeModel);
+      }
+      if (scan.vehicleColor && scan.vehicleColor.toLowerCase() !== 'unknown') {
+        setNewColor(scan.vehicleColor);
+      }
+      const bodyRaw = `${scan.vehicleBodyType || ''} ${scan.vehicleMakeModel || ''}`.toLowerCase();
+      if (bodyRaw.includes('ev') || bodyRaw.includes('electric') || bodyRaw.includes('tesla')) {
+        setNewVehicleType('EV Crossover');
+        setNewCategory('EV');
+      } else if (bodyRaw.includes('suv') || bodyRaw.includes('4x4') || bodyRaw.includes('patrol') || bodyRaw.includes('cruiser')) {
+        setNewVehicleType('Luxury SUV');
+      } else if (bodyRaw.includes('van') || bodyRaw.includes('truck') || bodyRaw.includes('pickup')) {
+        setNewVehicleType('Commercial Van');
+      } else if (bodyRaw.includes('sedan') || bodyRaw.includes('coupe')) {
+        setNewVehicleType('Sedan');
+      }
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تمت قراءة اللوحة تلقائياً: ${scan.formattedPlate}`
+          : `Plate auto-filled from photo: ${scan.formattedPlate}`,
+      });
+    },
+    [isAr]
+  );
+
+  const activePlatePermit = useMemo(() => {
+    if (!currentPlateToBook || !selectedZone) return undefined;
+    return data.paymentsPermits.find(
+      (p) =>
+        p.status === 'active' &&
+        p.type !== 'Active Session' &&
+        p.plate.toUpperCase() === currentPlateToBook &&
+        (p.zoneId === selectedZone.id || p.zoneId === 'ALL') &&
+        new Date(p.validUntil).getTime() > nowMs
+    );
+  }, [data.paymentsPermits, currentPlateToBook, selectedZone, nowMs]);
+
+  const nightFreeActive = useMemo(() => {
+    if (!data?.activeConfig.operations.nightFreeParking) return false;
+    const targetTimeMs = bookingMode === 'advance' ? nowMs + advanceDelayMin * 60_000 : nowMs;
+    const hr = new Date(targetTimeMs).getHours();
+    const { peakStartHour, peakEndHour } = data.activeConfig.operations;
+    return hr >= peakEndHour || hr < peakStartHour;
+  }, [data?.activeConfig.operations, bookingMode, advanceDelayMin, nowMs]);
+
+  const bookingFare = useMemo(() => {
+    if (!selectedZone || !data) {
+      return { hourlyRate: 6, subtotal: 6, vat: 0.3, serviceFee: 0, total: 6.3, waived: false };
+    }
+    if (activePlatePermit || nightFreeActive) {
+      return { hourlyRate: 0, subtotal: 0, vat: 0, serviceFee: 0, total: 0, waived: true };
+    }
+    const hourlyRate = tariffMode === 'off_peak' ? selectedZone.tariffOffPeakAed : selectedZone.tariffPeakAed;
+    const subtotal = Math.round(((hourlyRate * durationMinutes) / 60) * 100) / 100;
+    const vatPct = data.activeConfig.operations.vatPct || 5;
+    const serviceFee = data.activeConfig.operations.serviceFeeAed || 0;
+    const vat = Math.round(subtotal * (vatPct / 100) * 100) / 100;
+    const total = Math.round((subtotal + vat + serviceFee) * 100) / 100;
+    return { hourlyRate, subtotal, vat, serviceFee, total, waived: false };
+  }, [selectedZone, data, tariffMode, durationMinutes, activePlatePermit, nightFreeActive]);
+
+  const earlyDiscountPct = data?.activeConfig.fines.earlyPaymentDiscountPct || 0;
+
+  const bayCompatibilityWarning = useMemo(() => {
+    if (selectedBayId === 'AUTO') return null;
+    const bay = freeBaysInSelectedZone.find((b) => b.id === selectedBayId);
+    if (!bay) return null;
+    const vehicleCategory = customPlateMode ? 'Standard' : activeSelectedVehicle?.category || 'Standard';
+    if (bay.type === 'POD' && vehicleCategory !== 'POD') {
+      return isAr
+        ? `موقف ${bay.code} مخصص لأصحاب الهمم (POD) — الوقوف بدون تصريح يعرضك لغرامة ${data.activeConfig.fines.podMisuseAed} د.إ.`
+        : `Bay ${bay.code} is reserved for People of Determination (POD). Non-permit parking triggers an AED ${data.activeConfig.fines.podMisuseAed} fine.`;
+    }
+    if (bay.type === 'EV' && vehicleCategory !== 'EV') {
+      return isAr
+        ? `موقف ${bay.code} مخصص لشحن المركبات الكهربائية (EV) — الوقوف دون شحن يعرضك لغرامة ${data.activeConfig.fines.evNonChargingAed} د.إ.`
+        : `Bay ${bay.code} is EV Charging only. Non-EV / non-charging occupancy incurs an AED ${data.activeConfig.fines.evNonChargingAed} fine.`;
+    }
+    return null;
+  }, [selectedBayId, freeBaysInSelectedZone, customPlateMode, activeSelectedVehicle?.category, isAr, data.activeConfig.fines]);
+
+  const handleSwitchDriver = async (nextDriverId: string) => {
+    setBusy(true);
+    try {
+      setActiveDriverId(nextDriverId);
+      const res = await updateDriverAuth({ mode: 'switch_driver', driverId: nextDriverId });
+      setData(res.driver);
+      const defaultPlate =
+        res.driver.vehicles.find((v) => v.isDefault)?.plate || res.driver.vehicles[0]?.plate || '';
+      if (defaultPlate) setSelectedPlate(defaultPlate);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم التبديل إلى حساب ${res.driver.driver.fullNameAr}`
+          : `Switched account: ${res.driver.driver.fullName}`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to switch driver' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBookParking = async () => {
+    const plateToBook = customPlateMode ? customPlateInput.trim().toUpperCase() : selectedPlate;
+    if (!plateToBook) {
+      setToast({
+        kind: 'error',
+        text: isAr ? 'يرجى إدخال رقم اللوحة أولاً' : 'Please select or enter a UAE license plate',
+      });
+      return;
+    }
+
+    const scheduledStartAt =
+      bookingMode === 'advance' ? new Date(Date.now() + advanceDelayMin * 60_000).toISOString() : undefined;
+
+    setBusy(true);
+    const authCode = `UAE-${String(Date.now()).slice(-6)}`;
+    try {
+      setSimGateway({
+        stage: 'connecting',
+        amountAed: bookingFare.total,
+        method: paymentMethod,
+        label: plateToBook,
+        authCode,
+      });
+      await new Promise((r) => setTimeout(r, 420));
+      setSimGateway((prev) => (prev ? { ...prev, stage: 'authorizing' } : null));
+      const isCardMethod = paymentMethod.toLowerCase().includes('visa') || paymentMethod.toLowerCase().includes('card');
+      const res = await bookParkingSession({
+        driverId: activeDriverId,
+        plate: plateToBook,
+        zoneId: selectedZoneId,
+        spaceId: undefined,
+        durationMinutes,
+        tariffMode,
+        bookingMode,
+        scheduledStartAt,
+        paymentMethod,
+        cardNumber: isCardMethod ? cardNumberInput : undefined,
+        otpCode: isCardMethod ? cardOtpInput : undefined,
+      });
+      setSimGateway({
+        stage: 'approved',
+        amountAed: res.receipt.totalAed,
+        method: paymentMethod,
+        label: res.receipt.referenceCode,
+        authCode: res.receipt.referenceCode,
+      });
+      await new Promise((r) => setTimeout(r, 650));
+      setSimGateway(null);
+      setData(res.driverState);
+      setSelectedBayId('AUTO');
+      setActivitySubTab('ongoing');
+      setActiveTab('home');
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `${bookingMode === 'advance' ? 'تم الحجز المسبق' : 'تم تأكيد الوقوف'} (${res.receipt.referenceCode}) · ${res.receipt.totalAed.toFixed(2)} د.إ`
+          : `${bookingMode === 'advance' ? 'Bay reserved in advance' : 'Parking started'} (${res.receipt.referenceCode}) · AED ${res.receipt.totalAed.toFixed(2)}`,
+      });
+    } catch (err) {
+      setSimGateway(null);
+      setToast({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Booking failed',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExtendSession = async (plate: string, addMinutes: number) => {
+    setBusy(true);
+    try {
+      const res = await extendParkingSession({
+        driverId: activeDriverId,
+        plate,
+        addMinutes,
+        paymentMethod,
+      });
+      setData(res.driverState);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم تمديد التذكرة +${addMinutes} دقيقة (${res.receipt.plate})`
+          : `Extended +${addMinutes}m for ${res.receipt.plate} · AED ${res.receipt.totalAed.toFixed(2)}`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Extension failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStopSession = async (plate: string) => {
+    setBusy(true);
+    try {
+      const res: any = await stopParkingSession({ driverId: activeDriverId, plate });
+      setData(res.driverState);
+      setToast({
+        kind: 'success',
+        text: res.enforcementHeld
+          ? isAr
+            ? `تم إنهاء التذكرة للمركبة ${plate} (يبقى الموقف قيد التحقق الميداني حتى إغلاقه)`
+            : `Ended paid ticket for ${plate} (bay remains under active enforcement review until cleared)`
+          : isAr
+            ? `تم إنهاء الجلسة وتحرير الموقف للمركبة ${plate} ومزامنته مع المنظومة`
+            : `Checked out ${plate} · Bay released & synced across all portals`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to stop session' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmPayFine = async () => {
+    if (!payingCase) return;
+    setBusy(true);
+    const fineDue = Math.round((payingCase.fineAed || 150) * (1 - earlyDiscountPct / 100));
+    const authCode = `FIN-${String(Date.now()).slice(-6)}`;
+    try {
+      setSimGateway({
+        stage: 'connecting',
+        amountAed: fineDue,
+        method: finePaymentMethod,
+        label: payingCase.id,
+        authCode,
+      });
+      await new Promise((r) => setTimeout(r, 420));
+      setSimGateway((prev) => (prev ? { ...prev, stage: 'authorizing' } : null));
+      const isCardFine =
+        finePaymentMethod.toLowerCase().includes('visa') || finePaymentMethod.toLowerCase().includes('card');
+      const res = await payCitationFine({
+        driverId: activeDriverId,
+        caseId: payingCase.id,
+        paymentMethod: finePaymentMethod,
+        cardNumber: isCardFine ? cardNumberInput : undefined,
+        otpCode: isCardFine ? cardOtpInput : undefined,
+      });
+      setSimGateway({
+        stage: 'approved',
+        amountAed: res.receipt.totalAed,
+        method: finePaymentMethod,
+        label: res.receipt.referenceCode,
+        authCode: res.receipt.referenceCode,
+      });
+      await new Promise((r) => setTimeout(r, 650));
+      setSimGateway(null);
+      setData(res.driverState);
+      setPayingCase(null);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم سداد المخالفة ${res.receipt.referenceCode} بمبلغ ${res.receipt.totalAed.toFixed(2)} د.إ`
+          : `Citation settled (${res.receipt.referenceCode}) · AED ${res.receipt.totalAed.toFixed(2)}`,
+      });
+    } catch (err) {
+      setSimGateway(null);
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Payment failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSubmitDispute = async () => {
+    if (!disputingCase) return;
+    setBusy(true);
+    try {
+      const res = await disputeCitationFine({
+        driverId: activeDriverId,
+        caseId: disputingCase.id,
+        reason: disputeReason,
+      });
+      setData(res.driverState);
+      setDisputingCase(null);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم إرسال طلب مراجعة المخالفة ${disputingCase.id} لمركز العمليات`
+          : `Dispute submitted for ${disputingCase.id} — operator review queued`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to submit dispute' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePurchasePermit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetPlate = selectedPlate || data.vehicles[0]?.plate;
+    if (!targetPlate) return;
+    setBusy(true);
+    try {
+      const res = await purchaseDriverPermit({
+        driverId: activeDriverId,
+        plate: targetPlate,
+        permitType: permitTypeInput,
+        zoneId: permitZoneInput,
+        days: permitDaysInput,
+        paymentMethod,
+      });
+      setData(res.driverState);
+      setShowPermitsModal(false);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم تفعيل ${permitTypeInput} للمركبة ${targetPlate}`
+          : `${permitTypeInput} activated for ${targetPlate} (${res.receipt.referenceCode})`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to activate permit' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTogglePermitAutoRenew = async (plate: string, permitType: string, nextVal: boolean) => {
+    setBusy(true);
+    try {
+      const res = await toggleDriverPermitAutoRenew({
+        driverId: activeDriverId,
+        plate,
+        permitType,
+        autoRenew: nextVal,
+      });
+      setData(res.driverState);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم ${nextVal ? 'تفعيل' : 'إيقاف'} التجديد التلقائي للتصريح (${plate})`
+          : `Auto-renew ${nextVal ? 'enabled' : 'disabled'} for ${plate}`,
+      });
+    } catch (err) {
+      setToast({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to update auto-renew',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newNumber.trim()) return;
+    setBusy(true);
+    try {
+      const res = await upsertDriverVehicle({
+        driverId: activeDriverId,
+        emirate: newEmirate,
+        plateCode: newCode || '1',
+        plateNumber: newNumber.trim(),
+        model: newModel.trim() || 'Passenger Vehicle',
+        vehicleType: newVehicleType.trim() || 'Sedan',
+        color: newColor.trim() || 'White',
+        category: newCategory,
+        isDefault: false,
+      });
+      setData(res.driverState);
+      setFocusedVehicleId(res.vehicle.id);
+      setNewNumber('');
+      setNewModel('');
+      setShowAddVehicle(false);
+      setToast({
+        kind: 'success',
+        text: isAr ? `تمت إضافة المركبة ${res.vehicle.plate}` : `Vehicle ${res.vehicle.plate} added to garage`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to save vehicle' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteVehicle = async (plate: string) => {
+    setBusy(true);
+    try {
+      const res = await deleteDriverVehicle(plate, activeDriverId);
+      setData(res.driverState);
+      setToast({
+        kind: 'success',
+        text: isAr ? `تمت إزالة المركبة ${plate}` : `Removed ${plate} from your garage`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSetDefaultVehicle = async (v: DriverVehicle) => {
+    setBusy(true);
+    try {
+      const res = await upsertDriverVehicle({
+        driverId: activeDriverId,
+        emirate: v.emirate,
+        plateCode: v.plateCode,
+        plateNumber: v.plateNumber,
+        model: v.model,
+        vehicleType: v.vehicleType,
+        color: v.color,
+        category: v.category,
+        isDefault: true,
+      });
+      setData(res.driverState);
+      setSelectedPlate(res.vehicle.plate);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم تعيين ${res.vehicle.plate} كمركبة افتراضية`
+          : `${res.vehicle.plate} set as default UAE plate`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to set default vehicle' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWalletTopUp = async (amountAed: number) => {
+    setBusy(true);
+    try {
+      const res = await topUpDriverWallet({
+        driverId: activeDriverId,
+        amountAed,
+        paymentMethod: 'Apple Pay',
+      });
+      setData(res.driverState);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تم شحن المحفظة بمبلغ ${amountAed} د.إ`
+          : `Wallet topped up +AED ${amountAed.toFixed(2)}`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Top-up failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTogglePreference = async (key: 'smsAlertsEnabled' | 'autoRenewEnabled', val: boolean) => {
+    try {
+      const res = await updateDriverAuth({
+        mode: 'preferences',
+        driverId: activeDriverId,
+        [key]: val,
+      });
+      setData(res.driver);
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  // ===================== ONBOARDING WALKTHROUGH & WELCOME BACK LOGIN =====================
+  if (!signedIn) {
+    const walkthroughSlides = [
+      {
+        titleEn: 'Live Robot Patrols & Smart GIS Bays',
+        titleAr: 'دوريات الروبوت الحية ومواقف GIS الذكية',
+        descEn:
+          'View real-time bay occupancy scanned by RMS patrol robots & cameras on Yandex Maps, with EV and POD bay filtering.',
+        descAr:
+          'استعرض إشغال المواقف الفوري الممسوح عبر روبوتات الدوريات والكاميرات على خريطة ياندكس مع تصفية مواقف EV وPOD.',
+        kickerEn: 'RMS Live Scan · Yandex Maps',
+        kickerAr: 'مسح الروبوت الحي · خرائط ياندكس',
+        highlightsEn: ['Live Bay Footprints', 'EV & POD Filter'],
+        highlightsAr: ['إشغال حي للمواقف', 'تصفية EV وPOD'],
+        variant: 'coupe' as const,
+      },
+      {
+        titleEn: 'Reserve Protected Bays Before Arrival',
+        titleAr: 'احجز موقفك مسبقاً قبل وصولك',
+        descEn:
+          'Auto-applies Resident/EV permits & Night-Free hours with AED 0 waiver, plus automated ANPR & patrol-robot bay protection.',
+        descAr:
+          'يطبق التصاريح والساعات الليلية المجانية تلقائياً مع حماية كاملة للموقف عبر كاميرات ANPR وروبوتات الدوريات.',
+        kickerEn: 'ANPR Advance Hold + Permits',
+        kickerAr: 'حجز مسبق + تصاريح',
+        highlightsEn: ['Permit Fee Waiver', 'EV & POD Guard'],
+        highlightsAr: ['إعفاء التصاريح', 'حماية EV وPOD'],
+        variant: 'ev_crossover' as const,
+      },
+      {
+        titleEn: 'QR Gate Passes, Garage & Citation Appeals',
+        titleAr: 'تذاكر QR، المركبات واعتراضات المخالفات',
+        descEn:
+          'Open enlarged QR gate passes, manage UAE plates & monthly passes, extend active tickets, or pay/dispute citations in seconds.',
+        descAr:
+          'اعرض تذكرة QR للبوابات، أدر مركباتك وتصاريحك الشهرية، مدّد الوقوف أو سدد/اعترض على المخالفات فوراً.',
+        kickerEn: 'Saeed ParkPay Unified',
+        kickerAr: 'سعيد بارك باي المتكامل',
+        highlightsEn: ['QR Gate Pass', 'Dispute & Early Pay'],
+        highlightsAr: ['تذكرة QR', 'سداد أو اعتراض'],
+        variant: 'roadster' as const,
+      },
+    ];
+
+    const handleTouchStart = (e: React.TouchEvent | React.MouseEvent) => {
+      if ((e.target as HTMLElement)?.closest('button, a')) return;
+      walkthroughTouchStartXRef.current = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    };
+    const handleTouchEnd = (e: React.TouchEvent | React.MouseEvent) => {
+      if (!walkthroughTouchStartXRef.current) return;
+      const touchEndX = 'changedTouches' in e ? e.changedTouches[0].clientX : e.clientX;
+      const diff = touchEndX - walkthroughTouchStartXRef.current;
+      walkthroughTouchStartXRef.current = 0;
+      if (Math.abs(diff) > 48) {
+        if (diff > 0 && walkthroughStep > 0) {
+          setWalkthroughStep(walkthroughStep - 1);
+        } else if (diff < 0 && walkthroughStep < 2) {
+          setWalkthroughStep(walkthroughStep + 1);
+        } else if (diff < 0 && walkthroughStep === 2) {
+          setWalkthroughStep(3);
+        }
+      }
+    };
+
+    if (walkthroughStep < 3) {
+      const slide = walkthroughSlides[walkthroughStep];
+      const highlights = isAr ? slide.highlightsAr : slide.highlightsEn;
+      return (
+        <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F7F9F8] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6">
+          <div
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            onMouseDown={handleTouchStart}
+            onMouseUp={handleTouchEnd}
+            className="w-full sm:max-w-md mx-auto flex-1 sm:flex-initial flex flex-col justify-between bg-white dark:bg-slate-900 sm:rounded-[32px] sm:border sm:border-slate-200/70 sm:dark:border-slate-800 sm:shadow-xl overflow-hidden select-none"
+          >
+            {/* Compact Top Bar with White SAAED Logo in Dark Mode & Built-in Skip */}
+            <div className="px-5 pt-3.5 pb-1.5 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src={ICON_PMS_PNG}
+                  alt="Parking Management"
+                  className="w-7 h-7 object-contain shrink-0"
+                />
+                <SaaedLogo className="h-5 sm:h-6" />
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDarkMode((d) => !d)}
+                  className="min-h-[38px] min-w-[38px] rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                  aria-label="Toggle theme"
+                >
+                  {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
+                  className="min-h-[38px] px-2.5 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  {isAr ? 'EN' : 'العربية'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWalkthroughStep(3)}
+                  className="min-h-[38px] px-2.5 rounded-full text-xs font-bold text-[#4A9F72] dark:text-emerald-400 hover:bg-[#EAF5EF] dark:hover:bg-emerald-950/40 cursor-pointer"
+                >
+                  {isAr ? 'تخطي' : 'Skip'}
+                </button>
+              </div>
+            </div>
+
+            {/* Middle Stage: Transparent Vehicle Showcase + Step Visual Badge */}
+            <div className="flex-1 flex flex-col items-center justify-center px-4 py-1 min-h-0">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF5EF] dark:bg-emerald-950/60 text-[#3B8B61] dark:text-emerald-300 text-[11px] font-bold tracking-tight mb-1">
+                <Sparkles className="w-3 h-3" />
+                <span>{isAr ? slide.kickerAr : slide.kickerEn}</span>
+              </div>
+
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={walkthroughStep}
+                  initial={{ opacity: 0, x: isAr ? -20 : 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: isAr ? 20 : -20 }}
+                  transition={{ duration: 0.18 }}
+                  className="w-full"
+                >
+                  <WalkthroughCarVisual
+                    variant={slide.variant}
+                    alt={isAr ? slide.titleAr : slide.titleEn}
+                  />
+                </motion.div>
+              </AnimatePresence>
+
+              {/* Progress Dots + Highlight Strip */}
+              <div className="flex items-center justify-center gap-1.5 mt-1">
+                {[0, 1, 2].map((idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setWalkthroughStep(idx)}
+                    className={`h-2 rounded-full transition-all cursor-pointer ${
+                      walkthroughStep === idx
+                        ? 'w-6 bg-[#4A9F72]'
+                        : 'w-2 bg-slate-200 dark:bg-slate-700'
+                    }`}
+                    aria-label={`Slide ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Bottom Content & Always-Visible Primary CTA (Fits Above the Fold on 375x667) */}
+            <div className="px-6 pb-5 pt-2 space-y-3.5 text-center shrink-0">
+              <div className="space-y-1.5">
+                <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-snug text-balance">
+                  {isAr ? slide.titleAr : slide.titleEn}
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-[300px] mx-auto line-clamp-3">
+                  {isAr ? slide.descAr : slide.descEn}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-center gap-4 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                {highlights.map((item) => (
+                  <span key={item} className="inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#4A9F72]" />
+                    <span>{item}</span>
+                  </span>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                {walkthroughStep > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setWalkthroughStep((s) => Math.max(0, s - 1))}
+                    aria-label={isAr ? 'السابق' : 'Previous'}
+                    className="min-w-[48px] min-h-[48px] rounded-2xl bg-[#F4F6F5] dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <ChevronLeft className={`w-5 h-5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSignedIn(true);
+                    loadDriverData(activeDriverId);
+                  }}
+                  className="min-h-[48px] px-3.5 rounded-2xl border border-[#4A9F72]/40 bg-[#EAF5EF]/70 dark:bg-emerald-950/40 text-[#3B8B61] dark:text-emerald-300 font-semibold text-xs cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {isAr ? 'دخول سريع' : 'Enter Demo'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (walkthroughStep < 2) {
+                      setWalkthroughStep(walkthroughStep + 1);
+                    } else {
+                      setWalkthroughStep(3);
+                    }
+                  }}
+                  className="flex-1 min-h-[48px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <span>
+                    {walkthroughStep < 2
+                      ? isAr ? 'التالي' : 'Next'
+                      : isAr ? 'ابدأ الآن' : 'Get Started'}
+                  </span>
+                  <ChevronRight className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+            </div>
+          </div>
+          <OfflineIndicator lang={lang} />
+        </div>
+      );
+    }
+
+    // Welcome Back Sign-In Screen (Fits cleanly above the fold on 375x667)
+    const handleManualLogin = async () => {
+      const cleanedPhone = loginPhone.trim();
+      const cleanedOtp = loginOtp.trim();
+      if (cleanedPhone.length < 7) {
+        setLoginError(isAr ? 'يرجى إدخال رقم هاتف إماراتي صحيح' : 'Enter a valid UAE phone number');
+        return;
+      }
+      if (cleanedOtp.length < 4) {
+        setLoginError(isAr ? 'رمز التحقق يجب أن يكون ٤ أرقام على الأقل' : 'PIN / OTP must be at least 4 characters');
+        return;
+      }
+      setLoginError(null);
+      await updateDriverAuth({ mode: 'mobile_otp', driverId: activeDriverId, phone: cleanedPhone }).catch(() => null);
+      setSignedIn(true);
+      loadDriverData(activeDriverId);
+    };
+
+    return (
+      <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F7F9F8] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6 overflow-y-auto">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full sm:max-w-md mx-auto flex-1 sm:flex-initial flex flex-col justify-between bg-white dark:bg-slate-900 sm:rounded-[32px] sm:border sm:border-slate-200/70 sm:dark:border-slate-800 px-5 py-3.5 sm:p-6 sm:shadow-xl gap-3"
+        >
+          {/* Top Utility Row */}
+          <div className="flex items-center justify-between shrink-0">
+            <button
+              type="button"
+              onClick={() => setWalkthroughStep(0)}
+              className="min-h-[38px] px-3 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className={`w-3.5 h-3.5 ${isAr ? 'rotate-180' : ''}`} />
+              <span>{isAr ? 'الجولة' : 'Walkthrough'}</span>
+            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className="min-h-[38px] min-w-[38px] rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                aria-label="Toggle theme"
+              >
+                {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
+                className="min-h-[38px] px-3 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                {isAr ? 'EN' : 'العربية'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-4 my-auto">
+            {/* Centered Blue Parking Sign + Adaptive White/Brand SAAED Logo */}
+            <div className="text-center space-y-2">
+              <div className="inline-flex items-center justify-center gap-2.5 mx-auto">
+                <img
+                  src={ICON_PMS_PNG}
+                  alt="Parking Management"
+                  className="w-9 h-9 object-contain shrink-0"
+                />
+                <SaaedLogo className="h-7 sm:h-8" />
+              </div>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  {isAr ? 'مرحباً بعودتك' : 'Welcome back'}
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-[270px] mx-auto">
+                  {isAr
+                    ? 'سجل الدخول للعثور على أقرب موقف شاغر أو الحجز مسبقاً'
+                    : 'Sign in to view live parking availability or reserve a bay'}
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Auth Action Cards */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  setLoginError(null);
+                  await updateDriverAuth({ mode: 'uae_pass', phone: loginPhone }).catch(() => null);
+                  setSignedIn(true);
+                  loadDriverData(activeDriverId);
+                }}
+                className="w-full min-h-[44px] px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:border-[#4A9F72] text-slate-800 dark:text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#4A9F72]" />
+                <span>{isAr ? 'تسجيل الدخول عبر الهوية الرقمية UAE PASS' : 'Sign in with UAE PASS'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginError(null);
+                  setSignedIn(true);
+                  loadDriverData('DRV-UAE-8841');
+                }}
+                className="w-full min-h-[44px] px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:border-[#4A9F72] text-slate-800 dark:text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <img
+                  src={DRIVER_AVATAR_URL}
+                  alt="Khalid Al Mansoori"
+                  className="w-5 h-5 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+                <span>{isAr ? 'دخول سريع · خالد المنصوري' : 'Quick Sign-In · Khalid Al Mansoori'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 text-[11px] text-slate-400">
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+              <span>{isAr ? 'أو' : 'or'}</span>
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+            </div>
+
+            {/* Mobile Number & Passcode Inputs */}
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? 'رقم الهاتف الإماراتي' : 'UAE Mobile Number'}
+                </label>
+                <input
+                  type="tel"
+                  value={loginPhone}
+                  onChange={(e) => {
+                    setLoginPhone(e.target.value);
+                    if (loginError) setLoginError(null);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                  placeholder="+971 50 XXX XXXX"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? 'رمز التحقق السريع' : 'Quick PIN / OTP'}
+                </label>
+                <input
+                  type="password"
+                  value={loginOtp}
+                  onChange={(e) => {
+                    setLoginOtp(e.target.value);
+                    if (loginError) setLoginError(null);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                  placeholder="••••"
+                />
+              </div>
+
+              {loginError && (
+                <div className="text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleManualLogin}
+              className="w-full min-h-[48px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer shadow-xs transition-colors"
+            >
+              {isAr ? 'تسجيل الدخول' : 'Login'}
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 shrink-0">
+            <span>{isAr ? 'نظام سعيد للمواقف الذكية' : 'Saeed & ParkPay UAE'}</span>
+            <PWAInstallButton lang={lang} compact />
+          </div>
+        </motion.div>
+        <OfflineIndicator lang={lang} />
+      </div>
+    );
+  }
+
+  const navTabs: Array<{
+    id: DriverTab;
+    label: string;
+    icon: React.ComponentType<{ active?: boolean; className?: string }>;
+    badge?: number;
+  }> = [
+    { id: 'home', label: isAr ? 'الرئيسية' : 'Home', icon: NavHomeIcon },
+    { id: 'book', label: isAr ? 'حجز' : 'Park', icon: NavParkIcon },
+    {
+      id: 'activity',
+      label: isAr ? 'حجوزاتي' : 'Bookings',
+      icon: NavTicketIcon,
+      badge: myUnpaidCases.length > 0 ? myUnpaidCases.length : undefined,
+    },
+    { id: 'vehicles', label: isAr ? 'مركباتي' : 'Vehicles', icon: NavVehicleIcon },
+    { id: 'account', label: isAr ? 'الحساب' : 'Account', icon: NavAccountIcon },
+  ];
+
+  const headerTitle = (() => {
+    switch (activeTab) {
+      case 'home':
+        return isAr ? 'المواقف الذكية' : 'Parking Spot';
+      case 'book':
+        return isAr ? 'حجز موقف' : 'Booking';
+      case 'activity':
+        return isAr ? 'الحجوزات والمخالفات' : 'Bookings & Fines';
+      case 'vehicles':
+        return isAr ? 'مركباتي' : 'My Vehicles';
+      case 'account':
+        return isAr ? 'الإعدادات والحساب' : 'Settings';
+    }
+  })();
+
+  return (
+    <div
+      className={`min-h-[100dvh] bg-[#F7F9F8] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 ${
+        activeTab === 'book' ? 'pb-40 lg:pb-24' : 'pb-24 lg:pb-8'
+      }`}
+    >
+
+      {/* Airy Top App Bar (Blue Parking Sign Menu Trigger + Adaptive White/Brand SAAED Logo + Utility) */}
+      <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 px-3 sm:px-4">
+        <div className="max-w-6xl mx-auto h-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            {activeTab !== 'home' ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('home')}
+                className="lg:hidden min-w-[40px] min-h-[40px] w-10 h-10 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-800 dark:text-white flex items-center justify-center cursor-pointer"
+                aria-label="Back to Home"
+              >
+                <ArrowLeft className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
+              </button>
+            ) : null}
+
+            {/* Blue & White Parking Sign Button -> Opens Left Slide Menu Drawer */}
+            <button
+              type="button"
+              onClick={() => setShowLeftDrawer(true)}
+              className="min-w-[44px] min-h-[44px] -ms-1 flex items-center justify-center cursor-pointer shrink-0 hover:scale-105 active:scale-95 transition-transform"
+              title={isAr ? 'فتح القائمة والملف الشخصي' : 'Open Profile & Menu'}
+              aria-label={isAr ? 'فتح القائمة والملف الشخصي' : 'Open Profile & Menu'}
+            >
+              <img
+                src={ICON_PMS_PNG}
+                alt="Parking Management Sign"
+                className="w-9 h-9 object-contain"
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-center min-w-0">
+            {activeTab === 'home' ? (
+              <SaaedLogo className="h-6 sm:h-7" />
+            ) : (
+              <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                {headerTitle}
+              </h1>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <PortalNotificationsBell
+              lang={lang}
+              viewerRole="driver"
+              driverId={data.driver.id}
+              variant="driver"
+              onSelectNotification={(n: ClientPortalNotification) => {
+                if (n.category === 'citation' || n.category === 'appeal') {
+                  setActiveTab('activity');
+                  setActivitySubTab('fines');
+                } else if (n.category === 'grace_followup') {
+                  if (n.plate) setSelectedPlate(n.plate);
+                  if (n.zoneId) setSelectedZoneId(n.zoneId);
+                  setActiveTab('book');
+                } else {
+                  setActiveTab('activity');
+                  setActivitySubTab('ongoing');
+                }
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
+              className="inline-flex min-h-[44px] min-w-[44px] px-2.5 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+              aria-label="Switch Language"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#4A9F72] shrink-0" />
+              <span>{isAr ? 'EN' : 'AR'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="min-h-[44px] min-w-[44px] rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center cursor-pointer"
+              aria-label="Toggle theme"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('account')}
+              className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#4A9F72]/35 bg-slate-200 dark:bg-slate-800 shrink-0 cursor-pointer"
+              aria-label="Account Settings"
+            >
+              <img
+                src={DRIVER_AVATAR_URL}
+                alt={data.driver.fullName}
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Toast Notification */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className="fixed top-16 inset-x-4 sm:inset-x-auto sm:end-6 z-50 sm:max-w-sm"
+          >
+            <div
+              className={`rounded-2xl px-4 py-3 shadow-lg text-xs font-semibold flex items-center gap-2.5 ${
+                toast.kind === 'success'
+                  ? 'bg-[#4A9F72] text-white'
+                  : 'bg-rose-600 text-white'
+              }`}
+            >
+              {toast.kind === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span className="flex-1">{toast.text}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Responsive App Container */}
+      <main className="max-w-6xl mx-auto px-4 pt-4 sm:pt-6 lg:grid lg:grid-cols-[240px_1fr] lg:gap-6 items-start">
+        {/* Desktop Navigation Rail */}
+        <aside className="hidden lg:flex flex-col gap-1.5 sticky top-20 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-3">
+          <div className="px-3 py-3 border-b border-slate-100 dark:border-slate-800 mb-1 flex items-center gap-3">
+            <img
+              src={DRIVER_AVATAR_URL}
+              alt={data.driver.fullName}
+              className="w-10 h-10 rounded-full object-cover border border-slate-200"
+              referrerPolicy="no-referrer"
+            />
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                {isAr ? data.driver.fullNameAr : data.driver.fullName}
+              </div>
+              <div className="text-xs text-slate-500 font-mono truncate">{data.driver.phone}</div>
+            </div>
+          </div>
+
+          {navTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[44px] px-3.5 py-2.5 rounded-2xl text-sm font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#4A9F72] text-white shadow-xs'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon active={active} className="w-4 h-4 shrink-0" />
+                  <span className="whitespace-nowrap">{tab.label}</span>
+                </span>
+                {tab.badge && (
+                  <span
+                    className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono font-bold flex items-center justify-center ${
+                      active ? 'bg-white text-[#4A9F72]' : 'bg-rose-600 text-white'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="pt-3 mt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+            {!embeddedSession && (
+              <a
+                href="/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[40px] px-3.5 py-2 rounded-2xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
+              >
+                <span>{isAr ? 'بوابة المشغل' : 'Operator Portal'}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={handleDriverSignOut}
+              className="w-full min-h-[40px] px-3.5 py-2 rounded-2xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{isAr ? 'تسجيل الخروج' : 'Log Out'}</span>
+            </button>
+          </div>
+        </aside>
+
+        {/* Active View Content */}
+        <div className="space-y-4 min-w-0">
+          {loading && !data ? (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
+              {isAr ? 'جارٍ تحميل البيانات...' : 'Syncing live parking availability...'}
+            </div>
+          ) : error && !data ? (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-rose-200 p-6 space-y-3 text-center">
+              <AlertCircle className="w-7 h-7 text-rose-600 mx-auto" />
+              <div className="text-sm font-bold">{error}</div>
+              <button
+                type="button"
+                onClick={() => loadDriverData()}
+                className="min-h-[44px] px-5 rounded-xl bg-[#4A9F72] text-white text-xs font-semibold cursor-pointer"
+              >
+                {isAr ? 'إعادة المحاولة' : 'Retry Sync'}
+              </button>
+            </div>
+          ) : null}
+
+          <AnimatePresence mode="wait">
+            {/* ===================== TAB 1: HOME (MAP-FIRST PARKING SPOT) ===================== */}
+            {activeTab === 'home' && (
+              <motion.div
+                key="tab-home"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                className="space-y-4"
+              >
+                {/* Customer Quick-Overview & 1-Tap Action Strip */}
+                <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {isAr ? 'أهلاً بك' : 'Welcome back'} ·{' '}
+                        <span className="font-mono">{selectedPlate}</span>
+                      </div>
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                          {data.driver.walletBalanceAed.toFixed(2)}{' '}
+                          <span className="text-xs font-semibold text-slate-500">AED</span>
+                        </span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                          {activeParkingSessions.length} {isAr ? 'جلسة نشطة' : 'active'} ·{' '}
+                          {myActivePermits.length} {isAr ? 'تصاريح' : 'permits'} ·{' '}
+                          <span
+                            className={
+                              myUnpaidCases.length > 0
+                                ? 'text-rose-600 dark:text-rose-400 font-bold'
+                                : 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                            }
+                          >
+                            {myUnpaidCases.length} {isAr ? 'مخالفات' : 'fines'}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleWalletTopUp(50)}
+                        className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Wallet className="w-3.5 h-3.5 text-[#4A9F72]" />
+                        <span className="tabular-nums">{isAr ? '+50 د.إ' : '+50 AED'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVehicleMode(false);
+                          setShowAddVehicle(true);
+                        }}
+                        className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <AnprPlateScanIcon className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
+                        <span>{isAr ? 'مسح لوحة' : 'Scan Plate'}</span>
+                      </button>
+
+                      {activeParkingSessions.length === 0 && lastParkedZone ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedZoneId(lastParkedZone.id);
+                            setActiveTab('book');
+                          }}
+                          className="min-h-[44px] px-4 rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Zap className="w-3.5 h-3.5" />
+                          <span>
+                            {isAr
+                              ? `إعادة الوقوف · ${lastParkedZone.code}`
+                              : `Re-Park · ${lastParkedZone.code}`}
+                          </span>
+                        </button>
+                      ) : myUnpaidCases.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActivitySubTab('fines');
+                            setActiveTab('activity');
+                          }}
+                          className="min-h-[44px] px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>
+                            {isAr
+                              ? `سداد المخالفات (${myUnpaidCases.length})`
+                              : `Pay Fines (${myUnpaidCases.length})`}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('book')}
+                          className="min-h-[44px] px-4 rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'احجز موقف الآن' : 'Quick Park'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
+                {/* Perforated QR Parking Ticket Card (Shown when actively parked) */}
+                {activeParkingSessions.map((session) => {
+                  const zone = data.zones.find((z) => z.id === session.zoneId);
+                  const parkedBay = data.spaces.find(
+                    (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
+                  );
+                  const matchedReceipt = data.receipts.find(
+                    (r) =>
+                      (r.kind === 'parking_booking' || r.kind === 'parking_extension') &&
+                      r.plate?.toUpperCase() === session.plate.toUpperCase()
+                  );
+                  const ticketData: ParkingTicketData = {
+                    referenceCode:
+                      matchedReceipt?.referenceCode || `TCK-${session.plate.replace(/\s+/g, '')}`,
+                    plate: session.plate,
+                    zoneId: session.zoneId,
+                    zoneName: zone?.name,
+                    zoneAddress: zone?.address,
+                    bayCode: parkedBay?.code,
+                    validUntil: session.validUntil,
+                    startsAt: matchedReceipt?.startsAt,
+                    bookingMode: matchedReceipt?.bookingMode,
+                    amountAed: matchedReceipt?.totalAed,
+                  };
+
+                  return (
+                    <ParkingTicketCard
+                      key={session.plate}
+                      ticket={ticketData}
+                      zone={zone}
+                      nowMs={nowMs}
+                      isAr={isAr}
+                      busy={busy}
+                      notchBgClass="bg-[#F7F9F8] dark:bg-[#0B1120]"
+                      onExtend30m={() => handleExtendSession(session.plate, 30)}
+                      onExtend60m={() => handleExtendSession(session.plate, 60)}
+                      onCheckout={() => handleStopSession(session.plate)}
+                      onOpenQrModal={setActiveQrTicket}
+                    />
+                  );
+                })}
+
+                {/* Expiring Soon Smart Alert (< 15 min) */}
+                {expiringSoonSessions.map((expSession) => {
+                  const remMin = Math.max(
+                    1,
+                    Math.ceil((new Date(expSession.validUntil).getTime() - nowMs) / 60_000)
+                  );
+                  return (
+                    <div
+                      key={`exp-${expSession.plate}`}
+                      className="bg-amber-50 dark:bg-amber-950/40 rounded-2xl border border-amber-300 dark:border-amber-800/70 p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {isAr
+                              ? `تنتهي تذكرة ${expSession.plate} خلال ${remMin} د`
+                              : `${expSession.plate} expires in ${remMin} min`}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-amber-700 dark:text-amber-300 truncate">
+                          {isAr
+                            ? 'جدّد التذكرة الآن لتجنب مخالفة انتهاء الوقت.'
+                            : 'Renew now to prevent an overstay citation.'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleExtendSession(expSession.plate, 30)}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        {isAr ? 'تمديد +30د' : 'Renew +30m'}
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {/* Compact Unpaid Citation Alert */}
+                {myUnpaidCases.length > 0 && (
+                  <div className="bg-rose-50 dark:bg-rose-950/40 rounded-2xl border border-rose-200 dark:border-rose-900/60 p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        {isAr
+                          ? `${myUnpaidCases.length} مخالفة غير مسددة`
+                          : `${myUnpaidCases.length} Active Parking Citation`}
+                      </div>
+                      <div className="text-[11px] text-rose-700 dark:text-rose-300 truncate">
+                        {myUnpaidCases[0].plate} · {myUnpaidCases[0].violationType}
+                        {earlyDiscountPct > 0 ? ` · ${earlyDiscountPct}% early discount` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFinePlateQuery(myUnpaidCases[0].plate);
+                        setActivitySubTab('fines');
+                        setActiveTab('activity');
+                      }}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      {isAr ? 'سداد' : 'Pay Fine'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Parking Area District Switcher */}
+                {parkingAreas.length > 1 && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAreaId('ALL')}
+                      className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        selectedAreaId === 'ALL'
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <ParkingPrecinctIcon className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'كل المناطق' : 'All Areas'}</span>
+                    </button>
+                    {parkingAreas.map((area) => {
+                      const active = selectedAreaId === area.id;
+                      return (
+                        <button
+                          key={area.id}
+                          type="button"
+                          onClick={() => setSelectedAreaId(area.id)}
+                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#4A9F72] text-white shadow-xs'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isAr && area.nameAr ? area.nameAr : area.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* RMS Robot / ANPR Auto-Detected Bay Grace-Period Action Card */}
+                {detectedUnpaidBays.map((bay) => {
+                  const zone = data.zones.find((z) => z.id === bay.zoneId);
+                  return (
+                    <div
+                      key={`detected-${bay.id}`}
+                      className="bg-amber-50 dark:bg-amber-950/35 rounded-2xl border border-amber-300/90 dark:border-amber-800/70 p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <Radar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span className="truncate">
+                            {isAr
+                              ? `تم رصد مركبتك ${bay.plate} في الموقف ${bay.code}`
+                              : `${bay.plate} detected in Bay ${bay.code}`}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-amber-800 dark:text-amber-300 truncate">
+                          {zone?.name || bay.zoneId} · {bay.sourceSystem} ·{' '}
+                          {isAr
+                            ? `فترة سماح ${zone?.gracePeriodMinutes ?? 10} د — ادفع الآن لتجنب المخالفة`
+                            : `${zone?.gracePeriodMinutes ?? 10}m grace window — pay now to clear`}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (bay.plate) {
+                            setSelectedPlate(bay.plate);
+                            setCustomPlateMode(false);
+                          }
+                          setSelectedZoneId(bay.zoneId);
+                          setSelectedBayId(bay.id);
+                          setBookingMode('now');
+                          setActiveTab('book');
+                        }}
+                        className="min-h-[44px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {isAr ? `سداد ${bay.code}` : `Pay Bay ${bay.code}`}
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {/* Compact Live Network & RMS Patrol Summary Strip */}
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums min-w-0">
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {liveNetworkSummary.freeTotal}/{liveNetworkSummary.total}{' '}
+                      {isAr ? 'موقف شاغر' : 'bays free'}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                    <span>
+                      {liveNetworkSummary.evFree} EV / {liveNetworkSummary.podFree} POD
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                    <Icon3DParkingPin className="w-6 h-6 shrink-0 drop-shadow-xs" />
+                    <span className="text-[#3B8B61] dark:text-emerald-400 font-semibold">
+                      {isAr ? 'مسح الروبوت نشط' : 'RMS Patrol Synced'}
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-50 to-sky-50 dark:from-emerald-950/40 dark:to-sky-950/40 border border-emerald-200/70 dark:border-emerald-800/50 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
+                    <Icon3DWalletCard className="w-5 h-5 shrink-0" />
+                    <span className="font-mono tabular-nums">
+                      AED {data.driver.walletBalanceAed.toFixed(0)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Map-First Parking Spot Locator (Yandex Maps) */}
+                <ParkingMapLocator
+                  compact
+                  zones={filteredZones}
+                  spaces={data.spaces}
+                  selectedZoneId={selectedZoneId}
+                  selectedBayId={selectedBayId}
+                  activeVehicle={activeSelectedVehicle}
+                  isAr={isAr}
+                  onSelectRecommendation={(zId, bId) => {
+                    setSelectedZoneId(zId);
+                    setSelectedBayId(bId);
+                  }}
+                  onConfirmToBook={(zId, bId) => {
+                    setSelectedZoneId(zId);
+                    setSelectedBayId(bId);
+                    setActiveTab('book');
+                  }}
+                />
+
+                {/* Concept Horizontal Carousel: "Parking Spot" + "See All" */}
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-center justify-between px-0.5">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                      {isAr ? 'المناطق القريبة' : 'Parking Spot'}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('book')}
+                      className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#4A9F72] flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <span>{isAr ? 'عرض الكل' : 'See All'}</span>
+                      <ChevronRight className={`w-3.5 h-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                    </button>
+                  </div>
+
+                  <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory no-scrollbar">
+                    {filteredZones.map((zone) => {
+                      const zSpaces = data.spaces.filter((s) => s.zoneId === zone.id);
+                      const freeCount = zSpaces.filter((s) => s.status === 'free' && s.type !== 'Restricted').length;
+                      const thumb = ZONE_THUMBNAILS[zone.id] || ZONE_THUMBNAILS.PZ_A1;
+                      const distM = haversineMeters({ lat: 24.4948, lng: 54.3602 }, getZoneCoords(zone));
+                      const etaMin = Math.max(2, Math.round(distM / 420));
+                      const distLabel = formatDistance(distM, isAr);
+                      const isFav = favoriteZones.includes(zone.id);
+                      return (
+                        <div
+                          key={zone.id}
+                          onClick={() => {
+                            setSelectedZoneId(zone.id);
+                            setSelectedBayId('AUTO');
+                            setActiveTab('book');
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedZoneId(zone.id);
+                              setSelectedBayId('AUTO');
+                              setActiveTab('book');
+                            }
+                          }}
+                          className="snap-start shrink-0 w-[228px] bg-white dark:bg-slate-900 rounded-[24px] border border-slate-100 dark:border-slate-800 hover:border-[#4A9F72] p-2.5 text-start shadow-xs transition-all cursor-pointer group"
+                        >
+                          <div className="relative h-28 w-full rounded-2xl bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <img
+                              src={thumb}
+                              alt={zone.name}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="absolute top-2 start-2 px-2 py-0.5 rounded-full bg-white/95 text-slate-900 text-[10px] font-bold shadow-xs inline-flex items-center gap-1 font-mono tabular-nums">
+                              <MapPin className="w-2.5 h-2.5 text-[#4A9F72]" />
+                              <span>{distLabel}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setFavoriteZones((prev) =>
+                                  prev.includes(zone.id) ? prev.filter((id) => id !== zone.id) : [...prev, zone.id]
+                                );
+                              }}
+                              aria-label="Favorite zone"
+                              className="absolute top-2 end-2 w-7 h-7 rounded-full bg-white/95 text-slate-600 flex items-center justify-center shadow-xs cursor-pointer"
+                            >
+                              <Heart
+                                className={`w-3.5 h-3.5 ${
+                                  isFav ? 'fill-rose-500 text-rose-500' : 'text-slate-400'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          <div className="px-1 pt-2.5 pb-1 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">
+                                {zone.name}
+                              </span>
+                              <span className="text-xs font-mono font-bold text-slate-900 dark:text-white shrink-0 tabular-nums">
+                                {zone.tariffPeakAed} AED/h
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="flex items-center gap-1 tabular-nums">
+                                <Clock className="w-3 h-3 text-slate-400" />
+                                <span>{etaMin} {isAr ? 'د' : 'min'}</span>
+                              </span>
+                              <span className="flex items-center gap-1 font-semibold text-[#3B8B61] dark:text-emerald-400">
+                                <NavVehicleIcon className="w-3.5 h-3.5" />
+                                <span className="tabular-nums">{freeCount}/{zSpaces.length} {isAr ? 'متاح' : 'free'}</span>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {/* ===================== TAB 2: BOOKING (CONCEPT SHEET) ===================== */}
+            {activeTab === 'book' && (
+              <motion.div
+                key="tab-book"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.9fr] gap-4 items-start"
+              >
+                <div className="space-y-4">
+                  {/* Top Compact Yandex Maps Zone Preview Banner */}
+                  <YandexMiniZoneMap zone={selectedZone} isAr={isAr} />
+
+                  {/* Booking Mode & Live Zone/Time Slot Summary Card */}
+                  <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 p-4 sm:p-5 space-y-4 shadow-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                          {isAr ? 'حجز موقف المركبة' : 'Booking Your Car Parking'}
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {bookingMode === 'advance'
+                            ? isAr
+                              ? 'حجز مسبق محمي للمناطق المزدحمة'
+                              : 'Protected advance bay hold before arrival'
+                            : isAr
+                              ? 'تفعيل التذكرة فوراً عبر كاميرات ANPR'
+                              : 'Instant parking activation synced with ANPR'}
+                        </p>
+                      </div>
+                      <div className="inline-flex rounded-xl bg-[#F4F6F5] dark:bg-slate-800 p-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setBookingMode('now')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                            bookingMode === 'now'
+                              ? 'bg-[#4A9F72] text-white shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isAr ? 'الآن' : 'Now'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBookingMode('advance')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1 transition-colors ${
+                            bookingMode === 'advance'
+                              ? 'bg-[#4A9F72] text-white shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'مسبق' : 'Advance'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Advance Booking Arrival Window Picker */}
+                    {bookingMode === 'advance' && (
+                      <div className="rounded-2xl bg-[#EAF5EF]/60 dark:bg-emerald-950/25 border border-[#4A9F72]/30 p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-semibold text-[#3B8B61] dark:text-emerald-300">
+                          <span className="inline-flex items-center gap-1.5">
+                            <CalendarClock className="w-3.5 h-3.5" />
+                            <span>{isAr ? 'موعد الوصول المتوقع' : 'Scheduled Arrival Window'}</span>
+                          </span>
+                          <span className="font-mono text-[11px]">
+                            {new Date(nowMs + advanceDelayMin * 60_000).toLocaleTimeString(isAr ? 'ar-AE' : 'en-US', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[30, 60, 120, 240].map((delay) => {
+                            const active = advanceDelayMin === delay;
+                            return (
+                              <button
+                                key={delay}
+                                type="button"
+                                onClick={() => setAdvanceDelayMin(delay)}
+                                className={`min-h-[36px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-[#4A9F72] text-white shadow-2xs'
+                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700'
+                                }`}
+                              >
+                                {delay < 60
+                                  ? isAr ? `بعد ${delay}د` : `In ${delay}m`
+                                  : isAr ? `بعد ${delay / 60}س` : `In ${delay / 60}h`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Reference-Matched Soft Zone & Time Slot Summary Box */}
+                    {(() => {
+                      const startOffsetMs = bookingMode === 'advance' ? advanceDelayMin * 60_000 : 0;
+                      const startDt = new Date(nowMs + startOffsetMs);
+                      const endDt = new Date(nowMs + startOffsetMs + durationMinutes * 60_000);
+                      const fmtTime = (d: Date) =>
+                        d.toLocaleTimeString(isAr ? 'ar-AE' : 'en-US', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        });
+                      return (
+                        <div className="rounded-2xl bg-[#F6F8F7] dark:bg-slate-800/60 p-4 flex items-center justify-between gap-3">
+                          <div className="space-y-3 min-w-0 flex-1">
+                            <div>
+                              <div className="text-[11px] text-slate-400 font-medium">
+                                {selectedZone?.areaName ? `${selectedZone.areaName} · ` : ''}{isAr ? 'المنطقة المختارة' : 'Zone'}
+                              </div>
+                              <div className="text-base font-bold text-slate-900 dark:text-white truncate">
+                                {selectedZone?.code} · {selectedZone?.name}
+                              </div>
+                            </div>
+
+                            <div className="flex items-end justify-between gap-2">
+                              <div>
+                                <div className="text-[11px] text-slate-400 font-medium">
+                                  {bookingMode === 'advance'
+                                    ? isAr ? 'فترة الحجز المسبق' : 'Reserved Window'
+                                    : isAr ? 'الفترة الزمنية' : 'Time Slot'}
+                                </div>
+                                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
+                                  {fmtTime(startDt)} – {fmtTime(endDt)}
+                                </div>
+                              </div>
+                              <div className="text-sm font-bold font-mono tabular-nums text-[#4A9F72]">
+                                AED {bookingFare.total.toFixed(2)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="relative w-20 h-20 rounded-2xl overflow-hidden bg-[#E5EDE8] dark:bg-slate-700 shrink-0 border border-white dark:border-slate-600 shadow-2xs">
+                            <img
+                              src={ZONE_THUMBNAILS[selectedZone?.id || 'PZ_A1'] || ZONE_THUMBNAILS.PZ_A1}
+                              alt={selectedZone?.name || 'Parking Zone'}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="absolute bottom-1 end-1 w-6 h-6 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-md border border-white">
+                              <MapPin className="w-3 h-3" />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Smart Business Awareness Banners (Active Ticket / Permit / Night-Free) */}
+                    {activePlateSession && (
+                      <div className="rounded-2xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800/70 p-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0 text-xs">
+                          <div className="font-bold text-sky-900 dark:text-sky-200">
+                            {isAr ? `المركبة ${activePlateSession.plate} لديها حجز نشط` : `${activePlateSession.plate} already has an active session`}
+                          </div>
+                          <div className="text-[11px] text-sky-700 dark:text-sky-300 truncate">
+                            {isAr ? 'يمكنك تمديد التذكرة الحالية مباشرة أو حجز موقف آخر.' : 'Extend your current ticket in 1 tap instead of opening a new bay.'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleExtendSession(activePlateSession.plate, 60)}
+                          className="min-h-[38px] px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          {isAr ? 'تمديد +1س' : 'Extend +1h'}
+                        </button>
+                      </div>
+                    )}
+
+                    {(activePlatePermit || nightFreeActive) && (
+                      <div className="rounded-2xl bg-[#EAF5EF]/70 dark:bg-emerald-950/30 border border-[#4A9F72]/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#2F7550] dark:text-emerald-300">
+                        <ShieldCheck className="w-4 h-4 shrink-0 text-[#4A9F72]" />
+                        <span>
+                          {activePlatePermit
+                            ? isAr
+                              ? `هذه المركبة مشمولة بتصريح (${activePlatePermit.type}) ساري المفعول حتى ${new Date(activePlatePermit.validUntil).toLocaleDateString()}.`
+                              : `Active ${activePlatePermit.type} covers ${currentPlateToBook} until ${new Date(activePlatePermit.validUntil).toLocaleDateString()}.`
+                            : isAr
+                              ? `فترة الوقوف الليلي المجاني سارية (${data.activeConfig.operations.peakEndHour}:00 – ${data.activeConfig.operations.peakStartHour}:00). الحجز يحفظ الموقف رقمياً.`
+                              : `Night Free Parking window (${data.activeConfig.operations.peakEndHour}:00–${data.activeConfig.operations.peakStartHour}:00) is active; booking secures ANPR priority.`}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Area Filter + Zone Selector Grid */}
+                    {parkingAreas.length > 1 && (
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAreaId('ALL')}
+                          className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                            selectedAreaId === 'ALL'
+                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                              : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isAr ? 'كل المناطق' : 'All Areas'}
+                        </button>
+                        {parkingAreas.map((area) => (
+                          <button
+                            key={area.id}
+                            type="button"
+                            onClick={() => setSelectedAreaId(area.id)}
+                            className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                              selectedAreaId === area.id
+                                ? 'bg-[#4A9F72] text-white'
+                                : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {isAr && area.nameAr ? area.nameAr : area.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {filteredZones.map((zone) => {
+                        const active = selectedZoneId === zone.id;
+                        const freeCount = data.spaces.filter(
+                          (s) => s.zoneId === zone.id && s.status === 'free' && s.type !== 'Restricted'
+                        ).length;
+                        const rate = tariffMode === 'off_peak' ? zone.tariffOffPeakAed : zone.tariffPeakAed;
+                        return (
+                          <button
+                            key={zone.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedZoneId(zone.id);
+                              setSelectedBayId('AUTO');
+                            }}
+                            className={`p-3 rounded-2xl border text-start transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30'
+                                : 'border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-xs font-bold text-[#4A9F72]">{zone.code}</span>
+                              <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
+                                {freeCount} {isAr ? 'شاغر' : 'free'}
+                              </span>
+                            </div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate mt-1">
+                              {zone.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                              {rate} AED/hr · Max {zone.maxDurationHours}h
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Auto-Assigned Bay Banner (Customer selects Parking Area only — system auto-allocates optimal bay) */}
+                    {(() => {
+                      const evCnt = freeBaysInSelectedZone.filter((b) => b.type === 'EV').length;
+                      const podCnt = freeBaysInSelectedZone.filter((b) => b.type === 'POD').length;
+                      return (
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <div className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-gradient-to-r from-emerald-50/90 via-sky-50/60 to-white dark:from-emerald-950/35 dark:via-slate-900 dark:to-slate-900 border border-emerald-200/70 dark:border-emerald-800/50">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Icon3DParkingPin className="w-7 h-7 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                  {isAr ? 'تخصيص الموقف تلقائياً' : 'Smart Auto-Assigned Bay'}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {isAr
+                                    ? `يتم اختيار أفضل موقف شاغر تلقائياً (${freeBaysInSelectedZone.length} شاغر${evCnt > 0 ? ` · ${evCnt} EV` : ''}${podCnt > 0 ? ` · ${podCnt} POD` : ''})`
+                                    : `Best available bay auto-assigned on checkout (${freeBaysInSelectedZone.length} free${evCnt > 0 ? ` · ${evCnt} EV` : ''}${podCnt > 0 ? ` · ${podCnt} POD` : ''})`}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-extrabold shrink-0">
+                              {isAr ? 'تلقائي' : 'AUTO'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Select UAE Vehicle */}
+                  <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 p-4 sm:p-5 space-y-3 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        {isAr ? 'اختر المركبة' : 'Select Vehicle'}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setCustomPlateMode((m) => !m)}
+                        className="text-xs font-semibold text-[#4A9F72] cursor-pointer"
+                      >
+                        {customPlateMode
+                          ? isAr ? 'المركبات المحفوظة' : 'Saved Vehicles'
+                          : isAr ? 'لوحة زائر' : 'Visitor Plate'}
+                      </button>
+                    </div>
+
+                    {customPlateMode ? (
+                      <input
+                        type="text"
+                        value={customPlateInput}
+                        onChange={(e) => setCustomPlateInput(e.target.value.toUpperCase())}
+                        placeholder="e.g. DXB A 44812 or AD 5 12345"
+                        className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                      />
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {data.vehicles.map((veh) => {
+                          const active = selectedPlate === veh.plate;
+                          return (
+                            <button
+                              key={veh.id}
+                              type="button"
+                              onClick={() => setSelectedPlate(veh.plate)}
+                              className={`p-3 rounded-2xl border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                active
+                                  ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30'
+                                  : 'border-slate-200/80 dark:border-slate-800'
+                              }`}
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <UaeLicensePlate plate={veh.plate} size="sm" />
+                                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                  {veh.model}
+                                </div>
+                              </div>
+                              {active && <CheckCircle2 className="w-4 h-4 text-[#4A9F72] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Column: Concept Time & Price Selector + Payment + Breakdown */}
+                <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 p-4 sm:p-5 space-y-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      {isAr ? 'المدة والسعر' : 'Time & Price'}
+                    </h3>
+                    <div className="inline-flex rounded-xl bg-[#F4F6F5] dark:bg-slate-800 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setTariffMode('peak')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                          tariffMode === 'peak' ? 'bg-white dark:bg-slate-900 shadow-2xs' : 'text-slate-500'
+                        }`}
+                      >
+                        {isAr ? 'ذروة' : 'Peak'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTariffMode('off_peak')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                          tariffMode === 'off_peak' ? 'bg-white dark:bg-slate-900 shadow-2xs' : 'text-slate-500'
+                        }`}
+                      >
+                        {isAr ? 'عادي' : 'Off-Peak'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Adaptive Time & Price Cards (always fills row width cleanly) */}
+                  <div className="flex items-stretch gap-1.5">
+                    {[30, 60, 120, 180, 240]
+                      .filter((m) => !selectedZone || m <= selectedZone.maxDurationHours * 60)
+                      .map((mins) => {
+                        const active = durationMinutes === mins;
+                        const hrRate =
+                          tariffMode === 'off_peak'
+                            ? selectedZone?.tariffOffPeakAed || 3
+                            : selectedZone?.tariffPeakAed || 6;
+                        const estCost = Math.round(((hrRate * mins) / 60) * 100) / 100;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => setDurationMinutes(mins)}
+                            className={`flex-1 min-w-0 min-h-[66px] px-1 py-2 rounded-2xl border flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all ${
+                              active
+                                ? 'bg-[#4A9F72] text-white border-[#4A9F72] shadow-sm'
+                                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-[#4A9F72]/50'
+                            }`}
+                          >
+                            <span className="text-[11px] font-semibold whitespace-nowrap">
+                              {mins < 60 ? `${mins}m` : `${mins / 60} ${isAr ? 'س' : mins === 60 ? 'Hr' : 'Hrs'}`}
+                            </span>
+                            <span
+                              className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${
+                                active ? 'text-white' : 'text-slate-900 dark:text-white'
+                              }`}
+                            >
+                              {estCost} <span className="text-[9px]">AED</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+
+                  {/* Payment Method Selection */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                      {isAr ? 'وسيلة الدفع' : 'Payment Method'}
+                    </div>
+                    <div className="space-y-1.5">
+                      {PAYMENT_METHODS.map((pm) => {
+                        const active = paymentMethod === pm;
+                        return (
+                          <button
+                            key={pm}
+                            type="button"
+                            onClick={() => setPaymentMethod(pm)}
+                            className={`w-full min-h-[44px] px-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                              active
+                                ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30 text-[#3B8B61] dark:text-emerald-300'
+                                : 'border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <PaymentMethodIcon method={pm} className="w-9 h-6 shrink-0" />
+                              <span>{pm}</span>
+                            </span>
+                            {pm === 'ParkPay Wallet' && (
+                              <span className="font-mono text-[11px] tabular-nums">
+                                {data.driver.walletBalanceAed.toFixed(2)} AED
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {(paymentMethod.toLowerCase().includes('visa') || paymentMethod.toLowerCase().includes('card')) && (
+                      <div className="mt-2 rounded-2xl border border-[#4A9F72]/35 bg-[#EAF5EF]/50 dark:bg-emerald-950/25 p-3 space-y-2">
+                        <div className="text-[11px] font-bold text-[#3B8B61] dark:text-emerald-300">
+                          {isAr ? 'بيانات البطاقة ورمز التحقق 3D-Secure OTP' : 'Card & 3D-Secure OTP Verification'}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" dir="ltr">
+                          <input
+                            type="text"
+                            aria-label="Card Number"
+                            value={cardNumberInput}
+                            onChange={(e) => setCardNumberInput(e.target.value)}
+                            placeholder="4111 1111 1111 1111"
+                            className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                          />
+                          <input
+                            type="text"
+                            aria-label="OTP Code"
+                            maxLength={6}
+                            value={cardOtpInput}
+                            onChange={(e) => setCardOtpInput(e.target.value.replace(/\D/g, ''))}
+                            placeholder="OTP 123456"
+                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Summary Totals */}
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-xs">
+                    <div className="flex justify-between text-slate-500">
+                      <span>
+                        {isAr ? 'التعرفة' : 'Parking Tariff'} ({bookingFare.hourlyRate} AED/hr)
+                      </span>
+                      <span className="font-mono tabular-nums">{bookingFare.subtotal.toFixed(2)} AED</span>
+                    </div>
+                    <div className="flex justify-between text-slate-500">
+                      <span>VAT ({data.activeConfig.operations.vatPct}%)</span>
+                      <span className="font-mono tabular-nums">{bookingFare.vat.toFixed(2)} AED</span>
+                    </div>
+                    {bookingFare.serviceFee > 0 && (
+                      <div className="flex justify-between text-slate-500">
+                        <span>{isAr ? 'رسوم الخدمة' : 'Service Fee'}</span>
+                        <span className="font-mono tabular-nums">{bookingFare.serviceFee.toFixed(2)} AED</span>
+                      </div>
+                    )}
+                    {bookingFare.waived && (
+                      <div className="flex justify-between text-[#4A9F72] font-semibold">
+                        <span>
+                          {activePlatePermit
+                            ? isAr ? `إعفاء (${activePlatePermit.type})` : `Covered (${activePlatePermit.type})`
+                            : isAr ? 'وقوف ليلي مجاني' : 'Night-Free Waiver'}
+                        </span>
+                        <span className="font-mono">-100%</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-sm font-bold text-slate-900 dark:text-white pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                      <span>{isAr ? 'الإجمالي' : 'Total Due'}</span>
+                      <span className="font-mono tabular-nums text-[#4A9F72]">
+                        {bookingFare.waived
+                          ? isAr ? '0.00 د.إ (مجاني)' : '0.00 AED (Free)'
+                          : `${bookingFare.total.toFixed(2)} AED`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {/* ===================== TAB 3: BOOKINGS, HISTORY & CITATIONS ===================== */}
+            {activeTab === 'activity' && (
+              <motion.div
+                key="tab-activity"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                className="space-y-4"
+              >
+                {/* Concept 3-Segment Tabs: Ongoing | Completed/Receipts | Citations */}
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-1.5 grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setActivitySubTab('ongoing')}
+                    className={`min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                      activitySubTab === 'ongoing'
+                        ? 'bg-[#4A9F72] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {isAr ? `النشطة (${activeParkingSessions.length})` : `Ongoing (${activeParkingSessions.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivitySubTab('history')}
+                    className={`min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                      activitySubTab === 'history'
+                        ? 'bg-[#4A9F72] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {isAr ? 'الإيصالات' : 'Receipts'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivitySubTab('fines')}
+                    className={`min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
+                      activitySubTab === 'fines'
+                        ? 'bg-[#4A9F72] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <span>{isAr ? 'المخالفات' : 'Citations'}</span>
+                    {myUnpaidCases.length > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                          activitySubTab === 'fines' ? 'bg-white text-[#4A9F72]' : 'bg-rose-600 text-white'
+                        }`}
+                      >
+                        {myUnpaidCases.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {/* Subtab 1: Ongoing Bookings */}
+                {activitySubTab === 'ongoing' && (
+                  <div className="space-y-3">
+                    {activeParkingSessions.length === 0 ? (
+                      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-3">
+                        <NavParkIcon active className="w-8 h-8 text-[#4A9F72] mx-auto" />
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {isAr ? 'لا توجد حجوزات جارية حالياً' : 'No Ongoing Parking Bookings'}
+                        </div>
+                        <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                          {isAr
+                            ? 'ابدأ حجز موقف جديد من الخريطة أو احجز مسبقاً قبل وصولك.'
+                            : 'Start a new parking booking from the map or reserve your bay in advance.'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('book')}
+                          className="min-h-[44px] px-5 rounded-2xl bg-[#4A9F72] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          {isAr ? 'حجز موقف جديد' : 'Book Parking'}
+                        </button>
+                      </div>
+                    ) : (
+                      activeParkingSessions.map((session) => {
+                        const zone = data.zones.find((z) => z.id === session.zoneId);
+                        const parkedBay = data.spaces.find(
+                          (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
+                        );
+                        const matchedReceipt = data.receipts.find(
+                          (r) =>
+                            (r.kind === 'parking_booking' || r.kind === 'parking_extension') &&
+                            r.plate?.toUpperCase() === session.plate.toUpperCase()
+                        );
+                        const ticketData: ParkingTicketData = {
+                          referenceCode:
+                            matchedReceipt?.referenceCode || `TCK-${session.plate.replace(/\s+/g, '')}`,
+                          plate: session.plate,
+                          zoneId: session.zoneId,
+                          zoneName: zone?.name,
+                          zoneAddress: zone?.address,
+                          bayCode: parkedBay?.code,
+                          validUntil: session.validUntil,
+                          startsAt: matchedReceipt?.startsAt,
+                          bookingMode: matchedReceipt?.bookingMode,
+                          amountAed: matchedReceipt?.totalAed,
+                        };
+
+                        return (
+                          <ParkingTicketCard
+                            key={session.plate}
+                            ticket={ticketData}
+                            zone={zone}
+                            nowMs={nowMs}
+                            isAr={isAr}
+                            busy={busy}
+                            notchBgClass="bg-[#F7F9F8] dark:bg-[#0B1120]"
+                            onExtend30m={() => handleExtendSession(session.plate, 30)}
+                            onExtend60m={() => handleExtendSession(session.plate, 60)}
+                            onCheckout={() => handleStopSession(session.plate)}
+                            onOpenQrModal={setActiveQrTicket}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* Subtab 2: Receipts & Booking History */}
+                {activitySubTab === 'history' && (
+                  <div className="space-y-3">
+                    {data.receipts.length === 0 ? (
+                      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-2">
+                        <History className="w-8 h-8 text-slate-400 mx-auto" />
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {isAr ? 'لا توجد إيصالات بعد' : 'No Transaction History Yet'}
+                        </div>
+                      </div>
+                    ) : (
+                      data.receipts.map((rcp) => {
+                        const isParkingReceipt =
+                          rcp.kind === 'parking_booking' || rcp.kind === 'parking_extension';
+                        const activeMatch = activeParkingSessions.find(
+                          (s) => rcp.plate && s.plate.toUpperCase() === rcp.plate.toUpperCase()
+                        );
+                        const zone = rcp.zoneId ? data.zones.find((z) => z.id === rcp.zoneId) : undefined;
+                        return (
+                          <div
+                            key={rcp.id}
+                            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                {rcp.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500 font-mono mt-0.5 truncate">
+                                {rcp.referenceCode} · {rcp.paymentMethod}
+                                {rcp.plate ? ` · ${rcp.plate}` : ''}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <div className="text-end">
+                                <div className="text-sm font-mono font-bold tabular-nums text-[#4A9F72]">
+                                  {rcp.kind === 'wallet_topup' ? '+' : ''}
+                                  {rcp.totalAed.toFixed(2)} AED
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  {new Date(rcp.createdAt).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </div>
+                              </div>
+                              {isParkingReceipt && rcp.plate && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveQrTicket({
+                                      referenceCode: rcp.referenceCode,
+                                      plate: rcp.plate!,
+                                      zoneId: rcp.zoneId || 'PZ_A1',
+                                      zoneName: zone?.name,
+                                      zoneAddress: zone?.address,
+                                      bayCode: rcp.spaceId || undefined,
+                                      validUntil:
+                                        activeMatch?.validUntil ||
+                                        new Date(
+                                          new Date(rcp.createdAt).getTime() +
+                                            (rcp.durationMinutes || 60) * 60_000
+                                        ).toISOString(),
+                                      amountAed: rcp.totalAed,
+                                      statusLabel: isAr ? 'إيصال تذكرة معتمد' : 'Verified Ticket Receipt',
+                                    })
+                                  }
+                                  className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-[#EAF5EF] dark:bg-emerald-950/50 text-[#4A9F72] hover:bg-[#4A9F72] hover:text-white flex items-center justify-center gap-1 text-[11px] font-bold cursor-pointer transition-colors"
+                                  aria-label={isAr ? 'عرض تذكرة QR' : 'View Ticket QR'}
+                                >
+                                  <QrCode className="w-4 h-4" />
+                                  <span>QR</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* Subtab 3: Citations & Fines */}
+                {activitySubTab === 'fines' && (
+                  <div className="space-y-4">
+                    {(data.notices || []).length > 0 && (
+                      <div className="bg-sky-50/90 dark:bg-sky-950/30 rounded-3xl border border-sky-200/80 dark:border-sky-800/60 p-4 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs font-extrabold uppercase tracking-wide text-sky-900 dark:text-sky-200">
+                            {isAr ? 'إشعارات المخالفات والاعتراضات' : 'Citation & Appeal Notices'}
+                            {(data.unreadNoticeCount || 0) > 0 && (
+                              <span className="ms-2 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] text-white">
+                                {data.unreadNoticeCount} {isAr ? 'جديد' : 'new'}
+                              </span>
+                            )}
+                          </div>
+                          {(data.unreadNoticeCount || 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetch('/api/driver/notices/read', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ driverId: data.driver.id }),
+                                });
+                                await loadDriverData();
+                              }}
+                              className="text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                            >
+                              {isAr ? 'تحديد كمقروء' : 'Mark all read'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          {(data.notices || []).slice(0, 4).map((ntc) => (
+                            <div
+                              key={ntc.id}
+                              className={`rounded-2xl px-3 py-2 text-xs border ${
+                                ntc.readAt
+                                  ? 'bg-white/70 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800'
+                                  : 'bg-white dark:bg-slate-900 border-sky-300 dark:border-sky-700 shadow-2xs'
+                              }`}
+                            >
+                              <div className="font-bold text-slate-900 dark:text-white">{ntc.title}</div>
+                              <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">{ntc.body}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={finePlateQuery}
+                          onChange={(e) => setFinePlateQuery(e.target.value)}
+                          placeholder={isAr ? 'ابحث برقم اللوحة أو المخالفة...' : 'Search plate or CASE ID (e.g. AD 1 98765)'}
+                          className="w-full min-h-[44px] ps-10 pe-10 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                        />
+                        {finePlateQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setFinePlateQuery('')}
+                            className="absolute end-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 cursor-pointer"
+                            aria-label="Clear search"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFinePlateQuery('')}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer ${
+                            finePlateQuery === ''
+                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isAr ? 'الكل' : 'All'}
+                        </button>
+                        {data.vehicles.map((v) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => setFinePlateQuery(v.plate)}
+                            className={`min-h-[34px] px-3 rounded-xl font-mono text-xs font-semibold cursor-pointer ${
+                              finePlateQuery.toUpperCase() === v.plate.toUpperCase()
+                                ? 'bg-[#4A9F72] text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {v.plate}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {filteredFines.length === 0 ? (
+                        <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-2">
+                          <CheckCircle2 className="w-8 h-8 text-[#4A9F72] mx-auto" />
+                          <div className="text-sm font-bold text-slate-900 dark:text-white">
+                            {isAr ? 'لا توجد مخالفات مطابقة' : 'Clean Record'}
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            {isAr ? 'سجلك خالٍ من المخالفات لهذا البحث.' : 'No matching citations found.'}
+                          </p>
+                        </div>
+                      ) : (
+                        filteredFines.map((c) => {
+                          const isPaid = c.settlementStatus && c.settlementStatus !== 'unpaid';
+                          const baseFine = c.fineAed || 150;
+                          const discountedFine = Math.round(baseFine * (1 - earlyDiscountPct / 100));
+                          const zone = data.zones.find((z) => z.id === c.zoneId);
+
+                          return (
+                            <div
+                              key={c.id}
+                              className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-3"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="text-[11px] text-slate-500 font-mono truncate">
+                                    {c.id} · {zone?.code || c.zoneId} · Bay {c.spaceId}
+                                    {c.rmsMeta ? ` · ${isAr ? 'روبوت الدورية' : 'RMS Patrol'}` : ''}
+                                  </div>
+                                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{c.violationType}</h3>
+                                  <UaeLicensePlate plate={c.plate} size="sm" />
+                                </div>
+
+                                {c.initialObservation.imageUrl &&
+                                  !/(violation_evidence_|anpr_camera_feed_|robot_patrol_feed_|mobile_anpr_patrol_)/i.test(
+                                    c.initialObservation.imageUrl
+                                  ) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectedCase(c)}
+                                    className="relative group rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
+                                    aria-label={isAr ? 'معاينة الدليل' : 'Inspect evidence photo'}
+                                  >
+                                    <ResilientImage
+                                      src={resolveMediaUrl(c.initialObservation.imageUrl)}
+                                      alt={c.id}
+                                      className="w-20 h-16 object-cover group-hover:scale-105 transition-transform"
+                                    />
+                                    <span className="absolute bottom-1 end-1 w-6 h-6 rounded-full bg-slate-900/80 text-white flex items-center justify-center">
+                                      <EvidenceLensIcon className="w-3.5 h-3.5" />
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                                <div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {isPaid
+                                      ? isAr ? 'تم السداد' : 'Settled'
+                                      : earlyDiscountPct > 0
+                                        ? `${earlyDiscountPct}% early discount`
+                                        : isAr ? 'المبلغ' : 'Amount'}
+                                  </div>
+                                  <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                                    {isPaid ? c.settledAmountAed ?? discountedFine : discountedFine} AED
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectedCase(c)}
+                                    className="min-h-[40px] px-3 rounded-xl bg-[#F4F6F5] dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                                  >
+                                    <EvidenceLensIcon className="w-3.5 h-3.5" />
+                                    <span>{isAr ? 'الدليل' : 'Evidence'}</span>
+                                  </button>
+
+                                  {!isPaid && c.stage !== 'awaiting_review' && c.stage !== 'disputed' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDisputeReason('Active ParkPay / SMS parking ticket covered this period');
+                                        setDisputingCase(c);
+                                      }}
+                                      className="min-h-[40px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-pointer inline-flex items-center gap-1"
+                                    >
+                                      <MessageSquareWarning className="w-3.5 h-3.5" />
+                                      <span>{isAr ? 'اعتراض' : 'Dispute'}</span>
+                                    </button>
+                                  )}
+
+                                  {isPaid ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4A9F72] px-2">
+                                      <CheckCircle2 className="w-4 h-4" />
+                                      <span>{isAr ? 'مدفوعة' : 'Paid'}</span>
+                                    </span>
+                                  ) : c.stage === 'disputed' ? (
+                                    <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 dark:bg-amber-950/60 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+                                      {isAr ? 'قيد مراجعة الاعتراض' : 'Under Appeal'}
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPayingCase(c)}
+                                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      {isAr ? 'سداد الآن' : 'Pay Fine'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              {!isPaid && (c.stage === 'disputed' || c.stage === 'awaiting_review') && (
+                                <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 rounded-xl px-3 py-1.5">
+                                  {isAr
+                                    ? 'الاعتراض قيد مراجعة مركز العمليات — السداد موقوف مؤقتاً'
+                                    : 'Appeal Under Operations Review — Payment Paused'}
+                                  {c.disputeReason ? ` · ${c.disputeReason}` : ''}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            )}
+
+            {/* ===================== TAB 4: MY VEHICLES (CONCEPT GARAGE & SPECS) ===================== */}
+            {activeTab === 'vehicles' && (
+              <motion.div
+                key="tab-vehicles"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                className="space-y-4"
+              >
+                {/* Dedicated Garage Header Row (Add Vehicle button cleanly separated above plate chips) */}
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      {isAr ? 'مركباتي المسجلة' : 'Saved UAE Garage'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {data.vehicles.length} {isAr ? 'مركبات مرتبطة بحسابك' : 'registered vehicles'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddVehicle(true)}
+                    className="min-h-[40px] px-4 rounded-xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة مركبة' : 'Add Vehicle'}</span>
+                  </button>
+                </div>
+
+                {/* Clean Horizontal Scrollable Plate Switcher (zero overlap) */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {data.vehicles.map((v) => {
+                    const active = (focusedVehicle?.id || data.vehicles[0]?.id) === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => setFocusedVehicleId(v.id)}
+                        className={`min-h-[40px] px-4 rounded-xl text-xs font-mono font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {v.plate}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Concept Featured Vehicle Showcase Card */}
+                {focusedVehicle && (() => {
+                  const matchedPermit = data.paymentsPermits.find(
+                    (p) => p.plate.toUpperCase() === focusedVehicle.plate.toUpperCase() && p.status === 'active'
+                  );
+                  const livePayment = focusedVehicle.liveStatus;
+                  const svgVariant =
+                    focusedVehicle.category === 'EV' || focusedVehicle.model.toLowerCase().includes('tesla')
+                      ? 'ev'
+                      : (focusedVehicle.vehicleType || focusedVehicle.model).toLowerCase().includes('suv') ||
+                          focusedVehicle.model.toLowerCase().includes('patrol') ||
+                          focusedVehicle.model.toLowerCase().includes('cruiser')
+                        ? 'suv'
+                        : 'sedan';
+
+                  return (
+                    <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 overflow-hidden shadow-xs">
+                      {/* Clean White Studio Car Showcase Stage */}
+                      <div className="pt-4 px-5 flex items-center justify-between gap-2">
+                        <UaeLicensePlate plate={focusedVehicle.plate} size="sm" />
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteVehicle(focusedVehicle.plate)}
+                          className="min-w-[38px] min-h-[38px] rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center cursor-pointer"
+                          aria-label={`Remove ${focusedVehicle.plate}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <StudioCarPhoto
+                        variant={svgVariant}
+                        alt={`${focusedVehicle.model} (${focusedVehicle.plate})`}
+                        className="h-40 sm:h-52"
+                      />
+
+                      {/* Details, Primary Above-the-Fold Actions & 3-Column Spec Cards */}
+                      <div className="px-5 pb-5 pt-2 space-y-3.5">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                              {focusedVehicle.model}
+                            </h2>
+                            <span
+                              className={`text-xs font-semibold ${
+                                livePayment?.paymentStatus === 'unpaid'
+                                  ? 'text-rose-600'
+                                  : livePayment?.paymentStatus === 'paid' || livePayment?.paymentStatus === 'permit'
+                                    ? 'text-[#4A9F72]'
+                                    : 'text-slate-500'
+                              }`}
+                            >
+                              {livePayment?.paymentLabel ||
+                                (matchedPermit
+                                  ? `${matchedPermit.type} · ${matchedPermit.zoneId}`
+                                  : isAr ? 'دفع عند الوقوف' : 'Pay-as-you-go')}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                            {focusedVehicle.vehicleType || focusedVehicle.category}{' '}
+                            {isAr
+                              ? `مسجلة باسم ${focusedVehicle.ownerName || data.driver.fullNameAr} وجاهزة للتعرف التلقائي ANPR والدفع الفوري.`
+                              : `registered to ${focusedVehicle.ownerName || data.driver.fullName} with automatic UAE ANPR & cashless parking enabled.`}
+                          </p>
+                        </div>
+
+                        {(() => {
+                          const vehNorm = focusedVehicle.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+                          const activeVehSession = activeParkingSessions.find(
+                            (s) => s.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase() === vehNorm
+                          );
+                          const unpaidVehFine = myUnpaidCases.find(
+                            (c) => c.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase() === vehNorm
+                          );
+                          return (
+                            <div className="space-y-2.5">
+                              {/* Live Active Session Controls Right on Vehicle Card */}
+                              {activeVehSession && (
+                                <div className="p-3 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/70 space-y-2">
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="font-extrabold text-emerald-800 dark:text-emerald-300">
+                                      {isAr ? 'جلسة وقوف نشطة الآن' : 'Live Parking Session Active'}
+                                    </span>
+                                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                                      {activeVehSession.zoneId}
+                                    </span>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleExtendSession(focusedVehicle.plate, 30)}
+                                      className="min-h-[40px] px-3 rounded-xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAr ? 'تمديد +30 دقيقة' : 'Extend +30m'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleStopSession(focusedVehicle.plate)}
+                                      className="min-h-[40px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAr ? 'إنهاء ومغادرة الموقف' : 'Leave & End Session'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Unpaid Fine Quick Action on Vehicle Card */}
+                              {unpaidVehFine && (
+                                <div className="p-3 rounded-2xl bg-rose-50/90 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/70 flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-extrabold text-rose-800 dark:text-rose-300 truncate">
+                                      {isAr ? `مخالفة قائمة · ${unpaidVehFine.id}` : `Open Citation · ${unpaidVehFine.id}`}
+                                    </div>
+                                    <div className="text-[11px] font-mono font-bold text-rose-700 dark:text-rose-400">
+                                      AED {unpaidVehFine.fineAed || 150} · {unpaidVehFine.violationType}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('activity')}
+                                    className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shrink-0 cursor-pointer"
+                                  >
+                                    {isAr ? 'سداد الآن' : 'Pay Fine'}
+                                  </button>
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(activeVehSession)}
+                                  onClick={() => {
+                                    setSelectedPlate(focusedVehicle.plate);
+                                    setCustomPlateMode(false);
+                                    setActiveTab('book');
+                                  }}
+                                  className={`flex-1 min-h-[46px] px-3 rounded-2xl font-semibold text-xs sm:text-sm shadow-xs transition-colors ${
+                                    activeVehSession
+                                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                                      : 'bg-[#4A9F72] hover:bg-[#3B8B61] text-white cursor-pointer'
+                                  }`}
+                                >
+                                  {activeVehSession
+                                    ? isAr
+                                      ? 'المركبة متوقفة حالياً'
+                                      : 'Currently Parked'
+                                    : isAr
+                                      ? `حجز للمركبة ${focusedVehicle.plate}`
+                                      : `Book Parking · ${focusedVehicle.plate}`}
+                                </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingVehicleMode(true);
+                              setNewEmirate(focusedVehicle.emirate);
+                              setNewCode(focusedVehicle.plateCode);
+                              setNewNumber(focusedVehicle.plateNumber);
+                              setNewModel(focusedVehicle.model);
+                              setNewVehicleType(focusedVehicle.vehicleType || 'Sedan');
+                              setNewColor(focusedVehicle.color);
+                              setNewCategory(focusedVehicle.category);
+                              setShowAddVehicle(true);
+                            }}
+                            className="min-h-[46px] px-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F4F6F5] dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#4A9F72] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            aria-label={isAr ? 'تعديل المركبة' : 'Edit Vehicle'}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busy || focusedVehicle.isDefault}
+                            onClick={() => handleSetDefaultVehicle(focusedVehicle)}
+                            className={`min-h-[46px] px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
+                              focusedVehicle.isDefault
+                                ? 'bg-[#EAF5EF] dark:bg-emerald-950/40 border-[#4A9F72]/40 text-[#3B8B61] dark:text-emerald-300 cursor-default'
+                                : 'bg-[#F4F6F5] dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#4A9F72] cursor-pointer'
+                            }`}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${focusedVehicle.isDefault ? 'fill-[#4A9F72] text-[#4A9F72]' : ''}`} />
+                                  <span>
+                                    {focusedVehicle.isDefault
+                                      ? isAr ? 'الافتراضية' : 'Default'
+                                      : isAr ? 'تعيين كافتراضية' : 'Set Default'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        <div className="space-y-2">
+                          <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            {isAr ? 'المواصفات' : 'Vehicle Specifications'}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <div className="rounded-2xl bg-[#F4F6F5] dark:bg-slate-800/70 p-3 space-y-1.5">
+                              <div className="w-8 h-8 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-2xs">
+                                {focusedVehicle.category === 'EV' ? (
+                                  <EvBoltBadgeIcon className="w-4 h-4" />
+                                ) : focusedVehicle.category === 'POD' ? (
+                                  <PodAccessibleIcon className="w-4 h-4" />
+                                ) : (
+                                  <AnprPlateScanIcon className="w-4 h-4" />
+                                )}
+                              </div>
+                              <div>
+                                <div className="text-[10px] text-slate-400">{isAr ? 'الفئة' : 'Category'}</div>
+                                <div className="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                                  {focusedVehicle.category}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="rounded-2xl bg-[#F4F6F5] dark:bg-slate-800/70 p-3 space-y-1.5">
+                              <div className="w-8 h-8 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-2xs">
+                                <ParkingPrecinctIcon className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <div className="text-[10px] text-slate-400">{isAr ? 'الإمارة' : 'Emirate'}</div>
+                                <div className="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                                  {focusedVehicle.emirate}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="rounded-2xl bg-[#F4F6F5] dark:bg-slate-800/70 p-3 space-y-1.5">
+                              <div className="w-8 h-8 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-2xs">
+                                <ColorSwatchIcon className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <div className="text-[10px] text-slate-400">{isAr ? 'اللون' : 'Color'}</div>
+                                <div className="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                                  {focusedVehicle.color}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </motion.div>
+            )}
+
+            {/* ===================== TAB 5: ACCOUNT, WALLET & SETTINGS (CONCEPT SETTINGS) ===================== */}
+            {activeTab === 'account' && (
+              <motion.div
+                key="tab-account"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                className="space-y-4"
+              >
+                {/* Profile Header Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 text-center space-y-3">
+                  <div className="w-20 h-20 rounded-full overflow-hidden mx-auto border-2 border-[#4A9F72]/40 shadow-sm">
+                    <img
+                      src={DRIVER_AVATAR_URL}
+                      alt={data.driver.fullName}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                      {isAr ? data.driver.fullNameAr : data.driver.fullName}
+                    </h2>
+                    <p className="text-xs text-slate-500 font-mono mt-0.5">{data.driver.email || data.driver.phone}</p>
+                    <div className="text-[11px] font-semibold text-[#4A9F72] mt-1 inline-flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'موثق عبر الهوية الرقمية UAE PASS' : 'Verified via UAE PASS'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Digital Wallet Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs text-slate-500">{isAr ? 'رصيد محفظة بارك باي' : 'ParkPay Digital Wallet'}</div>
+                      <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                        {data.driver.walletBalanceAed.toFixed(2)} AED
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[50, 100, 250].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleWalletTopUp(amt)}
+                          className="min-h-[40px] px-3 rounded-xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-mono font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          +{amt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Concept "Content" Section */}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                  <div className="px-5 py-3 text-xs font-bold text-slate-400">
+                    {isAr ? 'الحساب والدفع' : 'Account & Payment'}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCardsSheet((s) => !s)}
+                    className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <CreditCard className="w-4 h-4 text-[#4A9F72]" />
+                      <span>{isAr ? 'بطاقات الدفع المسجلة' : 'My Payment Methods'}</span>
+                    </span>
+                    <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${showCardsSheet ? 'rotate-90' : ''}`} />
+                  </button>
+
+                  {showCardsSheet && (
+                    <div className="px-5 py-3 bg-[#F7F9F8] dark:bg-slate-800/40 space-y-2">
+                      {(
+                        [
+                          { pm: 'Visa •• 4821' as const, badge: 'VISA', sub: '•••• 4821', badgeBg: 'bg-slate-900' },
+                          { pm: 'Apple Pay' as const, badge: 'PAY', sub: 'Apple Pay Express', badgeBg: 'bg-slate-700' },
+                          {
+                            pm: 'ParkPay Wallet' as const,
+                            badge: 'WALLET',
+                            sub: `${data.driver.walletBalanceAed.toFixed(2)} AED`,
+                            badgeBg: 'bg-[#4A9F72]',
+                          },
+                        ] as const
+                      ).map((item) => {
+                        const selected = paymentMethod === item.pm;
+                        return (
+                          <button
+                            key={item.pm}
+                            type="button"
+                            onClick={() => {
+                              setPaymentMethod(item.pm);
+                              setToast({
+                                kind: 'success',
+                                text: isAr
+                                  ? `تم تعيين ${item.pm} كوسيلة دفع مفضلة`
+                                  : `Default checkout set to ${item.pm}`,
+                              });
+                            }}
+                            className={`w-full rounded-2xl bg-white dark:bg-slate-900 border p-3 flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                              selected
+                                ? 'border-[#4A9F72] bg-[#EAF5EF]/40 dark:bg-emerald-950/25'
+                                : 'border-slate-200/80 dark:border-slate-700'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span className={`px-2 py-0.5 rounded ${item.badgeBg} text-white font-mono text-[10px] font-bold`}>
+                                {item.badge}
+                              </span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">{item.sub}</span>
+                            </div>
+                            <span className={`font-semibold text-[11px] ${selected ? 'text-[#4A9F72]' : 'text-slate-400'}`}>
+                              {selected ? (isAr ? 'مفعّلة ✓' : 'Active ✓') : isAr ? 'اختر' : 'Select'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('vehicles')}
+                    className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <NavVehicleIcon className="w-4 h-4 text-[#4A9F72]" />
+                      <span>
+                        {isAr ? 'مركباتي' : 'My Vehicles'} ({data.vehicles.length})
+                      </span>
+                    </span>
+                    <ChevronRight className={`w-4 h-4 text-slate-400 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPermitsModal(true)}
+                    className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <TicketCheck className="w-4 h-4 text-[#4A9F72]" />
+                      <span>
+                        {isAr ? 'التصاريح والباقات الشهرية' : 'Permits & Monthly Passes'} ({myActivePermits.length})
+                      </span>
+                    </span>
+                    <span className="text-[11px] font-bold text-[#4A9F72]">
+                      {isAr ? 'إدارة / شراء' : 'Manage'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextId = activeDriverId === 'DRV-UAE-8841' ? 'DRV-UAE-5120' : 'DRV-UAE-8841';
+                      handleSwitchDriver(nextId);
+                    }}
+                    className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <SwitchDriverIcon className="w-4 h-4 text-[#4A9F72]" />
+                      <span>{isAr ? 'تبديل حساب العميل التجريبي' : 'Switch Demo Customer Profile'}</span>
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400">{activeDriverId}</span>
+                  </button>
+                </div>
+
+                {/* Concept "Preferences" Section with Live Toggle Switches */}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                  <div className="px-5 py-3 text-xs font-bold text-slate-400">
+                    {isAr ? 'التفضيلات' : 'Preferences'}
+                  </div>
+
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <Bell className="w-4 h-4 text-slate-500" />
+                      <span>{isAr ? 'تنبيهات انتهاء الوقت SMS' : 'SMS Expiry Notifications'}</span>
+                    </span>
+                    <ToggleSwitch
+                      checked={data.driver.smsAlertsEnabled}
+                      onChange={() => handleTogglePreference('smsAlertsEnabled', !data.driver.smsAlertsEnabled)}
+                      label="SMS Expiry Notifications"
+                    />
+                  </div>
+
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <Clock className="w-4 h-4 text-slate-500" />
+                      <span>{isAr ? 'التجديد التلقائي للتذاكر' : 'Auto-Renew Active Tickets'}</span>
+                    </span>
+                    <ToggleSwitch
+                      checked={data.driver.autoRenewEnabled}
+                      onChange={() => handleTogglePreference('autoRenewEnabled', !data.driver.autoRenewEnabled)}
+                      label="Auto-Renew Active Tickets"
+                    />
+                  </div>
+
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <Moon className="w-4 h-4 text-slate-500" />
+                      <span>{isAr ? 'الوضع الليلي' : 'Dark Appearance'}</span>
+                    </span>
+                    <ToggleSwitch
+                      checked={darkMode}
+                      onChange={() => setDarkMode((d) => !d)}
+                      label="Dark Appearance"
+                    />
+                  </div>
+
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <Smartphone className="w-4 h-4 text-slate-500" />
+                      <span>{isAr ? 'تثبيت التطبيق (PWA)' : 'Install Native App'}</span>
+                    </span>
+                    <PWAInstallButton lang={lang} compact />
+                  </div>
+
+                  {!embeddedSession && (
+                    <a
+                      href="/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    >
+                      <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                        <ExternalLink className="w-4 h-4 text-slate-500" />
+                        <span>{isAr ? 'بوابة المشغل والعمليات' : 'Operator Control Portal'}</span>
+                      </span>
+                      <ChevronRight className={`w-4 h-4 text-slate-400 ${isAr ? 'rotate-180' : ''}`} />
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDriverSignOut}
+                    className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-rose-600">
+                      <LogOut className="w-4 h-4" />
+                      <span>{isAr ? 'تسجيل الخروج' : 'Log Out'}</span>
+                    </span>
+                    <ChevronRight className={`w-4 h-4 text-rose-400 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </main>
+
+      {/* Compact Sticky Bottom Start Booking Bar (Always accessible on Booking tab) */}
+      <AnimatePresence>
+        {activeTab === 'book' && (
+          <motion.div
+            initial={{ y: 24, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 24, opacity: 0 }}
+            className="fixed bottom-16 lg:bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 px-4 py-2 shadow-lg"
+          >
+            <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {selectedZone?.code} · {durationMinutes < 60 ? `${durationMinutes}m` : `${durationMinutes / 60}h`} ·{' '}
+                  {customPlateMode ? customPlateInput || 'Visitor' : selectedPlate}
+                  {bookingMode === 'advance' ? (isAr ? ' · مسبق' : ' · Advance') : ''}
+                </div>
+                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                  {bookingFare.total.toFixed(2)} AED
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleBookParking}
+                className="min-h-[44px] px-5 sm:px-7 rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+              >
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>
+                  {busy
+                    ? isAr ? 'جارٍ التأكيد...' : 'Confirming...'
+                    : bookingMode === 'advance'
+                      ? isAr ? 'تأكيد الحجز المسبق' : 'Reserve Bay'
+                      : isAr ? 'بدء الحجز' : 'Start Booking'}
+                </span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar with Top Active Bar Indicator */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 grid grid-cols-5 items-center px-1"
+      >
+        {navTabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                active ? 'text-[#4A9F72] dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
+              }`}
+            >
+              {active && (
+                <span className="absolute top-0 w-7 h-1 rounded-b-full bg-[#4A9F72] dark:bg-emerald-400" />
+              )}
+              <div className="relative">
+                <Icon active={active} className="w-5 h-5" />
+                {tab.badge && (
+                  <span className="absolute -top-1.5 -end-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[9px] font-bold flex items-center justify-center">
+                    {tab.badge}
+                  </span>
+                )}
+              </div>
+              <span className={`text-[10px] tracking-tight whitespace-nowrap ${active ? 'font-bold' : 'font-medium'}`}>
+                {tab.label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Animated Bottom Sheet: Settle Citation Modal */}
+      <AnimatePresence>
+        {payingCase && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          >
+            <motion.div
+              initial={{ y: 60, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 60, opacity: 0 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4"
+            >
+              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    {isAr ? 'سداد المخالفة' : 'Settle Parking Citation'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5 font-mono">
+                    {payingCase.id} · {payingCase.plate} · Bay {payingCase.spaceId}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPayingCase(null)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#F7F9F8] dark:bg-slate-800/70 p-3.5 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{isAr ? 'نوع المخالفة' : 'Violation'}</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">{payingCase.violationType}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{isAr ? 'الغرامة الأساسية' : 'Base Fine'}</span>
+                  <span className="font-mono tabular-nums">{payingCase.fineAed || 150} AED</span>
+                </div>
+                {earlyDiscountPct > 0 && (
+                  <div className="flex justify-between text-[#4A9F72] font-semibold">
+                    <span>{isAr ? 'خصم السداد المبكر' : `Early Settlement (-${earlyDiscountPct}%)`}</span>
+                    <span className="font-mono tabular-nums">
+                      -{Math.round(((payingCase.fineAed || 150) * earlyDiscountPct) / 100)} AED
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-bold pt-1.5 border-t border-slate-200 dark:border-slate-700">
+                  <span>{isAr ? 'المبلغ المستحق' : 'Amount Due'}</span>
+                  <span className="font-mono tabular-nums text-rose-600">
+                    {Math.round((payingCase.fineAed || 150) * (1 - earlyDiscountPct / 100))} AED
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                {PAYMENT_METHODS.slice(0, 4).map((pm) => (
+                  <button
+                    key={pm}
+                    type="button"
+                    onClick={() => setFinePaymentMethod(pm)}
+                    className={`w-full min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${
+                      finePaymentMethod === pm
+                        ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30 text-[#3B8B61]'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <PaymentMethodIcon method={pm} className="w-9 h-6 shrink-0" />
+                      <span>{pm}</span>
+                    </span>
+                    {pm === 'ParkPay Wallet' && (
+                      <span className="font-mono text-[11px]">{data.driver.walletBalanceAed.toFixed(2)} AED</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {(finePaymentMethod.toLowerCase().includes('visa') || finePaymentMethod.toLowerCase().includes('card')) && (
+                <div className="rounded-2xl border border-[#4A9F72]/35 bg-[#EAF5EF]/50 dark:bg-emerald-950/25 p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-[#3B8B61] dark:text-emerald-300">
+                    {isAr ? 'بيانات البطاقة ورمز التحقق OTP' : 'Card & OTP Verification'}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2" dir="ltr">
+                    <input
+                      type="text"
+                      aria-label="Fine Payment Card Number"
+                      value={cardNumberInput}
+                      onChange={(e) => setCardNumberInput(e.target.value)}
+                      placeholder="4111 1111 1111 1111"
+                      className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Fine Payment OTP Code"
+                      maxLength={6}
+                      value={cardOtpInput}
+                      onChange={(e) => setCardOtpInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="123456"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleConfirmPayFine}
+                className="w-full min-h-[48px] rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+              >
+                {busy
+                  ? isAr ? 'جارٍ السداد...' : 'Processing...'
+                  : isAr
+                    ? 'تأكيد وسداد المخالفة'
+                    : `Confirm & Pay AED ${Math.round((payingCase.fineAed || 150) * (1 - earlyDiscountPct / 100))}`}
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Animated Bottom Sheet: Add UAE Vehicle Modal */}
+      <AnimatePresence>
+        {showAddVehicle && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          >
+            <motion.form
+              initial={{ y: 60, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 60, opacity: 0 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              onSubmit={handleSaveVehicle}
+              className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4"
+            >
+              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {editingVehicleMode
+                    ? isAr ? 'تحديث بيانات المركبة' : 'Edit UAE Vehicle Specs'
+                    : isAr ? 'إضافة مركبة إماراتية' : 'Add UAE Vehicle'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingVehicleMode(false);
+                    setShowAddVehicle(false);
+                  }}
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Snap or Upload Plate Photo to Auto-Fill UAE Structure */}
+              <PlatePhotoScanner
+                lang={lang}
+                variant="customer"
+                compact
+                sourceId="CUSTOMER-GARAGE-SCAN"
+                onScanComplete={handleApplyScannedVehicle}
+              />
+
+              {newNumber.trim() && (
+                <div className="flex items-center justify-center py-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                  <UaeLicensePlate
+                    plate={`${
+                      newEmirate === 'Abu Dhabi'
+                        ? 'AD'
+                        : newEmirate === 'Dubai'
+                          ? 'DXB'
+                          : newEmirate === 'Sharjah'
+                            ? 'SHJ'
+                            : newEmirate === 'Ajman'
+                              ? 'AJM'
+                              : newEmirate === 'Ras Al Khaimah'
+                                ? 'RAK'
+                                : newEmirate === 'Fujairah'
+                                  ? 'FU'
+                                  : 'UAQ'
+                    } ${newCode.trim() || '1'} ${newNumber.trim()}`}
+                    size="sm"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? 'الإمارة' : 'Emirate'}
+                  </label>
+                  <select
+                    value={newEmirate}
+                    onChange={(e) => setNewEmirate(e.target.value as DriverVehicle['emirate'])}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                  >
+                    {EMIRATES.map((em) => (
+                      <option key={em} value={em}>
+                        {em}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? 'الفئة' : 'Category'}
+                  </label>
+                  <select
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value as DriverVehicle['category'])}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                  >
+                    <option value="Standard">Standard</option>
+                    <option value="EV">EV</option>
+                    <option value="POD">POD</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-[100px_1fr] gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? 'الرمز' : 'Code'}
+                  </label>
+                  <input
+                    type="text"
+                    value={newCode}
+                    onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+                    placeholder="5 / A"
+                    maxLength={3}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? 'رقم اللوحة' : 'Plate Number'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newNumber}
+                    onChange={(e) => setNewNumber(e.target.value)}
+                    placeholder="77410"
+                    maxLength={7}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? 'الموديل' : 'Model'}
+                  </label>
+                  <input
+                    type="text"
+                    value={newModel}
+                    onChange={(e) => setNewModel(e.target.value)}
+                    placeholder="Nissan Patrol"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? 'النوع' : 'Type'}
+                  </label>
+                  <select
+                    value={newVehicleType}
+                    onChange={(e) => setNewVehicleType(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                  >
+                    <option value="Sedan">Sedan</option>
+                    <option value="Executive Sedan">Executive Sedan</option>
+                    <option value="Luxury SUV">Luxury SUV</option>
+                    <option value="Full-Size SUV">Full-Size SUV</option>
+                    <option value="EV Crossover">EV Crossover</option>
+                    <option value="Commercial Van">Commercial Van</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? 'اللون' : 'Color'}
+                  </label>
+                  <input
+                    type="text"
+                    value={newColor}
+                    onChange={(e) => setNewColor(e.target.value)}
+                    placeholder="Pearl White"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[48px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+              >
+                {busy ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : isAr ? 'حفظ المركبة' : 'Save Vehicle'}
+              </button>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Left-Sliding Profile & Settings Drawer (Opened via Header "P" Sign) */}
+      <AnimatePresence>
+        {showLeftDrawer && (
+          <div className="fixed inset-0 z-50 flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={() => setShowLeftDrawer(false)}
+            />
+            <motion.div
+              initial={{ x: isAr ? 320 : -320, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: isAr ? 320 : -320, opacity: 0 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+              className="relative w-80 max-w-[85vw] h-full bg-white dark:bg-slate-900 shadow-2xl border-e border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between z-10 overflow-y-auto"
+            >
+              <div className="space-y-5">
+                <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={DRIVER_AVATAR_URL}
+                      alt={data.driver.fullName}
+                      className="w-11 h-11 rounded-full object-cover border border-slate-200 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {isAr ? data.driver.fullNameAr : data.driver.fullName}
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono truncate">{data.driver.phone}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowLeftDrawer(false)}
+                    className="min-w-[36px] min-h-[36px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* 1-Tap Language & Theme Controls inside Left Slide Menu */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-[#4A9F72]" />
+                    <span>{isAr ? 'English' : 'العربية'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDarkMode((d) => !d)}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {darkMode ? <Sun className="w-3.5 h-3.5 text-amber-500" /> : <Moon className="w-3.5 h-3.5" />}
+                    <span>{darkMode ? (isAr ? 'نهاري' : 'Light') : (isAr ? 'ليلي' : 'Dark')}</span>
+                  </button>
+                </div>
+
+                {/* Quick Navigation inside Drawer */}
+                <div className="space-y-1">
+                  {navTabs.map((t) => {
+                    const Icon = t.icon;
+                    const active = activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setShowLeftDrawer(false);
+                          setActiveTab(t.id);
+                        }}
+                        className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-start flex items-center justify-between cursor-pointer ${
+                          active
+                            ? 'bg-[#EAF5EF] dark:bg-emerald-950/40 text-[#4A9F72]'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Icon active={active} className="w-4 h-4" />
+                          <span>{t.label}</span>
+                        </span>
+                        {t.badge && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono">
+                            {t.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Registered Payment Cards Summary */}
+                <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div className="text-xs font-bold text-slate-500">
+                    {isAr ? 'البطاقات والمحفظة' : 'Cards & Wallet'}
+                  </div>
+                  <div className="rounded-2xl bg-[#F7F9F8] dark:bg-slate-800/60 p-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between font-bold font-mono">
+                      <span>{paymentMethod}</span>
+                      <span className="text-[10px] text-[#4A9F72]">{isAr ? 'المفعلة' : 'Active'}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>{isAr ? 'الرصيد' : 'Wallet'}</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white">
+                        {data.driver.walletBalanceAed.toFixed(2)} AED
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <button
+                  type="button"
+                  onClick={handleDriverSignOut}
+                  className="w-full min-h-[46px] rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{isAr ? 'تسجيل الخروج' : 'Log Out'}</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Citation Evidence Inspection Modal */}
+      <AnimatePresence>
+        {inspectedCase && (() => {
+          const isPaid = inspectedCase.settlementStatus && inspectedCase.settlementStatus !== 'unpaid';
+          const baseFine = inspectedCase.fineAed || 150;
+          const discountedFine = Math.round(baseFine * (1 - earlyDiscountPct / 100));
+          const zone = data.zones.find((z) => z.id === inspectedCase.zoneId);
+
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setInspectedCase(null)}
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
+            >
+              <motion.div
+                initial={{ y: 60, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 60, opacity: 0 }}
+                transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4"
+              >
+                <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-mono text-slate-500">
+                      {inspectedCase.id} · {zone?.code || inspectedCase.zoneId} · Bay {inspectedCase.spaceId}
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                      {inspectedCase.violationType}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedCase(null)}
+                    className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+                    aria-label="Close evidence"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                  {inspectedCase.initialObservation.imageUrl &&
+                  !/(violation_evidence_|anpr_camera_feed_|robot_patrol_feed_|mobile_anpr_patrol_)/i.test(
+                    inspectedCase.initialObservation.imageUrl
+                  ) ? (
+                    <ResilientImage
+                      src={resolveMediaUrl(inspectedCase.initialObservation.imageUrl)}
+                      alt={inspectedCase.id}
+                      className="w-full h-52 object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-40 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+                      {isAr ? 'لا توجد صورة مرفقة' : 'No capture photo attached'}
+                    </div>
+                  )}
+                  <div className="absolute bottom-2 inset-x-2 px-3 py-1.5 rounded-xl bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-mono flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {inspectedCase.initialObservation.sourceType} · {inspectedCase.initialObservation.sourceId}
+                    </span>
+                    <span className="shrink-0">{inspectedCase.initialObservation.confidence}% ANPR</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <UaeLicensePlate plate={inspectedCase.plate} size="sm" />
+                  <div className="text-end text-xs">
+                    <div className="text-[10px] text-slate-400">{isAr ? 'وقت الرصد' : 'Captured At'}</div>
+                    <div className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                      {new Date(inspectedCase.initialObservation.timestamp).toLocaleString(isAr ? 'ar-AE' : 'en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#F7F9F8] dark:bg-slate-800/70 p-3.5 space-y-2 text-xs">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                    {isAr ? 'ملخص التحقق التلقائي' : 'Automated Enforcement Audit'}
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {inspectedCase.paymentCheckSummary}
+                  </p>
+                  {inspectedCase.repeatObservation && (
+                    <div className="text-[11px] font-mono text-amber-700 dark:text-amber-300 pt-1">
+                      Re-verified via {inspectedCase.repeatObservation.sourceType} ({inspectedCase.repeatObservation.sourceId})
+                    </div>
+                  )}
+                  {(inspectedCase.rmsMeta || inspectedCase.initialObservation.facesMasked || inspectedCase.initialObservation.sha256) && (
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          {isAr ? 'التحقق عبر روبوت RMS' : 'RMS Patrol Verification'}
+                        </span>
+                        {inspectedCase.rmsMeta?.integrationClientId && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">{inspectedCase.rmsMeta.integrationClientId}</span>
+                          </>
+                        )}
+                        {inspectedCase.initialObservation.facesMasked && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#3B8B61] dark:text-emerald-400 font-semibold">
+                              {isAr ? 'إخفاء الوجوه مفعل' : 'Faces Masked'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {inspectedCase.initialObservation.sha256 && (
+                        <div className="font-mono text-[10px] truncate">
+                          SHA-256: {inspectedCase.initialObservation.sha256.slice(0, 24)}…
+                        </div>
+                      )}
+                      {inspectedCase.rmsMeta?.departedAt && (
+                        <div className="text-[11px] text-[#3B8B61] dark:text-emerald-400 font-medium">
+                          {isAr ? 'تم رصد مغادرة المركبة:' : 'Departure confirmed:'}{' '}
+                          <span className="font-mono tabular-nums">
+                            {new Date(inspectedCase.rmsMeta.departedAt).toLocaleTimeString(isAr ? 'ar-AE' : 'en-GB', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {!isPaid ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = inspectedCase;
+                      setInspectedCase(null);
+                      setPayingCase(target);
+                    }}
+                    className="w-full min-h-[48px] rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm cursor-pointer"
+                  >
+                    {isAr
+                      ? `سداد المخالفة · ${discountedFine} د.إ`
+                      : `Proceed to Pay · AED ${discountedFine}`}
+                  </button>
+                ) : (
+                  <div className="rounded-2xl bg-[#EAF5EF] dark:bg-emerald-950/40 px-4 py-3 text-xs font-semibold text-[#3B8B61] dark:text-emerald-300 flex items-center justify-center gap-2">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{isAr ? 'تم سداد هذه المخالفة بالكامل' : 'Citation Fully Settled'}</span>
+                  </div>
+                )}
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* Full-Screen Enlarged Perforated Ticket QR Modal */}
+      <AnimatePresence>
+        {activeQrTicket && (
+          <TicketQrModal
+            ticket={activeQrTicket}
+            zone={data.zones.find((z) => z.id === activeQrTicket.zoneId)}
+            isAr={isAr}
+            onClose={() => setActiveQrTicket(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Citation Dispute / Appeal Bottom Sheet */}
+      <AnimatePresence>
+        {disputingCase && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setDisputingCase(null)}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4"
+          >
+            <motion.div
+              initial={{ y: 60, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 60, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    {isAr ? 'تقديم اعتراض على المخالفة' : 'Dispute Citation Appeal'}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-mono mt-0.5">
+                    {disputingCase.id} · {disputingCase.plate}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDisputingCase(null)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Active ParkPay / SMS parking ticket covered this period',
+                  'Valid Resident / POD / EV permit registered on plate',
+                  'ANPR plate recognition mismatch with photo',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setDisputeReason(preset)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-start cursor-pointer border ${
+                      disputeReason === preset
+                        ? 'bg-[#EAF5EF] border-[#4A9F72] text-[#3B8B61] dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : 'bg-[#F7F9F8] dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                rows={3}
+                value={disputeReason}
+                onChange={(e) => setDisputeReason(e.target.value)}
+                className="w-full p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+              />
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSubmitDispute}
+                className="w-full min-h-[46px] rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+              >
+                {busy
+                  ? isAr ? 'جارٍ الإرسال...' : 'Submitting Appeal...'
+                  : isAr ? 'إرسال الاعتراض للمراجعة' : 'Submit Appeal to Operations'}
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Permits & Monthly Passes Modal */}
+      <AnimatePresence>
+        {showPermitsModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShowPermitsModal(false)}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4"
+          >
+            <motion.form
+              initial={{ y: 60, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 60, opacity: 0 }}
+              onSubmit={handlePurchasePermit}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {isAr ? 'التصاريح والباقات الشهرية' : 'Permits & Monthly Passes'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowPermitsModal(false)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {myActivePermits.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-slate-500">{isAr ? 'التصاريح النشطة' : 'Active Permits'}</div>
+                  {myActivePermits.map((perm, idx) => (
+                    <div
+                      key={`${perm.plate}-${perm.type}-${idx}`}
+                      className="rounded-2xl bg-[#EAF5EF]/70 dark:bg-emerald-950/35 border border-[#4A9F72]/30 p-3 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white">{perm.type}</div>
+                        <div className="font-mono text-[11px] text-slate-500">
+                          {perm.plate} · {perm.zoneId === 'ALL' ? 'All Zones' : perm.zoneId}
+                        </div>
+                        <div className="font-mono text-[10px] font-bold text-[#3B8B61] mt-0.5">
+                          {isAr ? 'ساري حتى' : 'Until'} {new Date(perm.validUntil).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                          {isAr ? 'تجديد تلقائي' : 'Auto-Renew'}
+                        </span>
+                        <ToggleSwitch
+                          checked={Boolean(perm.autoRenew)}
+                          onChange={() =>
+                            handleTogglePermitAutoRenew(perm.plate, perm.type, !perm.autoRenew)
+                          }
+                          label={`Auto-renew ${perm.plate}`}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-xs font-bold text-slate-500">{isAr ? 'إصدار أو تجديد تصريح' : 'Activate / Renew Pass'}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { t: 'Resident Permit' as const, price: 120 },
+                      { t: 'EV Pass' as const, price: 150 },
+                      { t: 'POD Permit' as const, price: 0 },
+                      { t: 'Company Permit' as const, price: 280 },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.t}
+                      type="button"
+                      onClick={() => setPermitTypeInput(item.t)}
+                      className={`p-2.5 rounded-2xl border text-start cursor-pointer ${
+                        permitTypeInput === item.t
+                          ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/35'
+                          : 'border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">{item.t}</div>
+                      <div className="text-[11px] font-mono text-[#4A9F72]">
+                        {item.price === 0 ? 'Free (Verified)' : `${item.price} AED / 30d`}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      {isAr ? 'المنطقة' : 'Coverage Zone'}
+                    </label>
+                    <select
+                      value={permitZoneInput}
+                      onChange={(e) => setPermitZoneInput(e.target.value)}
+                      className="w-full min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                    >
+                      <option value="ALL">All Abu Dhabi Zones</option>
+                      {data.zones.map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.code} · {z.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      {isAr ? 'المدة' : 'Validity'}
+                    </label>
+                    <select
+                      value={permitDaysInput}
+                      onChange={(e) => setPermitDaysInput(Number(e.target.value))}
+                      className="w-full min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                    >
+                      <option value={30}>30 Days</option>
+                      <option value={90}>90 Days</option>
+                      <option value={365}>Annual (365d)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full min-h-[46px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+                >
+                  {busy
+                    ? isAr ? 'جارٍ التفعيل...' : 'Activating Pass...'
+                    : isAr ? `تفعيل للمركبة ${selectedPlate}` : `Activate Pass for ${selectedPlate}`}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Smart Floating AI Concierge Action Button (Unique Violet/Indigo Gradient — Hidden on Book Tab & Modals so it never overlaps Start Booking) */}
+      {!showAiAgent && activeTab !== 'book' && !payingCase && !disputingCase && !simGateway && (
+        <motion.button
+          type="button"
+          initial={{ scale: 0.85, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          whileHover={{ scale: 1.07, y: -2 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => setShowAiAgent(true)}
+          aria-label={isAr ? 'افتح المساعد الذكي' : 'Open Smart AI Assistant'}
+          title={isAr ? 'المساعد الذكي للمواقف' : 'Smart Parking AI Assistant'}
+          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-gradient-to-r from-violet-600 via-indigo-600 to-fuchsia-600 hover:from-violet-500 hover:via-indigo-500 hover:to-fuchsia-500 text-white border border-white/25 shadow-[0_14px_38px_rgba(124,58,237,0.42)] hover:shadow-[0_18px_46px_rgba(124,58,237,0.55)] transition-all cursor-pointer"
+        >
+          <span className="relative flex items-center justify-center">
+            <span className="absolute inset-0 rounded-full bg-fuchsia-300/40 animate-ping" />
+            <Icon3DAiSparkOrb className="relative w-10 h-10 drop-shadow-md" />
+          </span>
+          <span className="flex flex-col items-start text-start leading-tight">
+            <span className="text-xs font-extrabold text-white tracking-tight">
+              {isAr ? 'المساعد الذكي' : 'Smart AI'}
+            </span>
+            <span className="text-[10px] font-semibold text-violet-100/95">
+              {(data.unreadFineCount ?? 0) > 0
+                ? isAr
+                  ? `${data.unreadFineCount ?? 0} مخالفة للدفع`
+                  : `${data.unreadFineCount ?? 0} fine to settle`
+                : isAr
+                  ? 'احجز · ادفع · استعلم'
+                  : 'Book · Pay · Ask'}
+            </span>
+          </span>
+        </motion.button>
+      )}
+
+      {/* Simulated UAE Payment Gateway Processing Modal */}
+      <SimulatedPaymentGatewayOverlay gateway={simGateway} isAr={isAr} />
+
+      {/* Sealed On-Device AI Parking Concierge (Floating Smart Assistant) */}
+      <SealedParkingAgent
+        open={showAiAgent}
+        onClose={() => setShowAiAgent(false)}
+        data={data}
+        driverId={activeDriverId}
+        activeVehicle={activeSelectedVehicle}
+        defaultPlate={selectedPlate}
+        defaultPaymentMethod={paymentMethod}
+        isAr={isAr}
+        onPaymentSuccess={(nextData, receipt) => {
+          setData(nextData);
+          setToast({
+            kind: 'success',
+            text: isAr
+              ? `تم الدفع عبر المساعد الذكي (${receipt.referenceCode}) · ${receipt.totalAed.toFixed(2)} د.إ`
+              : `AI Checkout Confirmed (${receipt.referenceCode}) · AED ${receipt.totalAed.toFixed(2)}`,
+          });
+        }}
+        onOpenQrTicket={(ticket) => setActiveQrTicket(ticket)}
+        onFocusOnMap={(zId, bId) => {
+          setSelectedZoneId(zId);
+          setSelectedBayId(bId || 'AUTO');
+          setActiveTab('home');
+        }}
+      />
+
+      <OfflineIndicator lang={lang} />
+    </div>
+  );
+}

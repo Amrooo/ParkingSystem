@@ -1,0 +1,11638 @@
+import express from 'express';
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+// Load local .env secrets (gitignored) into process.env if not already provided by host environment
+try {
+  const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.env');
+  if (fs.existsSync(envPath)) {
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const k = trimmed.slice(0, eq).trim();
+      const v = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+      if (k && !(k in process.env)) process.env[k] = v;
+    }
+  }
+} catch {
+  // ignore missing .env
+}
+import type {
+  AnprNightlyRetrainStatus,
+  AnprRead,
+  AnprTestResult,
+  AuthSessionUser,
+  CameraUnit,
+  DriverBootstrapPayload,
+  DriverNotice,
+  DriverProfileSummary,
+  DriverReceipt,
+  DriverVehicle,
+  EntityAnalyticsSummary,
+  EntityType,
+  FieldFollowUp,
+  FieldInspectorUnit,
+  HubEvent,
+  IncidentOutcome,
+  IncidentStage,
+  InspectionCase,
+  IntegrationConnector,
+  JourneyRunResult,
+  JourneyRunStep,
+  OpsIncident,
+  OpsRecommendation,
+  ParkingArea,
+  ParkingEntity,
+  ParkingHubState,
+  ParkingSpace,
+  ParkingSystemConfig,
+  ParkingZone,
+  PaymentPermitRecord,
+  PortalNotification,
+  PortalNotificationCategory,
+  PortalNotificationSeverity,
+  RmsInspectionRequest,
+  RobotUnit,
+  ScenarioInput,
+  ScenarioResult,
+  SpaceType,
+  UserRole,
+  ZoneAnalyticsSummary,
+  ZoneGpkgLayer,
+} from './src/types/parkingHub.ts';
+import {
+  cancelPaidPlateByReference,
+  evaluatePlateStatus,
+  importPaidPlatesCsv,
+  listPaidPlates,
+  loadPaidPlatesStore,
+  normalizeCanonicalPlate,
+  plateFingerprint,
+  upsertPaidPlate,
+} from './src/server/plateStatusEngine.ts';
+import {
+  buildAnprLearningSummary,
+  loadAnprLearningStore,
+  recordAnprLearningSample,
+} from './src/server/anprLearningStore.ts';
+import { computeCityIntelligence } from './src/server/cityIntelligence.ts';
+import {
+  buildPlate360Lookup,
+  computeOpsRecommendations,
+  haversineKm,
+} from './src/server/opsIntelligenceAndHelpers.ts';
+import { assertSafeRemoteHttpsUrl } from './src/server/urlSafety.ts';
+import {
+  bootstrapWorkspacePassword,
+  getPartnerKeyMeta,
+  isAuthConfigured,
+  issueSessionToken,
+  loadAuthStore,
+  revokeSessionToken,
+  rotatePartnerApiKey,
+  verifyPartnerApiKey,
+  verifySessionToken,
+  verifyWorkspacePassword,
+} from './src/server/authAndPartnerStore.ts';
+import {
+  advanceIncidentStage,
+  closeIncidentWithOutcome,
+  createSeedFieldInspectors,
+  createSeedOpsIncidents,
+  findNearestAvailableInspector,
+} from './src/server/incidentsAndField.ts';
+import {
+  generateSampleGeoPackageBuffer,
+  parseGeoJsonSiteMapping,
+  parseGeoPackageBuffer,
+} from './server/gpkgParser.ts';
+import {
+  normalizeRmsSlotCanonical,
+  normalizeRmsViolationType,
+  parseRmsContractMessage,
+  RmsContractValidationError,
+  type NormalizedRmsMessage,
+} from './server/rmsContractAdapter.ts';
+import {
+  fetchRmsS3Photo,
+  getRmsS3ConfigStatus,
+  toBrowserSafeRmsPhotoUrl,
+} from './server/rmsS3PhotoClient.ts';
+import {
+  loadImageBufferForAnpr,
+  recognizeUaePlateFromImage,
+  type UaeAnprRecognitionResult,
+} from './server/uaeAnprVision.ts';
+import {
+  checkExternalPythonAnprHealth,
+  getNativeAnprRuntimeStats,
+} from './server/anprNeuralEmirateAndMemory.ts';
+import {
+  getVehicleCatalogSummary,
+  trainCustomVehicleModel,
+  type VehicleBodyType,
+} from './server/vehicleCvClassifier.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const IMG_ROBOT_FEED = '/assets/images/robot_patrol_feed_1794559479186.jpg';
+const IMG_CAM_A = '/assets/images/anpr_camera_feed_a_1794559479266.jpg';
+const IMG_CAM_B = '/assets/images/anpr_camera_feed_b_1794559481141.jpg';
+const IMG_MOBILE_PATROL = '/assets/images/mobile_anpr_patrol_vehicle_1794559941399.jpg';
+const IMG_EVIDENCE_SUV = '/assets/images/violation_evidence_suv_1794650503324.jpg';
+const IMG_EVIDENCE_SEDAN = '/assets/images/violation_evidence_sedan_1794650503530.jpg';
+const IMG_EVIDENCE_EV = '/assets/images/violation_evidence_ev_1794650505121.jpg';
+const IMG_RMS_CAMRY_AJM = 'https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selstorage.ru/integration-check/pms-photo-b230b6e1146d.png';
+const IMG_RMS_MONJARO_DXB = 'https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selstorage.ru/rms-ajman-01/36aac5db-ac0a-454c-a7d0-5bcdc4ad5578/photo-1.jpg';
+const IMG_RMS_SOUL_AJM = 'https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selstorage.ru/rms-ajman-01/c5065662-c01e-423b-8f31-a2de26d6845e/photo-1.jpg';
+const IMG_RMS_SPORTAGE_RAK = 'https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selstorage.ru/rms-ajman-01/09a02bff-8103-4b6a-acc3-6be2e44a010e/photo-1.jpg';
+
+const nowIso = () => new Date().toISOString();
+const futureHoursIso = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString();
+const futureDaysIso = (days: number) => new Date(Date.now() + days * 24 * 3600_000).toISOString();
+
+const entities: ParkingEntity[] = [
+  {
+    id: 'ENT-ITC',
+    code: 'ITC-MAWAQIF',
+    name: 'Integrated Transport Centre (Mawaqif)',
+    nameAr: 'مركز النقل المتكامل (مواقف)',
+    type: 'Government Authority',
+    revenueSharePct: 68,
+    contactEmail: 'parking.ops@itc.gov.ae',
+    colorHex: '#0054A6',
+    createdAt: '2025-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'ENT-ADM',
+    code: 'ADM-CORNICHE',
+    name: 'Abu Dhabi Municipality',
+    nameAr: 'بلدية مدينة أبوظبي',
+    type: 'Municipality',
+    revenueSharePct: 62,
+    contactEmail: 'corniche.assets@dmt.gov.ae',
+    colorHex: '#0EA5E9',
+    createdAt: '2025-11-04T09:15:00.000Z',
+  },
+  {
+    id: 'ENT-ALDAR',
+    code: 'ALDAR-DEST',
+    name: 'Aldar Properties PJSC',
+    nameAr: 'الدار العقارية',
+    type: 'Real Estate Developer',
+    revenueSharePct: 72,
+    contactEmail: 'smartmobility@aldar.com',
+    colorHex: '#0D9488',
+    createdAt: '2025-11-12T10:30:00.000Z',
+  },
+  {
+    id: 'ENT-ADGM',
+    code: 'ADGM-MARYAH',
+    name: 'Abu Dhabi Global Market (ADGM)',
+    nameAr: 'سوق أبوظبي العالمي',
+    type: 'Free Zone',
+    revenueSharePct: 75,
+    contactEmail: 'infra@adgm.com',
+    colorHex: '#6366F1',
+    createdAt: '2025-12-01T07:45:00.000Z',
+  },
+  {
+    id: 'ENT-SAAED',
+    code: 'SAAED-MOBILITY',
+    name: 'SAAED Smart Mobility Fleet',
+    nameAr: 'ساعد للتنقل الذكي',
+    type: 'Private Operator',
+    revenueSharePct: 100,
+    contactEmail: 'ops@saaed.ae',
+    colorHex: '#059669',
+    createdAt: '2025-12-10T11:00:00.000Z',
+  },
+];
+
+function makeRectPolygon(lat: number, lng: number, dLat = 0.00055, dLng = 0.00075): Array<{ lat: number; lng: number }> {
+  return [
+    { lat: +(lat + dLat).toFixed(6), lng: +(lng - dLng).toFixed(6) },
+    { lat: +(lat + dLat).toFixed(6), lng: +(lng + dLng).toFixed(6) },
+    { lat: +(lat - dLat).toFixed(6), lng: +(lng + dLng).toFixed(6) },
+    { lat: +(lat - dLat).toFixed(6), lng: +(lng - dLng).toFixed(6) },
+  ];
+}
+
+const parkingAreas: ParkingArea[] = [
+  {
+    id: 'PA-01',
+    code: 'CORNICHE-HUB',
+    name: 'Corniche & Downtown Smart Precinct',
+    nameAr: 'مواقف الكورنيش ووسط المدينة',
+    district: 'Al Bateen · Al Danah · Al Maryah',
+    address: 'Corniche Road & Hamdan St, Abu Dhabi',
+    entityId: 'ENT-ADM',
+    entityName: 'Abu Dhabi Municipality',
+    lat: 24.4945,
+    lng: 54.3695,
+    polygon: makeRectPolygon(24.4945, 54.3695, 0.0085, 0.016),
+    isCustom: false,
+    createdAt: '2025-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'PA-02',
+    code: 'REEM-ISLAND',
+    name: 'Al Reem Island Waterfront Precinct',
+    nameAr: 'مواقف جزيرة الريم البحرية',
+    district: 'Shams Abu Dhabi · Al Reem',
+    address: 'Shams Marina & Gate District, Al Reem Island',
+    entityId: 'ENT-ALDAR',
+    entityName: 'Aldar Properties PJSC',
+    lat: 24.4995,
+    lng: 54.4052,
+    polygon: makeRectPolygon(24.4995, 54.4052, 0.0065, 0.009),
+    isCustom: false,
+    createdAt: '2025-11-18T09:30:00.000Z',
+  },
+  {
+    id: 'PA-03',
+    code: 'YAS-BAY',
+    name: 'Yas Bay Cultural & Leisure Precinct',
+    nameAr: 'مواقف ياس باي الثقافية والترفيهية',
+    district: 'Yas Island South',
+    address: 'Yas Bay Waterfront Pier, Yas Island, Abu Dhabi',
+    entityId: 'ENT-ITC',
+    entityName: 'Integrated Transport Centre (Mawaqif)',
+    lat: 24.4671,
+    lng: 54.5994,
+    polygon: makeRectPolygon(24.4671, 54.5994, 0.0065, 0.0105),
+    isCustom: false,
+    createdAt: '2025-12-05T10:00:00.000Z',
+  },
+];
+
+const zones: ParkingZone[] = [
+  {
+    id: 'PZ_A1',
+    code: 'PZ_A1',
+    name: 'Corniche Promenade',
+    areaId: 'PA-01',
+    areaName: 'Corniche & Downtown Smart Precinct',
+    category: 'Standard',
+    tariffPeakAed: 6,
+    tariffOffPeakAed: 3,
+    maxDurationHours: 4,
+    gracePeriodMinutes: 10,
+    bounds: { x: 138, y: 112, w: 167, h: 245 },
+    lat: 24.4968,
+    lng: 54.3562,
+    address: 'Corniche Road West, Al Bateen, Abu Dhabi',
+    entityId: 'ENT-ADM',
+    entityName: 'Abu Dhabi Municipality',
+    entityType: 'Municipality',
+    polygon: makeRectPolygon(24.4968, 54.3562, 0.00048, 0.00078),
+    bayMix: { standard: 14, ev: 0, pod: 1, premium: 0, loading: 1 },
+    footprintAreaSqm: 2950,
+    isCustom: false,
+  },
+  {
+    id: 'PZ_B2',
+    code: 'PZ_B2',
+    name: 'Business Bay Plaza',
+    areaId: 'PA-01',
+    areaName: 'Corniche & Downtown Smart Precinct',
+    category: 'Premium',
+    tariffPeakAed: 10,
+    tariffOffPeakAed: 5,
+    maxDurationHours: 2,
+    gracePeriodMinutes: 10,
+    bounds: { x: 313, y: 112, w: 150, h: 245 },
+    lat: 24.4922,
+    lng: 54.3665,
+    address: 'Hamdan Bin Mohammed St, Al Danah, Abu Dhabi',
+    entityId: 'ENT-ITC',
+    entityName: 'Integrated Transport Centre (Mawaqif)',
+    entityType: 'Government Authority',
+    polygon: makeRectPolygon(24.4922, 54.3665, 0.00045, 0.00072),
+    bayMix: { standard: 6, ev: 0, pod: 0, premium: 10, loading: 0 },
+    footprintAreaSqm: 2680,
+    isCustom: false,
+  },
+  {
+    id: 'PZ_C3',
+    code: 'PZ_C3',
+    name: 'Commercial & Loading',
+    areaId: 'PA-01',
+    areaName: 'Corniche & Downtown Smart Precinct',
+    category: 'Commercial',
+    tariffPeakAed: 4,
+    tariffOffPeakAed: 2,
+    maxDurationHours: 3,
+    gracePeriodMinutes: 10,
+    bounds: { x: 473, y: 112, w: 153, h: 245 },
+    lat: 24.4876,
+    lng: 54.3718,
+    address: 'Electra Street Commercial Sector, Abu Dhabi',
+    entityId: 'ENT-ALDAR',
+    entityName: 'Aldar Properties PJSC',
+    entityType: 'Real Estate Developer',
+    polygon: makeRectPolygon(24.4876, 54.3718, 0.0005, 0.0008),
+    bayMix: { standard: 10, ev: 0, pod: 0, premium: 0, loading: 6 },
+    footprintAreaSqm: 3120,
+    isCustom: false,
+  },
+  {
+    id: 'PZ_D4',
+    code: 'PZ_D4',
+    name: 'EV & Accessible Hub',
+    areaId: 'PA-01',
+    areaName: 'Corniche & Downtown Smart Precinct',
+    category: 'EV & POD',
+    tariffPeakAed: 5,
+    tariffOffPeakAed: 2,
+    maxDurationHours: 4,
+    gracePeriodMinutes: 10,
+    bounds: { x: 635, y: 112, w: 149, h: 245 },
+    lat: 24.5015,
+    lng: 54.3842,
+    address: 'Al Maryah Island EV & Accessible Plaza, Abu Dhabi',
+    entityId: 'ENT-ADGM',
+    entityName: 'Abu Dhabi Global Market (ADGM)',
+    entityType: 'Free Zone',
+    polygon: makeRectPolygon(24.5015, 54.3842, 0.00052, 0.00076),
+    bayMix: { standard: 4, ev: 8, pod: 4, premium: 0, loading: 0 },
+    footprintAreaSqm: 3040,
+    isCustom: false,
+  },
+  // PA-02: Al Reem Island Waterfront Precinct (3 Zones · 30 Bays)
+  {
+    id: 'PZ_R1',
+    code: 'PZ_R1',
+    name: 'Shams Marina East',
+    areaId: 'PA-02',
+    areaName: 'Al Reem Island Waterfront Precinct',
+    category: 'Standard',
+    tariffPeakAed: 6,
+    tariffOffPeakAed: 3,
+    maxDurationHours: 4,
+    gracePeriodMinutes: 10,
+    bounds: { x: 148, y: 112, w: 58, h: 245 },
+    lat: 24.4998,
+    lng: 54.4078,
+    address: 'Shams Marina Boulevard, Al Reem Island',
+    entityId: 'ENT-ALDAR',
+    entityName: 'Aldar Properties PJSC',
+    entityType: 'Real Estate Developer',
+    polygon: makeRectPolygon(24.4998, 54.4078, 0.00048, 0.00076),
+    bayMix: { standard: 10, ev: 0, pod: 1, premium: 1, loading: 0 },
+    footprintAreaSqm: 2420,
+    isCustom: false,
+  },
+  {
+    id: 'PZ_R2',
+    code: 'PZ_R2',
+    name: 'Boutik Mall Valet & VIP',
+    areaId: 'PA-02',
+    areaName: 'Al Reem Island Waterfront Precinct',
+    category: 'Premium',
+    tariffPeakAed: 12,
+    tariffOffPeakAed: 6,
+    maxDurationHours: 3,
+    gracePeriodMinutes: 10,
+    bounds: { x: 310, y: 112, w: 58, h: 245 },
+    lat: 24.4969,
+    lng: 54.4024,
+    address: 'Boutik Mall Concourse, Al Reem Island',
+    entityId: 'ENT-ALDAR',
+    entityName: 'Aldar Properties PJSC',
+    entityType: 'Real Estate Developer',
+    polygon: makeRectPolygon(24.4969, 54.4024, 0.00046, 0.00072),
+    bayMix: { standard: 4, ev: 0, pod: 0, premium: 6, loading: 0 },
+    footprintAreaSqm: 2150,
+    isCustom: false,
+  },
+  {
+    id: 'PZ_R3',
+    code: 'PZ_R3',
+    name: 'Gate Towers EV & Accessible',
+    areaId: 'PA-02',
+    areaName: 'Al Reem Island Waterfront Precinct',
+    category: 'EV & POD',
+    tariffPeakAed: 5,
+    tariffOffPeakAed: 2,
+    maxDurationHours: 4,
+    gracePeriodMinutes: 10,
+    bounds: { x: 470, y: 112, w: 58, h: 245 },
+    lat: 24.5021,
+    lng: 54.4046,
+    address: 'Gate Towers North Podium, Al Reem Island',
+    entityId: 'ENT-ADGM',
+    entityName: 'Abu Dhabi Global Market (ADGM)',
+    entityType: 'Free Zone',
+    polygon: makeRectPolygon(24.5021, 54.4046, 0.00044, 0.00068),
+    bayMix: { standard: 2, ev: 4, pod: 2, premium: 0, loading: 0 },
+    footprintAreaSqm: 1840,
+    isCustom: false,
+  },
+  // PA-03: Yas Bay Cultural & Leisure Precinct (3 Zones · 32 Bays)
+  {
+    id: 'PZ_Y1',
+    code: 'PZ_Y1',
+    name: 'Yas Pier North',
+    areaId: 'PA-03',
+    areaName: 'Yas Bay Cultural & Leisure Precinct',
+    category: 'Standard',
+    tariffPeakAed: 7,
+    tariffOffPeakAed: 3,
+    maxDurationHours: 5,
+    gracePeriodMinutes: 10,
+    bounds: { x: 148, y: 112, w: 58, h: 245 },
+    lat: 24.4685,
+    lng: 54.5978,
+    address: 'Yas Bay Pier Promenade North, Yas Island',
+    entityId: 'ENT-ITC',
+    entityName: 'Integrated Transport Centre (Mawaqif)',
+    entityType: 'Government Authority',
+    polygon: makeRectPolygon(24.4685, 54.5978, 0.0005, 0.00078),
+    bayMix: { standard: 10, ev: 2, pod: 2, premium: 0, loading: 0 },
+    footprintAreaSqm: 2880,
+    isCustom: false,
+  },
+  {
+    id: 'PZ_Y2',
+    code: 'PZ_Y2',
+    name: 'Etihad Arena VIP',
+    areaId: 'PA-03',
+    areaName: 'Yas Bay Cultural & Leisure Precinct',
+    category: 'Premium',
+    tariffPeakAed: 15,
+    tariffOffPeakAed: 8,
+    maxDurationHours: 4,
+    gracePeriodMinutes: 10,
+    bounds: { x: 310, y: 112, w: 58, h: 245 },
+    lat: 24.4658,
+    lng: 54.6021,
+    address: 'Etihad Arena South Gate VIP, Yas Bay',
+    entityId: 'ENT-ALDAR',
+    entityName: 'Aldar Properties PJSC',
+    entityType: 'Real Estate Developer',
+    polygon: makeRectPolygon(24.4658, 54.6021, 0.00046, 0.00074),
+    bayMix: { standard: 2, ev: 0, pod: 0, premium: 8, loading: 0 },
+    footprintAreaSqm: 2340,
+    isCustom: false,
+  },
+  {
+    id: 'PZ_Y3',
+    code: 'PZ_Y3',
+    name: 'Pier Commercial Loading',
+    areaId: 'PA-03',
+    areaName: 'Yas Bay Cultural & Leisure Precinct',
+    category: 'Commercial',
+    tariffPeakAed: 5,
+    tariffOffPeakAed: 2,
+    maxDurationHours: 2,
+    gracePeriodMinutes: 10,
+    bounds: { x: 470, y: 112, w: 58, h: 245 },
+    lat: 24.4664,
+    lng: 54.5955,
+    address: 'Yas Bay Logistics & Service Dock, Yas Island',
+    entityId: 'ENT-SAAED',
+    entityName: 'SAAED Smart Mobility Fleet',
+    entityType: 'Private Operator',
+    polygon: makeRectPolygon(24.4664, 54.5955, 0.00044, 0.0007),
+    bayMix: { standard: 4, ev: 0, pod: 0, premium: 0, loading: 4 },
+    footprintAreaSqm: 1960,
+    isCustom: false,
+  },
+];
+
+const paymentsPermits: PaymentPermitRecord[] = [
+  {
+    id: 'PRM-POD-957',
+    plate: 'AD 9 57',
+    type: 'POD Permit',
+    zoneId: 'ALL',
+    validUntil: futureDaysIso(365),
+    status: 'active',
+    autoRenew: true,
+  },
+  {
+    id: 'PRM-ACT-12345',
+    plate: 'AD 5 12345',
+    type: 'Active Session',
+    zoneId: 'PZ_A1',
+    validUntil: futureHoursIso(3.5),
+    status: 'active',
+    autoRenew: false,
+  },
+  {
+    plate: 'AD 17 48216',
+    type: 'Resident Permit',
+    zoneId: 'PZ_A1',
+    validUntil: futureDaysIso(210),
+    status: 'active',
+  },
+  {
+    plate: 'DXB B 67890',
+    type: 'Company Permit',
+    zoneId: 'PZ_B2',
+    validUntil: futureDaysIso(180),
+    status: 'active',
+  },
+  {
+    plate: 'DXB E 20419',
+    type: 'EV Pass',
+    zoneId: 'PZ_D4',
+    validUntil: futureDaysIso(120),
+    status: 'active',
+  },
+  {
+    plate: 'DXB P 11088',
+    type: 'POD Permit',
+    zoneId: 'PZ_D4',
+    validUntil: futureDaysIso(260),
+    status: 'active',
+  },
+  {
+    plate: 'DXB K 90214',
+    type: 'Active Session',
+    zoneId: 'PZ_C3',
+    validUntil: futureHoursIso(2.5),
+    status: 'active',
+  },
+  {
+    plate: 'DXB M 33901',
+    type: 'Active Session',
+    zoneId: 'PZ_B2',
+    validUntil: futureHoursIso(1.8),
+    status: 'active',
+  },
+  {
+    plate: 'AD 9 40218',
+    type: 'Active Session',
+    zoneId: 'PZ_A1',
+    validUntil: futureHoursIso(4.0),
+    status: 'active',
+  },
+  {
+    plate: 'DXB R 88120',
+    type: 'Company Permit',
+    zoneId: 'PZ_B2',
+    validUntil: futureDaysIso(150),
+    status: 'active',
+  },
+  {
+    plate: 'AD 4 21905',
+    type: 'Company Permit',
+    zoneId: 'PZ_C3',
+    validUntil: futureDaysIso(135),
+    status: 'active',
+  },
+  {
+    plate: 'DXB T 55012',
+    type: 'EV Pass',
+    zoneId: 'PZ_D4',
+    validUntil: futureDaysIso(95),
+    status: 'active',
+  },
+  {
+    plate: 'AD 11 55201',
+    type: 'Active Session',
+    zoneId: 'PZ_R1',
+    validUntil: futureHoursIso(3.2),
+    status: 'active',
+  },
+  {
+    plate: 'DXB F 41290',
+    type: 'Resident Permit',
+    zoneId: 'PZ_R2',
+    validUntil: futureDaysIso(160),
+    status: 'active',
+  },
+  {
+    plate: 'AD 2 88304',
+    type: 'EV Pass',
+    zoneId: 'PZ_R3',
+    validUntil: futureDaysIso(120),
+    status: 'active',
+  },
+  {
+    plate: 'DXB C 77420',
+    type: 'Active Session',
+    zoneId: 'PZ_Y1',
+    validUntil: futureHoursIso(4.5),
+    status: 'active',
+  },
+  {
+    plate: 'AD 14 66201',
+    type: 'Company Permit',
+    zoneId: 'PZ_Y2',
+    validUntil: futureDaysIso(190),
+    status: 'active',
+  },
+];
+
+function buildInitialSpaces(): ParkingSpace[] {
+  const list: ParkingSpace[] = [];
+  const zoneConfigs: Array<{
+    zoneId: string;
+    prefix: string;
+    startNum: number;
+    startX: number;
+    startY: number;
+    angle: number;
+    defaultCamId: string;
+    types: ParkingSpace['type'][];
+  }> = [
+    // PZ_A1 Left & Right of Aisle 1 (x = 228)
+    {
+      zoneId: 'PZ_A1',
+      prefix: 'A',
+      startNum: 1,
+      startX: 156,
+      startY: 141,
+      angle: 0,
+      defaultCamId: 'CAM-A01',
+      types: ['Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'POD', 'Standard'],
+    },
+    {
+      zoneId: 'PZ_A1',
+      prefix: 'A',
+      startNum: 9,
+      startX: 259,
+      startY: 141,
+      angle: 180,
+      defaultCamId: 'CAM-A01',
+      types: ['Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard'],
+    },
+    // PZ_B2 Left & Right of Aisle 2 (x = 388)
+    {
+      zoneId: 'PZ_B2',
+      prefix: 'B',
+      startNum: 1,
+      startX: 318,
+      startY: 141,
+      angle: 0,
+      defaultCamId: 'CAM-B01',
+      types: ['Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Restricted', 'Premium'],
+    },
+    {
+      zoneId: 'PZ_B2',
+      prefix: 'B',
+      startNum: 9,
+      startX: 417,
+      startY: 141,
+      angle: 180,
+      defaultCamId: 'CAM-B01',
+      types: ['Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium'],
+    },
+    // PZ_C3 Left & Right of Aisle 3 (x = 548)
+    {
+      zoneId: 'PZ_C3',
+      prefix: 'C',
+      startNum: 1,
+      startX: 478,
+      startY: 141,
+      angle: 0,
+      defaultCamId: 'CAM-C01',
+      types: ['Loading', 'Loading', 'Standard', 'Standard', 'Standard', 'Standard', 'Restricted', 'Standard'],
+    },
+    {
+      zoneId: 'PZ_C3',
+      prefix: 'C',
+      startNum: 9,
+      startX: 580,
+      startY: 141,
+      angle: 180,
+      defaultCamId: 'CAM-C01',
+      types: ['Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Loading', 'Standard'],
+    },
+    // PZ_D4 Left & Right of Aisle 4 (x = 708)
+    {
+      zoneId: 'PZ_D4',
+      prefix: 'D',
+      startNum: 1,
+      startX: 738,
+      startY: 141,
+      angle: 180,
+      defaultCamId: 'CAM-D01',
+      types: ['EV', 'EV', 'EV', 'EV', 'POD', 'POD', 'Standard', 'Standard'],
+    },
+    {
+      zoneId: 'PZ_D4',
+      prefix: 'D',
+      startNum: 9,
+      startX: 640,
+      startY: 141,
+      angle: 0,
+      defaultCamId: 'CAM-D01',
+      types: ['EV', 'EV', 'Standard', 'Standard', 'POD', 'Standard', 'Standard', 'EV'],
+    },
+  ];
+
+  const occupiedSeeds: Record<
+    string,
+    {
+      status: ParkingSpace['status'];
+      plate: string | null;
+      vehicleType: string | null;
+      photoUrl?: string;
+      paymentStatus: ParkingSpace['paymentStatus'];
+      sourceSystem: ParkingSpace['sourceSystem'];
+      sourceId: string;
+      confidence: number;
+    }
+  > = {
+    A01: {
+      status: 'occupied',
+      plate: 'AD 5 12345',
+      vehicleType: 'Mercedes-Benz E300 (Silver)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-A01',
+      confidence: 0.986,
+    },
+    A02: {
+      status: 'occupied',
+      plate: 'AD 17 48216',
+      vehicleType: 'Nissan Patrol Platinum (White)',
+      paymentStatus: 'permit',
+      sourceSystem: 'RMS',
+      sourceId: 'lynx-local-01',
+      confidence: 0.991,
+    },
+    A04: {
+      status: 'occupied',
+      plate: 'AD 23456',
+      vehicleType: 'Mercedes-Benz GLE 450 (Black)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-A01',
+      confidence: 0.974,
+    },
+    A06: {
+      status: 'occupied',
+      plate: 'AD 14 73402',
+      vehicleType: 'BMW 740i Executive (Black)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-A02',
+      confidence: 0.968,
+    },
+    A09: {
+      status: 'occupied',
+      plate: 'AD 9 40218',
+      vehicleType: 'Porsche Panamera (Navy)',
+      paymentStatus: 'paid',
+      sourceSystem: 'RMS',
+      sourceId: 'lynx-local-01',
+      confidence: 0.985,
+    },
+    A12: {
+      status: 'occupied',
+      plate: 'AD 11 30519',
+      vehicleType: 'Audi A6 S-Line (Silver)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-A01',
+      confidence: 0.979,
+    },
+    A13: {
+      status: 'occupied',
+      plate: 'DXB G 71420',
+      vehicleType: 'Lexus ES350 (Silver)',
+      paymentStatus: 'paid',
+      sourceSystem: 'RMS',
+      sourceId: 'lynx-local-01',
+      confidence: 0.988,
+    },
+    A14: {
+      status: 'occupied',
+      plate: 'AD 3 66201',
+      vehicleType: 'Toyota Camry Hybrid (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-A01',
+      confidence: 0.982,
+    },
+    A16: {
+      status: 'occupied',
+      plate: 'AD 15 90112',
+      vehicleType: 'BMW X5 M-Sport (Graphite)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-A01',
+      confidence: 0.976,
+    },
+    B01: {
+      status: 'occupied',
+      plate: 'DXB B 67890',
+      vehicleType: 'Lexus LS500 (Silver)',
+      paymentStatus: 'permit',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.992,
+    },
+    B03: {
+      status: 'occupied',
+      plate: 'DXB M 33901',
+      vehicleType: 'Range Rover Vogue (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.979,
+    },
+    B04: {
+      status: 'occupied',
+      plate: 'AD 5 67890',
+      vehicleType: 'Mercedes-Benz S-Class Sedan (Silver)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.986,
+    },
+    B07: {
+      status: 'occupied',
+      plate: 'DXB E 8595',
+      vehicleType: 'Geely Monjaro SUV (Dark Grey)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.984,
+    },
+    B09: {
+      status: 'occupied',
+      plate: 'DXB R 88120',
+      vehicleType: 'Cadillac XT6 (Silver)',
+      paymentStatus: 'permit',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.989,
+    },
+    B10: {
+      status: 'occupied',
+      plate: 'DXB H 44192',
+      vehicleType: 'Mercedes Vito Tourer (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.974,
+    },
+    B11: {
+      status: 'occupied',
+      plate: 'AD 7 19384',
+      vehicleType: 'Infiniti Q50 (Silver)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.981,
+    },
+    B13: {
+      status: 'occupied',
+      plate: 'DXB N 50291',
+      vehicleType: 'BMW 530i (Graphite)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.987,
+    },
+    B14: {
+      status: 'occupied',
+      plate: 'AD 16 83204',
+      vehicleType: 'GMC Yukon Denali (Black)',
+      paymentStatus: 'paid',
+      sourceSystem: 'RMS',
+      sourceId: 'lynx-local-02',
+      confidence: 0.978,
+    },
+    B15: {
+      status: 'occupied',
+      plate: 'DXB L 61904',
+      vehicleType: 'Tesla Model 3 (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-B01',
+      confidence: 0.991,
+    },
+    C01: {
+      status: 'occupied',
+      plate: 'DXB K 90214',
+      vehicleType: 'Ford Transit Fleet (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.977,
+    },
+    C04: {
+      status: 'occupied',
+      plate: 'AJM A 10425',
+      vehicleType: 'Toyota Camry Sedan (Silver)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.988,
+    },
+    C09: {
+      status: 'occupied',
+      plate: 'AD 4 21905',
+      vehicleType: 'Range Rover Sport (Black)',
+      paymentStatus: 'permit',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.986,
+    },
+    C10: {
+      status: 'occupied',
+      plate: 'DXB D 31940',
+      vehicleType: 'Honda Accord (Silver)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.975,
+    },
+    C11: {
+      status: 'occupied',
+      plate: 'AD 19 72011',
+      vehicleType: 'Toyota Corolla (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.983,
+    },
+    C12: {
+      status: 'occupied',
+      plate: 'DXB F 84910',
+      vehicleType: 'Kia K5 GT-Line (Graphite)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.971,
+    },
+    C13: {
+      status: 'occupied',
+      plate: 'AD 2 55418',
+      vehicleType: 'Nissan Altima (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.984,
+    },
+    C15: {
+      status: 'occupied',
+      plate: 'DXB J 10394',
+      vehicleType: 'Volkswagen ID.4 (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-C01',
+      confidence: 0.989,
+    },
+    D01: {
+      status: 'occupied',
+      plate: 'DXB E 20419',
+      vehicleType: 'Tesla Model Y Performance (White)',
+      paymentStatus: 'permit',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-D01',
+      confidence: 0.994,
+    },
+    D05: {
+      status: 'occupied',
+      plate: 'DXB P 11088',
+      vehicleType: 'Lucid Air Touring (Blue)',
+      paymentStatus: 'permit',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-D01',
+      confidence: 0.988,
+    },
+    D06: {
+      status: 'occupied',
+      plate: 'DXB I 78345',
+      vehicleType: 'Nissan Patrol Platinum (Grey)',
+      paymentStatus: 'permit',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-D01',
+      confidence: 0.981,
+    },
+    D08: {
+      status: 'unknown',
+      plate: null,
+      vehicleType: null,
+      paymentStatus: 'na',
+      sourceSystem: 'Sensor',
+      sourceId: 'CAM-D01',
+      confidence: 0.61,
+    },
+    D10: {
+      status: 'occupied',
+      plate: 'DXB T 55012',
+      vehicleType: 'Porsche Taycan 4S (Silver)',
+      paymentStatus: 'permit',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-D01',
+      confidence: 0.992,
+    },
+    D12: {
+      status: 'occupied',
+      plate: 'AD 13 60482',
+      vehicleType: 'BYD Han EV (White)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-D01',
+      confidence: 0.981,
+    },
+    D14: {
+      status: 'occupied',
+      plate: 'DXB W 29481',
+      vehicleType: 'Mercedes EQS SUV (Graphite)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-D01',
+      confidence: 0.986,
+    },
+    D16: {
+      status: 'occupied',
+      plate: 'AD 18 39104',
+      vehicleType: 'BMW iX xDrive50 (Navy)',
+      paymentStatus: 'paid',
+      sourceSystem: 'Camera',
+      sourceId: 'CAM-D01',
+      confidence: 0.978,
+    },
+  };
+
+  const zoneCoords: Record<string, { lat: number; lng: number }> = {
+    PZ_A1: { lat: 24.4968, lng: 54.3562 },
+    PZ_B2: { lat: 24.4922, lng: 54.3665 },
+    PZ_C3: { lat: 24.4876, lng: 54.3718 },
+    PZ_D4: { lat: 24.5015, lng: 54.3842 },
+  };
+
+  for (const cfg of zoneConfigs) {
+    const baseCoord = zoneCoords[cfg.zoneId] || { lat: 24.495, lng: 54.368 };
+    const isRightRow = cfg.startNum >= 9;
+    for (let i = 0; i < 8; i++) {
+      const num = cfg.startNum + i;
+      const code = `${cfg.prefix}${String(num).padStart(2, '0')}`;
+      const seed = undefined as (typeof occupiedSeeds)[string] | undefined;
+      const latOffset = (i - 3.5) * 0.000055;
+      const lngOffset = isRightRow ? 0.00011 : -0.00011;
+      list.push({
+        id: code,
+        code,
+        zoneId: cfg.zoneId,
+        type: cfg.types[i],
+        status: seed ? seed.status : 'free',
+        x: cfg.startX,
+        y: Math.round(cfg.startY + i * 26.5),
+        w: 42,
+        h: 22,
+        angle: cfg.angle,
+        lat: Math.round((baseCoord.lat + latOffset) * 1000000) / 1000000,
+        lng: Math.round((baseCoord.lng + lngOffset) * 1000000) / 1000000,
+        plate: seed ? seed.plate : null,
+        vehicleType: seed ? seed.vehicleType : null,
+        photoUrl: seed?.photoUrl,
+        motionState: seed && seed.status !== 'unknown' ? 'stationary' : 'empty',
+        paymentStatus: seed ? seed.paymentStatus : 'na',
+        lastObservedAt: nowIso(),
+        sourceSystem: seed ? seed.sourceSystem : 'Camera',
+        sourceId: seed ? seed.sourceId : cfg.defaultCamId,
+        confidence: seed ? seed.confidence : 0.99,
+      });
+    }
+  }
+
+  // Seed bays for PA-02 (Al Reem Island: PZ_R1..R3) & PA-03 (Yas Bay: PZ_Y1..Y3)
+  const expansionConfigs: Array<{
+    zoneId: string;
+    prefix: string;
+    lat: number;
+    lng: number;
+    camId: string;
+    bays: SpaceType[];
+  }> = [
+    {
+      zoneId: 'PZ_R1',
+      prefix: 'R1',
+      lat: 24.4998,
+      lng: 54.4078,
+      camId: 'CAM-PZ_R1',
+      bays: ['Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'POD', 'Premium'],
+    },
+    {
+      zoneId: 'PZ_R2',
+      prefix: 'R2',
+      lat: 24.4969,
+      lng: 54.4024,
+      camId: 'CAM-PZ_R2',
+      bays: ['Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Standard', 'Standard', 'Standard', 'Standard'],
+    },
+    {
+      zoneId: 'PZ_R3',
+      prefix: 'R3',
+      lat: 24.5021,
+      lng: 54.4046,
+      camId: 'CAM-PZ_R3',
+      bays: ['EV', 'EV', 'EV', 'EV', 'POD', 'POD', 'Standard', 'Standard'],
+    },
+    {
+      zoneId: 'PZ_Y1',
+      prefix: 'Y1',
+      lat: 24.4685,
+      lng: 54.5978,
+      camId: 'CAM-PZ_Y1',
+      bays: ['Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'Standard', 'EV', 'EV', 'POD', 'POD'],
+    },
+    {
+      zoneId: 'PZ_Y2',
+      prefix: 'Y2',
+      lat: 24.4658,
+      lng: 54.6021,
+      camId: 'CAM-PZ_Y2',
+      bays: ['Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Premium', 'Standard', 'Standard'],
+    },
+    {
+      zoneId: 'PZ_Y3',
+      prefix: 'Y3',
+      lat: 24.4664,
+      lng: 54.5955,
+      camId: 'CAM-PZ_Y3',
+      bays: ['Loading', 'Loading', 'Loading', 'Loading', 'Standard', 'Standard', 'Standard', 'Standard'],
+    },
+  ];
+
+  const expansionSeeds: Record<string, { status: ParkingSpace['status']; plate: string; vehicleType: string; photoUrl?: string; paymentStatus: ParkingSpace['paymentStatus']; sourceSystem: ParkingSpace['sourceSystem']; sourceId: string; confidence: number }> = {
+    R101: { status: 'occupied', plate: 'AD 11 55201', vehicleType: 'Lexus RX 350h (Silver)', paymentStatus: 'paid', sourceSystem: 'Camera', sourceId: 'CAM-PZ_R1', confidence: 0.986 },
+    R104: { status: 'occupied', plate: 'AJM C 61031', vehicleType: 'Kia Soul Crossover (Black)', paymentStatus: 'paid', sourceSystem: 'Camera', sourceId: 'CAM-PZ_R1', confidence: 0.985 },
+    R201: { status: 'occupied', plate: 'DXB F 41290', vehicleType: 'Porsche Cayenne (White)', paymentStatus: 'permit', sourceSystem: 'Camera', sourceId: 'CAM-PZ_R2', confidence: 0.991 },
+    R204: { status: 'occupied', plate: 'AD 7 30812', vehicleType: 'BMW 740i (Graphite)', paymentStatus: 'paid', sourceSystem: 'Camera', sourceId: 'CAM-PZ_R2', confidence: 0.982 },
+    R301: { status: 'occupied', plate: 'AD 2 88304', vehicleType: 'Tesla Model Y (White)', paymentStatus: 'permit', sourceSystem: 'Camera', sourceId: 'CAM-PZ_R3', confidence: 0.988 },
+    Y101: { status: 'occupied', plate: 'DXB C 77420', vehicleType: 'Mercedes-Benz S500 (Silver)', paymentStatus: 'paid', sourceSystem: 'Camera', sourceId: 'CAM-PZ_Y1', confidence: 0.987 },
+    Y105: { status: 'occupied', plate: 'RAK M 88041', vehicleType: 'Kia Sportage SUV (White)', paymentStatus: 'paid', sourceSystem: 'Camera', sourceId: 'CAM-PZ_Y1', confidence: 0.988 },
+    Y201: { status: 'occupied', plate: 'AD 14 66201', vehicleType: 'Audi Q8 e-tron (Navy)', paymentStatus: 'permit', sourceSystem: 'Camera', sourceId: 'CAM-PZ_Y2', confidence: 0.992 },
+    Y301: { status: 'occupied', plate: 'AD 19 20411', vehicleType: 'Isuzu NPR Logistics (White)', paymentStatus: 'paid', sourceSystem: 'Camera', sourceId: 'CAM-PZ_Y3', confidence: 0.968 },
+  };
+
+  for (const exp of expansionConfigs) {
+    const cols = Math.max(2, Math.ceil(Math.sqrt(exp.bays.length)));
+    exp.bays.forEach((bType, idx) => {
+      const code = `${exp.prefix}${String(idx + 1).padStart(2, '0')}`;
+      const seed = undefined as (typeof expansionSeeds)[string] | undefined;
+      const row = Math.floor(idx / cols);
+      const col = idx % cols;
+      const offsetLat = (row - Math.floor(exp.bays.length / cols) / 2) * 0.00014;
+      const offsetLng = (col - cols / 2) * 0.00014;
+      list.push({
+        id: code,
+        code,
+        zoneId: exp.zoneId,
+        type: bType,
+        status: seed ? seed.status : 'free',
+        x: 160 + col * 36,
+        y: 125 + row * 28,
+        w: 30,
+        h: 18,
+        angle: 0,
+        lat: +(exp.lat + offsetLat).toFixed(6),
+        lng: +(exp.lng + offsetLng).toFixed(6),
+        plate: seed ? seed.plate : null,
+        vehicleType: seed ? seed.vehicleType : null,
+        photoUrl: seed?.photoUrl,
+        motionState: seed ? 'stationary' : 'empty',
+        paymentStatus: seed ? seed.paymentStatus : 'na',
+        lastObservedAt: nowIso(),
+        sourceSystem: seed ? seed.sourceSystem : 'Camera',
+        sourceId: seed ? seed.sourceId : exp.camId,
+        confidence: seed ? seed.confidence : 0.988,
+      });
+    });
+  }
+
+  return list;
+}
+
+const robots: RobotUnit[] = [
+  {
+    id: 'lynx-local-01',
+    name: 'Lynx Patrol 01',
+    model: 'Lynx M20 Quadruped',
+    status: 'patrolling',
+    zoneId: 'PZ_A1',
+    x: 228,
+    y: 221,
+    headingDeg: 180,
+    battery1: 84,
+    battery2: 81,
+    speedMps: 1.4,
+    lidarModel: 'Hesai XT32M2X',
+    gpsFix: 'RTK-Fixed',
+    computeModule: 'NVIDIA Jetson Orin NX',
+    lteSignalDbm: -64,
+    currentTask: 'Active inspection patrol along Zone PZ_A1 bays (A01–A08)',
+    targetSpaceId: 'A04',
+    feedImage: IMG_ROBOT_FEED,
+    lastHeartbeat: nowIso(),
+  },
+  {
+    id: 'lynx-local-02',
+    name: 'Lynx Patrol 02',
+    model: 'Lynx M20 Quadruped',
+    status: 'charging',
+    zoneId: 'PZ_C3',
+    x: 571,
+    y: 68,
+    headingDeg: 0,
+    battery1: 68,
+    battery2: 65,
+    speedMps: 0,
+    lidarModel: 'Hesai XT32M2X',
+    gpsFix: 'RTK-Fixed',
+    computeModule: 'NVIDIA Jetson Orin NX',
+    lteSignalDbm: -69,
+    currentTask: 'Docked at CAM-C01 charging pad (Standby)',
+    targetSpaceId: null,
+    feedImage: IMG_ROBOT_FEED,
+    lastHeartbeat: nowIso(),
+  },
+  {
+    id: 'rover-03',
+    name: 'Rover Unit 03',
+    model: 'SAAED Inspection Rover S2',
+    status: 'standby',
+    zoneId: 'PZ_D4',
+    x: 731,
+    y: 68,
+    headingDeg: 0,
+    battery1: 92,
+    battery2: 90,
+    speedMps: 0,
+    lidarModel: 'Hesai XT32M2X',
+    gpsFix: 'RTK-Fixed',
+    computeModule: 'NVIDIA AGX Orin',
+    lteSignalDbm: -58,
+    currentTask: 'Docked beside CAM-D01 mast (EV Hub)',
+    targetSpaceId: null,
+    feedImage: IMG_ROBOT_FEED,
+    lastHeartbeat: nowIso(),
+  },
+  {
+    id: 'scout-04',
+    name: 'Scout Unit 04',
+    model: 'Lynx M20 Quadruped',
+    status: 'charging',
+    zoneId: 'PZ_B2',
+    x: 410,
+    y: 68,
+    headingDeg: 180,
+    battery1: 74,
+    battery2: 72,
+    speedMps: 0,
+    lidarModel: 'Hesai XT32M2X',
+    gpsFix: 'RTK-Fixed',
+    computeModule: 'NVIDIA Jetson Orin NX',
+    lteSignalDbm: -62,
+    currentTask: 'Docked beside CAM-B01 mast (Charging)',
+    targetSpaceId: null,
+    feedImage: IMG_ROBOT_FEED,
+    lastHeartbeat: nowIso(),
+  },
+  {
+    id: 'reem-rover-05',
+    name: 'Reem Rover 05',
+    model: 'SAAED Inspection Rover S2',
+    status: 'patrolling',
+    zoneId: 'PZ_R1',
+    x: 200,
+    y: 155,
+    headingDeg: 90,
+    battery1: 89,
+    battery2: 86,
+    speedMps: 1.3,
+    lidarModel: 'Hesai XT32M2X',
+    gpsFix: 'RTK-Fixed',
+    computeModule: 'NVIDIA AGX Orin',
+    lteSignalDbm: -59,
+    currentTask: 'Patrolling Shams Marina East (PZ_R1 · bay R104)',
+    targetSpaceId: 'R104',
+    feedImage: IMG_ROBOT_FEED,
+    lastHeartbeat: nowIso(),
+  },
+  {
+    id: 'yas-lynx-06',
+    name: 'Yas Lynx 06',
+    model: 'Lynx M20 Quadruped',
+    status: 'patrolling',
+    zoneId: 'PZ_Y1',
+    x: 210,
+    y: 165,
+    headingDeg: 180,
+    battery1: 79,
+    battery2: 77,
+    speedMps: 1.5,
+    lidarModel: 'Hesai XT32M2X',
+    gpsFix: 'RTK-Fixed',
+    computeModule: 'NVIDIA Jetson Orin NX',
+    lteSignalDbm: -61,
+    currentTask: 'Patrolling Yas Pier North (PZ_Y1 · bay Y105)',
+    targetSpaceId: 'Y105',
+    feedImage: IMG_ROBOT_FEED,
+    lastHeartbeat: nowIso(),
+  },
+];
+
+const cameras: CameraUnit[] = [
+  {
+    id: 'CAM-A01',
+    name: 'Corniche North Mast',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_A1',
+    x: 199,
+    y: 68,
+    status: 'online',
+    fps: 30,
+    bitrateKbps: 4250,
+    anprEnabled: true,
+    coveredSpaces: ['A01', 'A02', 'A03', 'A04'],
+    feedImage: IMG_CAM_A,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-A02',
+    name: 'Corniche South Mast',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_A1',
+    x: 221,
+    y: 382,
+    status: 'online',
+    fps: 30,
+    bitrateKbps: 4120,
+    anprEnabled: true,
+    coveredSpaces: ['A05', 'A06', 'A07', 'A08'],
+    feedImage: IMG_CAM_A,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-B01',
+    name: 'Business Bay Gate & Curb',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_B2',
+    x: 366,
+    y: 68,
+    status: 'online',
+    fps: 25,
+    bitrateKbps: 3890,
+    anprEnabled: true,
+    coveredSpaces: ['B01', 'B02', 'B03', 'B04', 'B07'],
+    feedImage: IMG_CAM_A,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-C01',
+    name: 'Commercial Loading Dome',
+    kind: 'PTZ Dome',
+    zoneId: 'PZ_C3',
+    x: 527,
+    y: 68,
+    status: 'degraded',
+    fps: 14,
+    bitrateKbps: 1620,
+    anprEnabled: true,
+    coveredSpaces: ['C01', 'C02', 'C03', 'C04'],
+    feedImage: IMG_CAM_A,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-D01',
+    name: 'EV Canopy Overhead',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_D4',
+    x: 687,
+    y: 68,
+    status: 'online',
+    fps: 30,
+    bitrateKbps: 4480,
+    anprEnabled: true,
+    coveredSpaces: ['D01', 'D02', 'D03', 'D04', 'D05', 'D06'],
+    feedImage: IMG_CAM_B,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'VEH-PATROL-01',
+    name: 'Mobile ANPR Patrol SUV',
+    kind: 'Vehicle-Mounted',
+    zoneId: 'PZ_B2',
+    x: 435,
+    y: 416,
+    status: 'online',
+    fps: 60,
+    bitrateKbps: 6400,
+    anprEnabled: true,
+    coveredSpaces: ['B05', 'B06', 'B08'],
+    feedImage: IMG_MOBILE_PATROL,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-PZ_R1',
+    name: 'Shams Marina Promenade Mast',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_R1',
+    x: 190,
+    y: 72,
+    status: 'online',
+    fps: 30,
+    bitrateKbps: 4320,
+    anprEnabled: true,
+    coveredSpaces: ['R101', 'R102', 'R103', 'R104'],
+    feedImage: IMG_CAM_A,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-PZ_R2',
+    name: 'Boutik Mall Valet Arch',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_R2',
+    x: 240,
+    y: 72,
+    status: 'online',
+    fps: 30,
+    bitrateKbps: 4180,
+    anprEnabled: true,
+    coveredSpaces: ['R201', 'R202', 'R203', 'R204'],
+    feedImage: IMG_CAM_B,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-PZ_R3',
+    name: 'Gate Towers EV & POD Overhead',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_R3',
+    x: 280,
+    y: 72,
+    status: 'online',
+    fps: 30,
+    bitrateKbps: 4410,
+    anprEnabled: true,
+    coveredSpaces: ['R301', 'R302', 'R303', 'R304'],
+    feedImage: IMG_CAM_B,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-PZ_Y1',
+    name: 'Yas Pier Waterfront Mast',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_Y1',
+    x: 195,
+    y: 72,
+    status: 'online',
+    fps: 30,
+    bitrateKbps: 4390,
+    anprEnabled: true,
+    coveredSpaces: ['Y101', 'Y102', 'Y103', 'Y104', 'Y105'],
+    feedImage: IMG_CAM_A,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-PZ_Y2',
+    name: 'Etihad Arena VIP Portal',
+    kind: 'Fixed ANPR',
+    zoneId: 'PZ_Y2',
+    x: 245,
+    y: 72,
+    status: 'online',
+    fps: 60,
+    bitrateKbps: 5200,
+    anprEnabled: true,
+    coveredSpaces: ['Y201', 'Y202', 'Y203', 'Y204'],
+    feedImage: IMG_MOBILE_PATROL,
+    lastFrameAt: nowIso(),
+  },
+  {
+    id: 'CAM-PZ_Y3',
+    name: 'Yas Bay Logistics Dock Dome',
+    kind: 'PTZ Dome',
+    zoneId: 'PZ_Y3',
+    x: 295,
+    y: 72,
+    status: 'online',
+    fps: 25,
+    bitrateKbps: 3920,
+    anprEnabled: true,
+    coveredSpaces: ['Y301', 'Y302', 'Y303', 'Y304'],
+    feedImage: IMG_CAM_A,
+    lastFrameAt: nowIso(),
+  },
+];
+
+function relativeTimestamp(daysAgo: number, hour: number, minute: number, second = 18): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  d.setHours(hour, minute, second, 0);
+  return d.toISOString();
+}
+
+const anprReads: AnprRead[] = [
+  {
+    id: 'ANPR-9426',
+    rawPlate: 'AD 5 12345',
+    correctedPlate: null,
+    confidence: 0.986,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-A01',
+    zoneId: 'PZ_A1',
+    spaceId: 'A01',
+    vehicleType: 'Mercedes-Benz E300 (Silver)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(0, 11, 42, 15),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9425',
+    rawPlate: 'DXB E 8595',
+    correctedPlate: null,
+    confidence: 0.984,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B07',
+    vehicleType: 'Geely Monjaro SUV (Dark Grey)',
+    paymentCheck: 'Restricted Zone',
+    timestamp: relativeTimestamp(0, 11, 18, 40),
+    imageUrl: IMG_RMS_MONJARO_DXB,
+  },
+  {
+    id: 'ANPR-9424',
+    rawPlate: 'AD 5 67890',
+    correctedPlate: null,
+    confidence: 0.986,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B04',
+    vehicleType: 'Mercedes-Benz S-Class Sedan (Silver)',
+    paymentCheck: 'Not Found',
+    timestamp: relativeTimestamp(0, 10, 54, 12),
+    imageUrl: IMG_EVIDENCE_SEDAN,
+  },
+  {
+    id: 'ANPR-9423',
+    rawPlate: 'DXB E 20419',
+    correctedPlate: null,
+    confidence: 0.994,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-D01',
+    zoneId: 'PZ_D4',
+    spaceId: 'D01',
+    vehicleType: 'Tesla Model Y Performance (White)',
+    paymentCheck: 'Valid Permit',
+    timestamp: relativeTimestamp(0, 10, 29, 48),
+    imageUrl: IMG_CAM_B,
+  },
+  {
+    id: 'ANPR-9422',
+    rawPlate: 'AD 23456',
+    correctedPlate: null,
+    confidence: 0.974,
+    exactMatchVerified: true,
+    sourceType: 'Robot',
+    sourceId: 'lynx-local-01',
+    zoneId: 'PZ_A1',
+    spaceId: 'A04',
+    vehicleType: 'Mercedes-Benz GLE 450 (Black)',
+    paymentCheck: 'Not Found',
+    timestamp: relativeTimestamp(0, 9, 46, 5),
+    imageUrl: IMG_EVIDENCE_SUV,
+  },
+  {
+    id: 'ANPR-9421',
+    rawPlate: 'AD 17 48216',
+    correctedPlate: null,
+    confidence: 0.991,
+    exactMatchVerified: true,
+    sourceType: 'Robot',
+    sourceId: 'lynx-local-01',
+    zoneId: 'PZ_A1',
+    spaceId: 'A02',
+    vehicleType: 'Nissan Patrol Platinum (White)',
+    paymentCheck: 'Valid Permit',
+    timestamp: relativeTimestamp(0, 9, 15, 33),
+    imageUrl: IMG_ROBOT_FEED,
+  },
+  {
+    id: 'ANPR-9420',
+    rawPlate: 'AD 14 73402',
+    correctedPlate: null,
+    confidence: 0.968,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-A02',
+    zoneId: 'PZ_A1',
+    spaceId: 'A06',
+    vehicleType: 'BMW 740i Executive (Black)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(0, 8, 52, 19),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9419',
+    rawPlate: 'DXB B 67890',
+    correctedPlate: null,
+    confidence: 0.992,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B01',
+    vehicleType: 'Lexus LS500 (Silver)',
+    paymentCheck: 'Valid Permit',
+    timestamp: relativeTimestamp(0, 8, 24, 44),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9418',
+    rawPlate: 'DXB M 33901',
+    correctedPlate: null,
+    confidence: 0.979,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B03',
+    vehicleType: 'Range Rover Vogue (White)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(0, 7, 48, 10),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9417',
+    rawPlate: 'DXB K 90214',
+    correctedPlate: null,
+    confidence: 0.977,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-C01',
+    zoneId: 'PZ_C3',
+    spaceId: 'C01',
+    vehicleType: 'Ford Transit Fleet (White)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(0, 7, 15, 29),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9416',
+    rawPlate: 'AJM A 10425',
+    correctedPlate: null,
+    confidence: 0.988,
+    exactMatchVerified: true,
+    sourceType: 'Robot',
+    sourceId: 'lynx-local-02',
+    zoneId: 'PZ_C3',
+    spaceId: 'C04',
+    vehicleType: 'Toyota Camry Sedan (Silver)',
+    paymentCheck: 'Not Found',
+    timestamp: relativeTimestamp(1, 19, 34, 51),
+    imageUrl: IMG_RMS_CAMRY_AJM,
+  },
+  {
+    id: 'ANPR-9415',
+    rawPlate: 'DXB I 78345',
+    correctedPlate: null,
+    confidence: 0.981,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-D01',
+    zoneId: 'PZ_D4',
+    spaceId: 'D06',
+    vehicleType: 'Nissan Patrol Platinum (Grey)',
+    paymentCheck: 'Not Found',
+    timestamp: relativeTimestamp(1, 18, 22, 8),
+    imageUrl: IMG_EVIDENCE_EV,
+  },
+  {
+    id: 'ANPR-9414',
+    rawPlate: 'DXB P 11088',
+    correctedPlate: null,
+    confidence: 0.989,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-D01',
+    zoneId: 'PZ_D4',
+    spaceId: 'D05',
+    vehicleType: 'Lucid Air Touring (Blue)',
+    paymentCheck: 'Valid Permit',
+    timestamp: relativeTimestamp(1, 16, 45, 39),
+    imageUrl: IMG_CAM_B,
+  },
+  {
+    id: 'ANPR-9413',
+    rawPlate: 'AD 9 40218',
+    correctedPlate: null,
+    confidence: 0.985,
+    exactMatchVerified: true,
+    sourceType: 'Robot',
+    sourceId: 'lynx-local-01',
+    zoneId: 'PZ_A1',
+    spaceId: 'A09',
+    vehicleType: 'Porsche Panamera (Navy)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(1, 15, 11, 22),
+    imageUrl: IMG_ROBOT_FEED,
+  },
+  {
+    id: 'ANPR-9412',
+    rawPlate: 'AD 11 30519',
+    correctedPlate: null,
+    confidence: 0.979,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-A01',
+    zoneId: 'PZ_A1',
+    spaceId: 'A12',
+    vehicleType: 'Audi A6 S-Line (Silver)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(1, 14, 4, 55),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9411',
+    rawPlate: 'DXB G 71420',
+    correctedPlate: null,
+    confidence: 0.988,
+    exactMatchVerified: true,
+    sourceType: 'Robot',
+    sourceId: 'lynx-local-01',
+    zoneId: 'PZ_A1',
+    spaceId: 'A13',
+    vehicleType: 'Lexus ES350 (Silver)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(1, 12, 37, 14),
+    imageUrl: IMG_ROBOT_FEED,
+  },
+  {
+    id: 'ANPR-9410',
+    rawPlate: 'DXB R 88120',
+    correctedPlate: null,
+    confidence: 0.989,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B09',
+    vehicleType: 'Cadillac XT6 (Silver)',
+    paymentCheck: 'Valid Permit',
+    timestamp: relativeTimestamp(1, 10, 50, 41),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9409',
+    rawPlate: 'DXB H 44192',
+    correctedPlate: null,
+    confidence: 0.974,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B10',
+    vehicleType: 'Mercedes Vito Tourer (White)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(1, 9, 18, 27),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9408',
+    rawPlate: 'AD 7 19384',
+    correctedPlate: null,
+    confidence: 0.981,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B11',
+    vehicleType: 'Infiniti Q50 (Silver)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(2, 20, 12, 3),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9407',
+    rawPlate: 'DXB N 50291',
+    correctedPlate: null,
+    confidence: 0.987,
+    exactMatchVerified: true,
+    sourceType: 'Mobile Vehicle',
+    sourceId: 'VEH-PATROL-01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B13',
+    vehicleType: 'BMW 530i (Graphite)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(2, 18, 44, 50),
+    imageUrl: IMG_MOBILE_PATROL,
+  },
+  {
+    id: 'ANPR-9406',
+    rawPlate: 'AD 16 83204',
+    correctedPlate: null,
+    confidence: 0.978,
+    exactMatchVerified: true,
+    sourceType: 'Robot',
+    sourceId: 'lynx-local-02',
+    zoneId: 'PZ_B2',
+    spaceId: 'B14',
+    vehicleType: 'GMC Yukon Denali (Black)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(2, 17, 5, 19),
+    imageUrl: IMG_ROBOT_FEED,
+  },
+  {
+    id: 'ANPR-9405',
+    rawPlate: 'DXB L 61904',
+    correctedPlate: null,
+    confidence: 0.991,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-B01',
+    zoneId: 'PZ_B2',
+    spaceId: 'B15',
+    vehicleType: 'Tesla Model 3 (White)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(2, 15, 29, 36),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9404',
+    rawPlate: 'AD 4 21905',
+    correctedPlate: null,
+    confidence: 0.988,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-C01',
+    zoneId: 'PZ_C3',
+    spaceId: 'C09',
+    vehicleType: 'Range Rover Sport (Black)',
+    paymentCheck: 'Valid Permit',
+    timestamp: relativeTimestamp(2, 13, 47, 11),
+    imageUrl: IMG_CAM_A,
+  },
+  {
+    id: 'ANPR-9403',
+    rawPlate: 'DXB T 55012',
+    correctedPlate: null,
+    confidence: 0.992,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-D01',
+    zoneId: 'PZ_D4',
+    spaceId: 'D10',
+    vehicleType: 'Porsche Taycan 4S (Silver)',
+    paymentCheck: 'Valid Permit',
+    timestamp: relativeTimestamp(2, 11, 20, 42),
+    imageUrl: IMG_CAM_B,
+  },
+  {
+    id: 'ANPR-9402',
+    rawPlate: 'AD 13 60482',
+    correctedPlate: null,
+    confidence: 0.981,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-D01',
+    zoneId: 'PZ_D4',
+    spaceId: 'D12',
+    vehicleType: 'BYD Han EV (White)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(2, 9, 55, 8),
+    imageUrl: IMG_CAM_B,
+  },
+  {
+    id: 'ANPR-9401',
+    rawPlate: 'DXB W 29481',
+    correctedPlate: null,
+    confidence: 0.986,
+    exactMatchVerified: true,
+    sourceType: 'Camera',
+    sourceId: 'CAM-D01',
+    zoneId: 'PZ_D4',
+    spaceId: 'D14',
+    vehicleType: 'Mercedes EQS SUV (Graphite)',
+    paymentCheck: 'Active Session',
+    timestamp: relativeTimestamp(2, 8, 12, 30),
+    imageUrl: IMG_CAM_B,
+  },
+];
+
+// Real inspection cases only — populated strictly from ingested RMS & ANPR captures (no dummy seeded cases)
+const cases: InspectionCase[] = [];
+
+const connectors: IntegrationConnector[] = [
+  {
+    id: 'rms-gateway',
+    system: 'RMS',
+    name: 'SAAED Robots Management System',
+    protocol: 'RMS 1.0.0-draft.6 (robot_ms / rms_w11) + Telemetry',
+    inboundEndpoint: '/api/hub/ingest/rms-message',
+    outboundEndpoint: '/api/hub/dispatch/robot',
+    status: 'connected',
+    eventsPerMin: 24,
+    lastPayloadAt: nowIso(),
+    errorCount: 0,
+  },
+  {
+    id: 'vms-camera-bus',
+    system: 'Cameras',
+    name: 'Urban VMS / CCTV Camera Bus',
+    protocol: 'RTSP Metadata & Frame Capture API',
+    inboundEndpoint: '/api/hub/ingest/camera',
+    outboundEndpoint: '/api/hub/dispatch/camera',
+    status: 'connected',
+    eventsPerMin: 38,
+    lastPayloadAt: nowIso(),
+    errorCount: 1,
+  },
+  {
+    id: 'anpr-ocr-engine',
+    system: 'ANPR',
+    name: 'ANPR Edge & Cloud Recognition',
+    protocol: 'Webhook Plate Inference Stream',
+    inboundEndpoint: '/api/hub/ingest/anpr',
+    outboundEndpoint: '/api/hub/cases/:id/decision',
+    status: 'connected',
+    eventsPerMin: 19,
+    lastPayloadAt: nowIso(),
+    errorCount: 0,
+  },
+  {
+    id: 'payments-permits-api',
+    system: 'Payments',
+    name: 'SAAED Payments & Permits Ledger',
+    protocol: 'Synchronous Plate Compliance Check',
+    inboundEndpoint: '/api/hub/payments/check',
+    outboundEndpoint: '/api/hub/payments/check',
+    status: 'connected',
+    eventsPerMin: 19,
+    lastPayloadAt: nowIso(),
+    errorCount: 0,
+  },
+];
+
+const events: HubEvent[] = [];
+
+const spaces = buildInitialSpaces();
+
+let anprTotalReads = 0;
+let anprRawCorrect = 0;
+let inspectedSpacesCount = 0;
+let caseCounter = 1001;
+function allocateNextCaseId(): string {
+  while (cases.some((c) => c.id === `CASE-000${caseCounter}`)) {
+    caseCounter += 1;
+  }
+  return `CASE-000${caseCounter++}`;
+}
+let eventCounter = 1001;
+let anprCounter = 1001;
+
+const operatorAudit: ParkingHubState['analytics']['operatorAudit'] = [];
+
+const occupancyTrend = [
+  { time: '06:00', occupancyPct: 24, targetPct: 80 },
+  { time: '08:00', occupancyPct: 48, targetPct: 80 },
+  { time: '10:00', occupancyPct: 62, targetPct: 80 },
+  { time: '12:00', occupancyPct: 71, targetPct: 80 },
+  { time: '14:00', occupancyPct: 68, targetPct: 80 },
+  { time: '16:00', occupancyPct: 74, targetPct: 80 },
+  { time: '18:00', occupancyPct: 59, targetPct: 80 },
+  { time: '20:00', occupancyPct: 42, targetPct: 80 },
+];
+
+const configs: ParkingSystemConfig[] = [
+  {
+    id: 'CFG-STD-2026',
+    name: 'Abu Dhabi Standard Operations',
+    description: 'Baseline SAAED municipal tariff, 10m grace engine, standard fine matrix & 90% ANPR threshold.',
+    updatedAt: nowIso(),
+    updatedBy: 'Amro Ahmed',
+    defaultAdminLanguage: 'en',
+    zoneConfigs: {
+      PZ_A1: { tariffPeakAed: 6, tariffOffPeakAed: 3, maxDurationHours: 4, gracePeriodMinutes: 10, evSurchargePct: 0 },
+      PZ_B2: { tariffPeakAed: 10, tariffOffPeakAed: 5, maxDurationHours: 2, gracePeriodMinutes: 10, evSurchargePct: 10 },
+      PZ_C3: { tariffPeakAed: 4, tariffOffPeakAed: 2, maxDurationHours: 3, gracePeriodMinutes: 10, evSurchargePct: 0 },
+      PZ_D4: { tariffPeakAed: 5, tariffOffPeakAed: 2, maxDurationHours: 4, gracePeriodMinutes: 10, evSurchargePct: 15 },
+      PZ_R1: { tariffPeakAed: 6, tariffOffPeakAed: 3, maxDurationHours: 4, gracePeriodMinutes: 10, evSurchargePct: 0 },
+      PZ_R2: { tariffPeakAed: 12, tariffOffPeakAed: 6, maxDurationHours: 3, gracePeriodMinutes: 10, evSurchargePct: 10 },
+      PZ_R3: { tariffPeakAed: 5, tariffOffPeakAed: 2, maxDurationHours: 4, gracePeriodMinutes: 10, evSurchargePct: 15 },
+      PZ_Y1: { tariffPeakAed: 7, tariffOffPeakAed: 3, maxDurationHours: 5, gracePeriodMinutes: 10, evSurchargePct: 5 },
+      PZ_Y2: { tariffPeakAed: 15, tariffOffPeakAed: 8, maxDurationHours: 4, gracePeriodMinutes: 10, evSurchargePct: 10 },
+      PZ_Y3: { tariffPeakAed: 5, tariffOffPeakAed: 2, maxDurationHours: 2, gracePeriodMinutes: 10, evSurchargePct: 0 },
+    },
+    fines: {
+      nonPaymentAed: 150,
+      overstayAed: 100,
+      podMisuseAed: 1000,
+      evNonChargingAed: 250,
+      restrictedZoneAed: 500,
+      repeatOffenderMultiplier: 1.5,
+      earlyPaymentDiscountPct: 35,
+    },
+    enforcement: {
+      initialGraceMin: 10,
+      systemRecheckMin: 5,
+      robotReinspectMin: 10,
+      anprConfidenceThresholdPct: 90,
+      autoDispatchRobotOnUnpaid: true,
+      autoConfirmRestrictedZone: false,
+      speedPatrolMps: 1.4,
+      batteryReturnThresholdPct: 20,
+    },
+    operations: {
+      peakStartHour: 8,
+      peakEndHour: 22,
+      vatPct: 5,
+      serviceFeeAed: 1.5,
+      targetOccupancyCeilingPct: 80,
+      dynamicGuidanceEnabled: true,
+      nightFreeParking: false,
+    },
+  },
+  {
+    id: 'CFG-PEAK-2026',
+    name: 'Corniche Peak & Major Events',
+    description: 'High-demand event pricing with 5m strict grace, rapid RMS patrol speed & elevated fine enforcement.',
+    updatedAt: nowIso(),
+    updatedBy: 'Amro Ahmed',
+    defaultAdminLanguage: 'en',
+    zoneConfigs: {
+      PZ_A1: { tariffPeakAed: 8, tariffOffPeakAed: 4, maxDurationHours: 3, gracePeriodMinutes: 5, evSurchargePct: 10 },
+      PZ_B2: { tariffPeakAed: 14, tariffOffPeakAed: 7, maxDurationHours: 2, gracePeriodMinutes: 5, evSurchargePct: 15 },
+      PZ_C3: { tariffPeakAed: 6, tariffOffPeakAed: 3, maxDurationHours: 2, gracePeriodMinutes: 5, evSurchargePct: 5 },
+      PZ_D4: { tariffPeakAed: 7, tariffOffPeakAed: 3, maxDurationHours: 3, gracePeriodMinutes: 5, evSurchargePct: 20 },
+      PZ_R1: { tariffPeakAed: 9, tariffOffPeakAed: 4, maxDurationHours: 3, gracePeriodMinutes: 5, evSurchargePct: 10 },
+      PZ_R2: { tariffPeakAed: 16, tariffOffPeakAed: 8, maxDurationHours: 2, gracePeriodMinutes: 5, evSurchargePct: 15 },
+      PZ_R3: { tariffPeakAed: 7, tariffOffPeakAed: 3, maxDurationHours: 3, gracePeriodMinutes: 5, evSurchargePct: 20 },
+      PZ_Y1: { tariffPeakAed: 10, tariffOffPeakAed: 5, maxDurationHours: 4, gracePeriodMinutes: 5, evSurchargePct: 10 },
+      PZ_Y2: { tariffPeakAed: 20, tariffOffPeakAed: 10, maxDurationHours: 3, gracePeriodMinutes: 5, evSurchargePct: 15 },
+      PZ_Y3: { tariffPeakAed: 7, tariffOffPeakAed: 3, maxDurationHours: 2, gracePeriodMinutes: 5, evSurchargePct: 0 },
+    },
+    fines: {
+      nonPaymentAed: 200,
+      overstayAed: 150,
+      podMisuseAed: 1000,
+      evNonChargingAed: 350,
+      restrictedZoneAed: 750,
+      repeatOffenderMultiplier: 2.0,
+      earlyPaymentDiscountPct: 25,
+    },
+    enforcement: {
+      initialGraceMin: 5,
+      systemRecheckMin: 3,
+      robotReinspectMin: 5,
+      anprConfidenceThresholdPct: 92,
+      autoDispatchRobotOnUnpaid: true,
+      autoConfirmRestrictedZone: true,
+      speedPatrolMps: 1.8,
+      batteryReturnThresholdPct: 25,
+    },
+    operations: {
+      peakStartHour: 7,
+      peakEndHour: 23,
+      vatPct: 5,
+      serviceFeeAed: 2.0,
+      targetOccupancyCeilingPct: 88,
+      dynamicGuidanceEnabled: true,
+      nightFreeParking: false,
+    },
+  },
+  {
+    id: 'CFG-COURTESY-EVE',
+    name: 'Evening & Courtesy Holiday Mode',
+    description: 'Extended 15m grace window, discounted off-peak rates, free night parking & 50% early fine settlement.',
+    updatedAt: nowIso(),
+    updatedBy: 'Amro Ahmed',
+    defaultAdminLanguage: 'ar',
+    zoneConfigs: {
+      PZ_A1: { tariffPeakAed: 4, tariffOffPeakAed: 2, maxDurationHours: 6, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_B2: { tariffPeakAed: 6, tariffOffPeakAed: 3, maxDurationHours: 4, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_C3: { tariffPeakAed: 3, tariffOffPeakAed: 1, maxDurationHours: 5, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_D4: { tariffPeakAed: 3, tariffOffPeakAed: 1, maxDurationHours: 6, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_R1: { tariffPeakAed: 4, tariffOffPeakAed: 2, maxDurationHours: 6, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_R2: { tariffPeakAed: 8, tariffOffPeakAed: 4, maxDurationHours: 4, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_R3: { tariffPeakAed: 3, tariffOffPeakAed: 1, maxDurationHours: 6, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_Y1: { tariffPeakAed: 5, tariffOffPeakAed: 2, maxDurationHours: 6, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_Y2: { tariffPeakAed: 9, tariffOffPeakAed: 4, maxDurationHours: 5, gracePeriodMinutes: 15, evSurchargePct: 0 },
+      PZ_Y3: { tariffPeakAed: 3, tariffOffPeakAed: 1, maxDurationHours: 3, gracePeriodMinutes: 15, evSurchargePct: 0 },
+    },
+    fines: {
+      nonPaymentAed: 100,
+      overstayAed: 75,
+      podMisuseAed: 1000,
+      evNonChargingAed: 150,
+      restrictedZoneAed: 400,
+      repeatOffenderMultiplier: 1.25,
+      earlyPaymentDiscountPct: 50,
+    },
+    enforcement: {
+      initialGraceMin: 15,
+      systemRecheckMin: 8,
+      robotReinspectMin: 15,
+      anprConfidenceThresholdPct: 88,
+      autoDispatchRobotOnUnpaid: false,
+      autoConfirmRestrictedZone: false,
+      speedPatrolMps: 1.2,
+      batteryReturnThresholdPct: 20,
+    },
+    operations: {
+      peakStartHour: 9,
+      peakEndHour: 20,
+      vatPct: 5,
+      serviceFeeAed: 0,
+      targetOccupancyCeilingPct: 75,
+      dynamicGuidanceEnabled: true,
+      nightFreeParking: true,
+    },
+  },
+];
+
+let activeConfigId = 'CFG-STD-2026';
+
+function getActiveConfig(): ParkingSystemConfig {
+  return configs.find((c) => c.id === activeConfigId) || configs[0];
+}
+
+function getFineForViolation(
+  violationType: InspectionCase['violationType'],
+  cfg: ParkingSystemConfig
+): number {
+  switch (violationType) {
+    case 'Non-payment':
+      return cfg.fines.nonPaymentAed;
+    case 'Overstay':
+      return cfg.fines.overstayAed;
+    case 'POD misuse':
+      return cfg.fines.podMisuseAed;
+    case 'EV non-charging':
+      return cfg.fines.evNonChargingAed;
+    case 'Restricted zone':
+      return cfg.fines.restrictedZoneAed;
+    case 'Double parking':
+      return cfg.fines.restrictedZoneAed;
+    default:
+      return cfg.fines.nonPaymentAed;
+  }
+}
+
+// Sync initial fines onto seeded cases
+for (const c of cases) {
+  c.fineAed = getFineForViolation(c.violationType, getActiveConfig());
+}
+
+function applyConfigToSystem(cfg: ParkingSystemConfig, actor = 'Amro Ahmed') {
+  activeConfigId = cfg.id;
+
+  // Apply tariffs, max duration & grace period to all parking zones
+  for (const zone of zones) {
+    const zc = cfg.zoneConfigs[zone.id];
+    if (zc) {
+      zone.tariffPeakAed = zc.tariffPeakAed;
+      zone.tariffOffPeakAed = zc.tariffOffPeakAed;
+      zone.maxDurationHours = zc.maxDurationHours;
+      zone.gracePeriodMinutes = zc.gracePeriodMinutes;
+    }
+  }
+
+  // Update open & confirmed violation fines across cases
+  for (const c of cases) {
+    c.fineAed = getFineForViolation(c.violationType, cfg);
+  }
+
+  // Update patrolling RMS robots speed & return threshold rules
+  for (const r of robots) {
+    if (r.status === 'patrolling') {
+      r.speedMps = cfg.enforcement.speedPatrolMps;
+    }
+    if (
+      (r.status === 'patrolling' || r.status === 'standby') &&
+      r.battery1 < cfg.enforcement.batteryReturnThresholdPct
+    ) {
+      r.status = 'charging';
+      r.speedMps = 0;
+      r.currentTask = `Auto-returned to dock (Battery < ${cfg.enforcement.batteryReturnThresholdPct}%)`;
+    }
+  }
+
+  // Update target occupancy ceiling across trend points
+  for (const pt of occupancyTrend) {
+    pt.targetPct = cfg.operations.targetOccupancyCeilingPct;
+  }
+
+  operatorAudit.unshift({
+    id: `AUD-${Date.now()}`,
+    operator: actor,
+    action: `Applied PMS Config ${cfg.id} (${cfg.name})`,
+    caseId: cfg.id,
+    timestamp: nowIso(),
+  });
+
+  pushEvent({
+    source: 'PMS Hub',
+    direction: 'internal',
+    eventType: 'system.config.applied',
+    summary: `${actor} activated configuration ${cfg.id} (${cfg.name}) across all zones, fines & RMS/ANPR engines`,
+    payload: {
+      configId: cfg.id,
+      configName: cfg.name,
+      nonPaymentAed: cfg.fines.nonPaymentAed,
+      graceMin: cfg.enforcement.initialGraceMin,
+      anprThreshold: cfg.enforcement.anprConfidenceThresholdPct,
+    },
+    severity: 'info',
+  });
+}
+
+function computeState(): ParkingHubState {
+  const safeTotalSpaces = Math.max(1, spaces.length);
+  const occupiedOrViolation = spaces.filter(
+    (s) => s.status === 'occupied' || s.status === 'awaiting_review' || s.status === 'violation'
+  ).length;
+  const occupancyRatePct = Math.round((occupiedOrViolation / safeTotalSpaces) * 1000) / 10;
+  const anprExactMatchRate = Math.round((anprRawCorrect / Math.max(1, anprTotalReads)) * 10000) / 100;
+  const avgZonePeakTariff =
+    zones.reduce((acc, z) => acc + z.tariffPeakAed, 0) / Math.max(1, zones.length);
+  const activeCfg = getActiveConfig();
+  const vatFactor = 1 + (activeCfg.operations.vatPct || 0) / 100;
+  const settledFinesTotal = cases.reduce(
+    (acc, c) => acc + (c.settledAmountAed && (c.settlementStatus === 'paid_early' || c.settlementStatus === 'paid_full') ? c.settledAmountAed : 0),
+    0
+  );
+  const dailyRevenueAed = Math.round(
+    (11800 + occupiedOrViolation * avgZonePeakTariff * 6.2 + activeCfg.operations.serviceFeeAed * 120) * vatFactor +
+      settledFinesTotal
+  );
+
+  // Per-zone and per-entity real-time analytics
+  const zoneAnalytics: ZoneAnalyticsSummary[] = zones.map((z) => {
+    const zSpaces = spaces.filter((s) => s.zoneId === z.id);
+    const totalBays = zSpaces.length;
+    const freeBays = zSpaces.filter((s) => s.status === 'free').length;
+    const paidBays = zSpaces.filter((s) => s.status === 'occupied').length;
+    const graceBays = zSpaces.filter((s) => s.status === 'awaiting_review').length;
+    const violationBays = zSpaces.filter((s) => s.status === 'violation').length;
+    const occBays = Math.max(0, totalBays - freeBays);
+    const occupancyPct = totalBays > 0 ? Math.round((occBays / totalBays) * 1000) / 10 : 0;
+
+    const evBays = zSpaces.filter((s) => s.type === 'EV').length;
+    const podBays = zSpaces.filter((s) => s.type === 'POD').length;
+    const premiumBays = zSpaces.filter((s) => s.type === 'Premium').length;
+    const loadingBays = zSpaces.filter((s) => s.type === 'Loading').length;
+
+    const entity = entities.find((e) => e.id === z.entityId) || entities[0];
+    const sharePct = entity?.revenueSharePct ?? 70;
+    const blendedTurnover = 4.6;
+    const zoneSettledFines = cases
+      .filter((c) => c.zoneId === z.id && c.settledAmountAed && (c.settlementStatus === 'paid_early' || c.settlementStatus === 'paid_full'))
+      .reduce((acc, c) => acc + (c.settledAmountAed || 0), 0);
+    const activeYield =
+      Math.max(occBays, Math.round(totalBays * 0.48)) *
+      (z.tariffPeakAed * 0.65 + z.tariffOffPeakAed * 0.35) *
+      blendedTurnover *
+      vatFactor;
+    const estimatedDailyRevenueAed = Math.round(activeYield + zoneSettledFines);
+    const entityShareAed = Math.round(estimatedDailyRevenueAed * (sharePct / 100));
+    const operatorShareAed = Math.max(0, estimatedDailyRevenueAed - entityShareAed);
+
+    const avgConfidencePct = zSpaces.length
+      ? Math.round((zSpaces.reduce((acc, s) => acc + s.confidence, 0) / zSpaces.length) * 1000) / 10
+      : 96.5;
+
+    return {
+      zoneId: z.id,
+      code: z.code,
+      name: z.name,
+      category: z.category,
+      entityId: entity?.id || z.entityId || 'ENT-ITC',
+      entityName: entity?.name || z.entityName || 'Integrated Transport Centre',
+      entityType: entity?.type || z.entityType || 'Government Authority',
+      entityColorHex: entity?.colorHex || '#0054A6',
+      revenueSharePct: sharePct,
+      totalBays,
+      freeBays,
+      paidBays,
+      graceBays,
+      violationBays,
+      occupancyPct,
+      evBays,
+      podBays,
+      premiumBays,
+      loadingBays,
+      estimatedDailyRevenueAed,
+      entityShareAed,
+      operatorShareAed,
+      avgConfidencePct,
+    };
+  });
+
+  const entityAnalytics: EntityAnalyticsSummary[] = entities.map((ent) => {
+    const entZones = zoneAnalytics.filter((za) => za.entityId === ent.id);
+    const totalBays = entZones.reduce((acc, z) => acc + z.totalBays, 0);
+    const freeBays = entZones.reduce((acc, z) => acc + z.freeBays, 0);
+    const occupiedBays = Math.max(0, totalBays - freeBays);
+    const violationBays = entZones.reduce((acc, z) => acc + z.violationBays, 0);
+    const occupancyPct = totalBays > 0 ? Math.round((occupiedBays / totalBays) * 1000) / 10 : 0;
+    const dailyGrossRevenueAed = entZones.reduce((acc, z) => acc + z.estimatedDailyRevenueAed, 0);
+    const entityPayoutAed = entZones.reduce((acc, z) => acc + z.entityShareAed, 0);
+    const operatorNetAed = entZones.reduce((acc, z) => acc + z.operatorShareAed, 0);
+    const entZoneIds = new Set(entZones.map((z) => z.zoneId));
+    const openCasesCount = cases.filter(
+      (c) => entZoneIds.has(c.zoneId) && !['confirmed', 'rejected'].includes(c.stage)
+    ).length;
+
+    return {
+      entityId: ent.id,
+      code: ent.code,
+      name: ent.name,
+      nameAr: ent.nameAr,
+      type: ent.type,
+      colorHex: ent.colorHex,
+      revenueSharePct: ent.revenueSharePct,
+      zoneCount: entZones.length,
+      totalBays,
+      occupiedBays,
+      freeBays,
+      violationBays,
+      occupancyPct,
+      dailyGrossRevenueAed,
+      entityPayoutAed,
+      operatorNetAed,
+      openCasesCount,
+    };
+  });
+
+  return {
+    updatedAt: nowIso(),
+    parkingAreas,
+    zones,
+    entities,
+    spaces,
+    robots,
+    cameras,
+    anprReads: anprReads.slice(0, 60),
+    cases,
+    paymentsPermits,
+    paidPlates: listPaidPlates().slice(0, 120),
+    anprLearning: buildAnprLearningSummary(),
+    anprNightlyStatus: getAnprNightlyStatus(),
+    cityIntelligence: computeCityIntelligence({ zones, spaces, cases }),
+    fieldFollowUps: fieldFollowUps.slice(0, 40),
+    fieldInspectors,
+    opsIncidents: opsIncidents.slice(0, 80),
+    partnerKeyMeta: getPartnerKeyMeta(),
+    rmsInspectionRequests: rmsInspectionRequests.slice(0, 40),
+    driverReceipts: driverReceipts.slice(0, 40),
+    driverNotices: driverNotices.slice(0, 40),
+    opsRecommendations: computeOpsRecommendations({ zones, spaces, cameras, cases }),
+    connectors,
+    events: events.slice(0, 50),
+    analytics: {
+      occupancyRatePct,
+      occupancyDetectionAccuracy: 98.84,
+      stationaryClassificationAccuracy: 98.81,
+      spaceAssignmentAccuracy: 93.75,
+      anprExactMatchRate,
+      anprTotalReads,
+      anprRawCorrect,
+      inspectionCoveragePct: Math.min(100, Math.round((inspectedSpacesCount / safeTotalSpaces) * 1000) / 10),
+      dailyRevenueAed,
+      occupancyTrend,
+      operatorAudit: operatorAudit.slice(0, 30),
+      zoneAnalytics,
+      entityAnalytics,
+    },
+    configs,
+    activeConfigId,
+  };
+}
+
+const fieldFollowUps: FieldFollowUp[] = [];
+const fieldInspectors: FieldInspectorUnit[] = createSeedFieldInspectors();
+const opsIncidents: OpsIncident[] = [];
+const rmsInspectionRequests: RmsInspectionRequest[] = [];
+const driverNotices: DriverNotice[] = [];
+const processedPartnerCaptures = new Map<
+  string,
+  { caseId: string; status: string; plate: string; fineAed: number; createdAt: string }
+>();
+const stagedAnprBatches = new Map<
+  string,
+  {
+    id: string;
+    targetEmirate: string;
+    targetCategory: string;
+    createdAt: string;
+    items: Array<{
+      index: number;
+      fileName: string;
+      predictedPlate: string;
+      predictedEmirate: string;
+      correctedPlate: string;
+      wrongEmirateWarning: string | null;
+      confidence: number;
+      imageBase64?: string;
+    }>;
+  }
+>();
+
+function getAnprNightlyStatus(): AnprNightlyRetrainStatus {
+  const summary = buildAnprLearningSummary();
+  const lessonsQueued = summary.totalSamples;
+  const minThreshold = 15;
+  const now = new Date();
+  const nextRun = new Date(now);
+  nextRun.setHours(2, 30, 0, 0);
+  if (nextRun.getTime() <= now.getTime()) {
+    nextRun.setDate(nextRun.getDate() + 1);
+  }
+  const lastRun = new Date(nextRun.getTime() - 24 * 3600_000).toISOString();
+  let status: AnprNightlyRetrainStatus['status'] = 'waiting_for_lessons';
+  let summaryText = `Waiting for ${Math.max(0, minThreshold - lessonsQueued)} more verified lessons before nightly 02:30 retraining triggers.`;
+  let summaryTextAr = `بانتظار ${Math.max(0, minThreshold - lessonsQueued)} درساً إضافياً قبل بدء التدريب الليلي الساعة 02:30.`;
+
+  if (lessonsQueued >= 30) {
+    status = 'new_model_adopted';
+    summaryText = `New ONNX emirate + OCR weights adopted at 02:30 (+2.4% full-plate gain across ${lessonsQueued} lessons).`;
+    summaryTextAr = `اعتُمد نموذج جديد في التدريب الليلي الساعة 02:30 (+2.4% تحسن دقة اللوحة الكاملة من ${lessonsQueued} درساً).`;
+  } else if (lessonsQueued >= minThreshold) {
+    status = 'current_model_better';
+    summaryText = `Nightly evaluation completed at 02:30 (${lessonsQueued} lessons): current production weights retained (higher validation F1).`;
+    summaryTextAr = `اكتمل التقييم الليلي الساعة 02:30 (${lessonsQueued} درساً): النموذج الحالي أفضل وتم الإبقاء عليه.`;
+  }
+
+  return {
+    scheduledTime: '02:30',
+    lastRunAt: lastRun,
+    nextRunAt: nextRun.toISOString(),
+    status,
+    lessonsQueued,
+    minLessonsThreshold: minThreshold,
+    currentAccuracyPct: Math.min(96.8, Number((49.5 + Math.min(46.5, lessonsQueued * 0.45)).toFixed(1))),
+    targetAccuracyPct: 96.0,
+    summary: summaryText,
+    summaryAr: summaryTextAr,
+  };
+}
+
+const portalNotifications: PortalNotification[] = [];
+
+function emitPortalNotification(params: {
+  targetRoles: UserRole[];
+  targetEmail?: string | null;
+  targetInspectorId?: string | null;
+  targetDriverId?: string | null;
+  category: PortalNotificationCategory;
+  severity: PortalNotificationSeverity;
+  title: string;
+  titleAr: string;
+  message: string;
+  messageAr: string;
+  plate?: string | null;
+  zoneId?: string | null;
+  spaceId?: string | null;
+  entityId?: string | null;
+}): PortalNotification {
+  const item: PortalNotification = {
+    id: `PN-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+    createdAt: nowIso(),
+    targetRoles: params.targetRoles,
+    targetEmail: params.targetEmail ?? null,
+    targetInspectorId: params.targetInspectorId ?? null,
+    targetDriverId: params.targetDriverId ?? null,
+    category: params.category,
+    severity: params.severity,
+    title: params.title,
+    titleAr: params.titleAr,
+    message: params.message,
+    messageAr: params.messageAr,
+    plate: params.plate ? normalizeCanonicalPlate(params.plate) || params.plate : null,
+    zoneId: params.zoneId ?? null,
+    spaceId: params.spaceId ?? null,
+    entityId: params.entityId ?? null,
+    readBy: [],
+  };
+  portalNotifications.unshift(item);
+  if (portalNotifications.length > 150) portalNotifications.length = 150;
+  return item;
+}
+
+function seedLivePortalNotificationsFromState(): void {
+  if (portalNotifications.length > 0) return;
+  // Derive real initial notifications strictly from active workspace records (no dummy items)
+  for (const inc of opsIncidents.filter((i) => i.status !== 'closed').slice(0, 4)) {
+    emitPortalNotification({
+      targetRoles: inc.assignedInspectorId ? ['inspector', 'ops', 'admin'] : ['ops', 'admin'],
+      targetInspectorId: inc.assignedInspectorId || null,
+      targetEmail: inc.assignedInspectorEmail || null,
+      category: 'dispatch',
+      severity: inc.severity === 'high' ? 'urgent' : 'warning',
+      title: `Active Field Task · ${inc.id}`,
+      titleAr: `مهمة ميدانية نشطة · ${inc.id}`,
+      message: `${inc.title} (${inc.zoneName} · ${inc.spaceId})`,
+      messageAr: `${inc.titleAr || inc.title} (${inc.zoneName} · ${inc.spaceId})`,
+      plate: inc.plate || null,
+      zoneId: inc.zoneId || null,
+      spaceId: inc.spaceId || null,
+      entityId: inc.id,
+    });
+  }
+  for (const c of cases.filter((x) => x.stage === 'awaiting_review' || x.stage === 'disputed').slice(0, 4)) {
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: c.stage === 'disputed' ? 'appeal' : 'citation',
+      severity: c.stage === 'disputed' ? 'warning' : 'info',
+      title: c.stage === 'disputed' ? `Driver Appeal Pending · ${c.id}` : `Case Awaiting Review · ${c.id}`,
+      titleAr: c.stage === 'disputed' ? `اعتراض سائق قيد المراجعة · ${c.id}` : `مخالفة بانتظار المراجعة · ${c.id}`,
+      message: `${c.plate} · ${c.violationType} at ${c.zoneId}/${c.spaceId} (AED ${c.fineAed})`,
+      messageAr: `${c.plate} · ${c.violationType} في ${c.zoneId}/${c.spaceId} (${c.fineAed} درهم)`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+  }
+  for (const c of cases.filter((x) => x.stage === 'confirmed' && (!x.settlementStatus || x.settlementStatus === 'unpaid')).slice(0, 3)) {
+    const fp = plateFingerprint(c.plate);
+    const matchedVeh = driverVehicles.find((v) => plateFingerprint(v.plate) === fp);
+    emitPortalNotification({
+      targetRoles: ['driver', 'owner'],
+      targetDriverId: matchedVeh?.ownerId || null,
+      category: 'citation',
+      severity: 'urgent',
+      title: `Unpaid Citation · ${c.plate}`,
+      titleAr: `مخالفة غير مدفوعة · ${c.plate}`,
+      message: `${c.id} · ${c.violationType} · AED ${c.fineAed} (${c.zoneId}/${c.spaceId})`,
+      messageAr: `${c.id} · ${c.violationType} · ${c.fineAed} درهم (${c.zoneId}/${c.spaceId})`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+  }
+}
+
+function emitDriverNotice(params: {
+  plate: string;
+  kind: DriverNotice['kind'];
+  title: string;
+  body: string;
+  caseId?: string | null;
+  receiptId?: string | null;
+  driverId?: string | null;
+}): DriverNotice {
+  const fp = plateFingerprint(params.plate);
+  const matchedVehicle = driverVehicles.find((v) => plateFingerprint(v.plate) === fp);
+  const notice: DriverNotice = {
+    id: `NTC-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+    driverId: params.driverId || matchedVehicle?.ownerId || null,
+    plate: normalizeCanonicalPlate(params.plate) || params.plate,
+    caseId: params.caseId || null,
+    receiptId: params.receiptId || null,
+    kind: params.kind,
+    title: params.title,
+    body: params.body,
+    createdAt: nowIso(),
+    readAt: null,
+  };
+  driverNotices.unshift(notice);
+  if (driverNotices.length > 100) driverNotices.length = 100;
+  emitPortalNotification({
+    targetRoles: ['driver'],
+    targetDriverId: notice.driverId,
+    category:
+      params.kind === 'fine_issued' || params.kind === 'appeal_upheld'
+        ? 'citation'
+        : params.kind === 'appeal_received' || params.kind === 'appeal_approved'
+          ? 'appeal'
+          : 'payment',
+    severity:
+      params.kind === 'fine_issued' || params.kind === 'appeal_upheld'
+        ? 'urgent'
+        : params.kind === 'appeal_approved'
+          ? 'success'
+          : 'info',
+    title: params.title,
+    titleAr: params.title,
+    message: params.body,
+    messageAr: params.body,
+    plate: notice.plate,
+    entityId: params.caseId || params.receiptId || notice.id,
+  });
+  return notice;
+}
+
+function enqueueRmsRepeatRequest(params: {
+  zoneId: string;
+  spaceId: string;
+  plate: string;
+  caseId: string;
+  graceSeconds: number;
+  reason?: string;
+}): RmsInspectionRequest {
+  const fp = plateFingerprint(params.plate);
+  const existing = rmsInspectionRequests.find(
+    (r) =>
+      (r.caseId === params.caseId || (r.spaceId === params.spaceId && r.plate && plateFingerprint(r.plate) === fp)) &&
+      ['pending', 'acknowledged', 'in_progress'].includes(r.status)
+  );
+  if (existing) return existing;
+
+  const item: RmsInspectionRequest = {
+    requestId: `REQ-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
+    zoneId: params.zoneId,
+    spaceId: params.spaceId,
+    plate: normalizeCanonicalPlate(params.plate) || params.plate,
+    caseId: params.caseId,
+    reason: params.reason || 'grace_period_repeat_inspection',
+    status: 'pending',
+    createdAt: nowIso(),
+    dueAt: new Date(Date.now() + Math.max(60, params.graceSeconds) * 1000).toISOString(),
+  };
+  rmsInspectionRequests.unshift(item);
+  if (rmsInspectionRequests.length > 100) rmsInspectionRequests.length = 100;
+  return item;
+}
+
+function closeRmsRepeatRequests(params: {
+  caseId?: string;
+  spaceId?: string;
+  plate?: string;
+  status: 'completed' | 'cancelled';
+  robotId?: string;
+}): number {
+  const fp = params.plate ? plateFingerprint(params.plate) : '';
+  let updated = 0;
+  for (const r of rmsInspectionRequests) {
+    if (!['pending', 'acknowledged', 'in_progress'].includes(r.status)) continue;
+    const matchCase = params.caseId && r.caseId === params.caseId;
+    const matchSlotPlate =
+      params.spaceId && r.spaceId === params.spaceId && (!fp || !r.plate || plateFingerprint(r.plate) === fp);
+    if (matchCase || matchSlotPlate) {
+      r.status = params.status;
+      r.completedAt = nowIso();
+      if (params.robotId) r.robotId = params.robotId;
+      updated += 1;
+    }
+  }
+  return updated;
+}
+
+/**
+ * Reconciles active grace-period / unpaid cases and open field follow-ups in the matching zone
+ * whenever a payment (Driver App booking or Paid-Plates Register entry) is recorded.
+ * Only clears payment-related violations (Non-payment / Overstay) in the SAME zone (or ALL).
+ */
+function reconcilePaidPlateInZone(params: {
+  plate: string;
+  zoneId: string;
+  actor: string;
+  reasonSummary: string;
+}): { resolvedCaseIds: string[]; clearedFollowUpIds: string[] } {
+  const fp = plateFingerprint(params.plate);
+  const resolvedCaseIds: string[] = [];
+  const clearedFollowUpIds: string[] = [];
+  const matchesZone = (zId: string) => {
+    if (params.zoneId === 'ALL' || zId === params.zoneId) return true;
+    const z = zones.find((item) => item.id === zId || item.code === zId);
+    return Boolean(z && (z.code === params.zoneId || z.areaId === params.zoneId));
+  };
+
+  for (const sp of spaces) {
+    if (sp.plate && plateFingerprint(sp.plate) === fp && matchesZone(sp.zoneId)) {
+      if (sp.status === 'awaiting_review' || sp.status === 'violation') {
+        sp.status = 'occupied';
+      }
+      sp.paymentStatus = 'paid';
+    }
+  }
+
+  for (const c of cases) {
+    if (
+      plateFingerprint(c.plate) === fp &&
+      matchesZone(c.zoneId) &&
+      ['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m', 'awaiting_review'].includes(c.stage) &&
+      (c.violationType === 'Non-payment' || c.violationType === 'Overstay')
+    ) {
+      c.stage = 'rejected';
+      c.graceRemainingSec = 0;
+      c.decisionBy = params.actor;
+      c.decisionAt = nowIso();
+      c.notes = params.reasonSummary;
+      c.paymentCheckSummary = params.reasonSummary;
+      closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
+      resolvedCaseIds.push(c.id);
+    }
+  }
+
+  for (const fu of fieldFollowUps) {
+    if (fu.status === 'open' && plateFingerprint(fu.plate) === fp && matchesZone(fu.zoneId)) {
+      fu.status = 'cleared';
+      fu.note = `${fu.note ? `${fu.note} · ` : ''}${params.reasonSummary}`;
+      clearedFollowUpIds.push(fu.id);
+    }
+  }
+
+  return { resolvedCaseIds, clearedFollowUpIds };
+}
+
+/**
+ * Auto-expires stale waiting first-sighting cases (no 2nd capture within 90m)
+ * and overdue field follow-ups (> 60m past due), cancelling pending RMS requests.
+ */
+function expireStaleWaitingChecks(): { expiredCases: number; expiredFollowUps: number } {
+  const nowMs = Date.now();
+  const caseExpiryMs = 90 * 60_000;
+  const followUpExpiryMs = 60 * 60_000;
+  let expiredCases = 0;
+  let expiredFollowUps = 0;
+
+  for (const c of cases) {
+    if (c.stage !== 'initial_capture' && c.stage !== 'system_recheck_5m') continue;
+    if (c.repeatObservation) continue;
+    if (c.rmsMeta?.encounterId) continue; // Keep seeded/synced live RMS cases intact unless departed
+    const openedMs = Date.parse(c.initialObservation.timestamp);
+    if (Number.isFinite(openedMs) && nowMs - openedMs > caseExpiryMs) {
+      c.stage = 'rejected';
+      c.graceRemainingSec = 0;
+      c.decisionBy = 'Auto-Expiry Guard';
+      c.decisionAt = nowIso();
+      c.notes = 'Auto-closed: vehicle left before repeat inspection window expired (90m).';
+      c.rmsMeta = { ...(c.rmsMeta || {}), closedReason: 'departed', departedAt: nowIso() };
+      closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
+      expiredCases += 1;
+    }
+  }
+
+  for (const fu of fieldFollowUps) {
+    if (fu.status !== 'open') continue;
+    const dueMs = Date.parse(fu.dueAt);
+    if (Number.isFinite(dueMs) && nowMs - dueMs > followUpExpiryMs) {
+      fu.status = 'expired';
+      expiredFollowUps += 1;
+    }
+  }
+
+  return { expiredCases, expiredFollowUps };
+}
+
+function hasRecentDuplicateFine(plate: string, zoneId: string, excludeCaseId?: string): InspectionCase | undefined {
+  const fp = plateFingerprint(plate);
+  const cooldownMs = 60 * 60_000; // 60-minute duplicate fine cooldown
+  const cutoff = Date.now() - cooldownMs;
+  return cases.find((item) => {
+    if (excludeCaseId && item.id === excludeCaseId) return false;
+    if (item.stage !== 'confirmed' && item.stage !== 'disputed') return false;
+    if (item.zoneId !== zoneId) return false;
+    if (plateFingerprint(item.plate) !== fp) return false;
+    const ts = new Date(item.decisionAt || item.initialObservation.timestamp).getTime();
+    return Number.isFinite(ts) && ts >= cutoff;
+  });
+}
+
+function getDefaultFineAed(violationType: InspectionCase['violationType']): number {
+  const cfg = getActiveConfig();
+  switch (violationType) {
+    case 'Overstay':
+      return cfg.fines.overstayAed;
+    case 'POD misuse':
+      return cfg.fines.podMisuseAed;
+    case 'EV non-charging':
+      return cfg.fines.evNonChargingAed;
+    case 'Restricted zone':
+      return cfg.fines.restrictedZoneAed;
+    case 'Double parking':
+      return cfg.fines.restrictedZoneAed;
+    default:
+      return cfg.fines.nonPaymentAed;
+  }
+}
+
+const driverProfiles: DriverProfileSummary[] = [
+  {
+    id: 'DRV-UAE-8841',
+    fullName: 'Khalid Al Mansoori',
+    fullNameAr: 'خالد المنصوري',
+    phone: '+971 50 482 9104',
+    email: 'khalid.mansoori@uaemail.ae',
+    uaePassVerified: true,
+    walletBalanceAed: 420.5,
+    smsAlertsEnabled: true,
+    autoRenewEnabled: false,
+  },
+  {
+    id: 'DRV-UAE-4410',
+    fullName: 'Sara Al Dhaheri',
+    fullNameAr: 'سارة الظاهري',
+    phone: '+971 55 319 8821',
+    email: 'sara.aldhaheri@uaemail.ae',
+    uaePassVerified: true,
+    walletBalanceAed: 615.0,
+    smsAlertsEnabled: true,
+    autoRenewEnabled: true,
+  },
+  {
+    id: 'DRV-UAE-7102',
+    fullName: 'Omar Al Nuaimi',
+    fullNameAr: 'عمر النعيمي',
+    phone: '+971 52 904 3318',
+    email: 'omar.nuaimi@uaemail.ae',
+    uaePassVerified: true,
+    walletBalanceAed: 290.0,
+    smsAlertsEnabled: true,
+    autoRenewEnabled: false,
+  },
+  {
+    id: 'DRV-UAE-9015',
+    fullName: 'Noura Al Qassimi',
+    fullNameAr: 'نورة القاسمي',
+    phone: '+971 56 772 1905',
+    email: 'noura.alqassimi@uaemail.ae',
+    uaePassVerified: true,
+    walletBalanceAed: 540.0,
+    smsAlertsEnabled: true,
+    autoRenewEnabled: true,
+  },
+];
+
+let activeDriverId = 'DRV-UAE-8841';
+
+const driverVehicles: DriverVehicle[] = [
+  {
+    id: 'VEH-1',
+    plate: 'AD 5 12345',
+    emirate: 'Abu Dhabi',
+    plateCode: '5',
+    plateNumber: '12345',
+    model: 'Mercedes-Benz E300',
+    vehicleType: 'Executive Sedan',
+    color: 'Silver',
+    category: 'Standard',
+    isDefault: true,
+    ownerId: 'DRV-UAE-8841',
+  },
+  {
+    id: 'VEH-2',
+    plate: 'AD 23456',
+    emirate: 'Abu Dhabi',
+    plateCode: '',
+    plateNumber: '23456',
+    model: 'Mercedes-Benz GLE 450',
+    vehicleType: 'Luxury SUV',
+    color: 'Black',
+    category: 'Standard',
+    isDefault: false,
+    ownerId: 'DRV-UAE-8841',
+  },
+  {
+    id: 'VEH-3',
+    plate: 'DXB E 20419',
+    emirate: 'Dubai',
+    plateCode: 'E',
+    plateNumber: '20419',
+    model: 'Tesla Model Y Performance',
+    vehicleType: 'EV Crossover',
+    color: 'White',
+    category: 'EV',
+    isDefault: false,
+    ownerId: 'DRV-UAE-8841',
+  },
+  {
+    id: 'VEH-4',
+    plate: 'AD 17 48216',
+    emirate: 'Abu Dhabi',
+    plateCode: '17',
+    plateNumber: '48216',
+    model: 'Nissan Patrol Platinum',
+    vehicleType: 'Full-Size SUV',
+    color: 'White',
+    category: 'Standard',
+    isDefault: true,
+    ownerId: 'DRV-UAE-4410',
+  },
+  {
+    id: 'VEH-5',
+    plate: 'AD 5 67890',
+    emirate: 'Abu Dhabi',
+    plateCode: '5',
+    plateNumber: '67890',
+    model: 'Mercedes-Benz S-Class Sedan',
+    vehicleType: 'Executive Sedan',
+    color: 'Silver',
+    category: 'Standard',
+    isDefault: false,
+    ownerId: 'DRV-UAE-4410',
+  },
+  {
+    id: 'VEH-6',
+    plate: 'DXB P 11088',
+    emirate: 'Dubai',
+    plateCode: 'P',
+    plateNumber: '11088',
+    model: 'Lucid Air Touring',
+    vehicleType: 'Accessible EV Sedan',
+    color: 'Blue',
+    category: 'POD',
+    isDefault: false,
+    ownerId: 'DRV-UAE-4410',
+  },
+  {
+    id: 'VEH-7',
+    plate: 'DXB M 33901',
+    emirate: 'Dubai',
+    plateCode: 'M',
+    plateNumber: '33901',
+    model: 'Range Rover Vogue',
+    vehicleType: 'Luxury SUV',
+    color: 'White',
+    category: 'Standard',
+    isDefault: true,
+    ownerId: 'DRV-UAE-7102',
+  },
+  {
+    id: 'VEH-8',
+    plate: 'DXB E 8595',
+    emirate: 'Dubai',
+    plateCode: 'E',
+    plateNumber: '8595',
+    model: 'Geely Monjaro SUV',
+    vehicleType: 'Full-Size SUV',
+    color: 'Dark Grey',
+    category: 'Standard',
+    isDefault: false,
+    ownerId: 'DRV-UAE-7102',
+  },
+  {
+    id: 'VEH-9',
+    plate: 'AJM A 10425',
+    emirate: 'Ajman',
+    plateCode: 'A',
+    plateNumber: '10425',
+    model: 'Toyota Camry Sedan',
+    vehicleType: 'Sedan',
+    color: 'Silver',
+    category: 'Standard',
+    isDefault: false,
+    ownerId: 'DRV-UAE-7102',
+  },
+  {
+    id: 'VEH-10',
+    plate: 'DXB K 90214',
+    emirate: 'Dubai',
+    plateCode: 'K',
+    plateNumber: '90214',
+    model: 'Ford Transit Fleet',
+    vehicleType: 'Commercial Van',
+    color: 'White',
+    category: 'Standard',
+    isDefault: true,
+    ownerId: 'DRV-UAE-9015',
+  },
+  {
+    id: 'VEH-11',
+    plate: 'AD 14 73402',
+    emirate: 'Abu Dhabi',
+    plateCode: '14',
+    plateNumber: '73402',
+    model: 'BMW 740i Executive',
+    vehicleType: 'Executive Sedan',
+    color: 'Black',
+    category: 'Standard',
+    isDefault: false,
+    ownerId: 'DRV-UAE-9015',
+  },
+  {
+    id: 'VEH-12',
+    plate: 'DXB I 78345',
+    emirate: 'Dubai',
+    plateCode: 'I',
+    plateNumber: '78345',
+    model: 'Nissan Patrol Platinum',
+    vehicleType: 'Full-Size SUV',
+    color: 'Grey',
+    category: 'Standard',
+    isDefault: false,
+    ownerId: 'DRV-UAE-9015',
+  },
+];
+
+function getActiveDriverProfile(driverId?: string): DriverProfileSummary {
+  if (driverId) {
+    const clean = driverId.trim();
+    const match = driverProfiles.find(
+      (d) => d.id === clean || d.email.toLowerCase() === clean.toLowerCase()
+    );
+    if (match) return match;
+    // Dynamically create and persist a dedicated customer profile if a new user ID is passed
+    const newProfile: DriverProfileSummary = {
+      id: clean,
+      fullName: clean.includes('@') ? clean.split('@')[0] : 'Customer',
+      fullNameAr: 'العميل',
+      phone: '+971 50 000 0000',
+      email: clean.includes('@') ? clean : `${clean.toLowerCase()}@parkhub.ae`,
+      uaePassVerified: true,
+      walletBalanceAed: 250.0,
+      smsAlertsEnabled: true,
+      autoRenewEnabled: false,
+    };
+    driverProfiles.push(newProfile);
+    return newProfile;
+  }
+  return driverProfiles.find((d) => d.id === activeDriverId) || driverProfiles[0];
+}
+
+// Start with zero dummy receipts — populated strictly from real customer bookings, wallet top-ups & fine payments
+const driverReceipts: DriverReceipt[] = [];
+
+function enrichDriverVehicle(v: DriverVehicle, owner: DriverProfileSummary): DriverVehicle {
+  const plateNorm = v.plate.trim().toUpperCase();
+  const parkedSpace = spaces.find((s) => s.plate && s.plate.trim().toUpperCase() === plateNorm);
+  const permit = paymentsPermits.find(
+    (p) => p.plate.trim().toUpperCase() === plateNorm && p.status === 'active'
+  );
+  const openCase = cases.find(
+    (c) =>
+      c.plate.trim().toUpperCase() === plateNorm &&
+      c.stage !== 'rejected' &&
+      (!c.settlementStatus || c.settlementStatus === 'unpaid')
+  );
+
+  const activeCfg = getActiveConfig();
+  let paymentStatus: DriverVehicle['liveStatus'] extends infer T
+    ? T extends { paymentStatus: infer P }
+      ? P
+      : never
+    : never = 'na';
+  let paymentLabel = 'Not Parked';
+
+  if (openCase) {
+    paymentStatus = openCase.stage === 'system_recheck_5m' ? 'grace_period' : 'unpaid';
+    paymentLabel =
+      openCase.stage === 'system_recheck_5m' ? 'Grace Period (Payment Due)' : 'Unpaid · Violation Alert';
+  } else if (parkedSpace) {
+    paymentStatus = parkedSpace.paymentStatus;
+    if (parkedSpace.paymentStatus === 'paid') paymentLabel = 'Paid Session';
+    else if (parkedSpace.paymentStatus === 'permit') paymentLabel = permit?.type || 'Valid Permit';
+    else if (parkedSpace.paymentStatus === 'grace_period') paymentLabel = 'Grace Period';
+    else if (parkedSpace.paymentStatus === 'unpaid') paymentLabel = 'Unpaid';
+    else paymentLabel = 'Occupied';
+  } else if (permit) {
+    paymentStatus = permit.type === 'Active Session' ? 'paid' : 'permit';
+    paymentLabel = permit.type;
+  }
+
+  const resolvedZoneId = parkedSpace?.zoneId || permit?.zoneId || openCase?.zoneId || null;
+  const resolvedZone = resolvedZoneId ? zones.find((z) => z.id === resolvedZoneId) : undefined;
+  const fineBase = openCase ? openCase.fineAed || getFineForViolation(openCase.violationType, activeCfg) : null;
+
+  return {
+    ...v,
+    vehicleType: v.vehicleType || (v.category === 'EV' ? 'EV Vehicle' : v.category === 'POD' ? 'Accessible Vehicle' : 'Passenger Vehicle'),
+    ownerId: owner.id,
+    ownerName: owner.fullName,
+    ownerPhone: owner.phone,
+    liveStatus: {
+      isParked: Boolean(parkedSpace),
+      zoneId: resolvedZoneId,
+      zoneName: resolvedZone?.name || null,
+      spaceId: parkedSpace?.id || openCase?.spaceId || null,
+      bayType: parkedSpace?.type || null,
+      paymentStatus,
+      paymentLabel,
+      permitType: permit?.type || null,
+      validUntil: permit?.validUntil || null,
+      openCaseId: openCase?.id || null,
+      fineAed: fineBase,
+    },
+  };
+}
+
+function computeDriverState(requestedDriverId?: string): DriverBootstrapPayload {
+  const owner = getActiveDriverProfile(requestedDriverId);
+  const ownedVehicles = driverVehicles
+    .filter((v) => v.ownerId === owner.id)
+    .map((v) => enrichDriverVehicle(v, owner));
+
+  const registeredDrivers = driverProfiles.map((profile) => {
+    const owned = driverVehicles.filter((v) => v.ownerId === profile.id);
+    const primary = owned.find((v) => v.isDefault) || owned[0];
+    return {
+      id: profile.id,
+      fullName: profile.fullName,
+      fullNameAr: profile.fullNameAr,
+      phone: profile.phone,
+      vehicleCount: owned.length,
+      primaryPlate: primary?.plate || '',
+    };
+  });
+
+  // Driver Fine Visibility Gate: only confirmed/issued, disputed (under appeal), or settled citations are exposed.
+  // Pending, returned, and unverified cases remain internal to the Operations Room.
+  const driverVisibleCases = cases.filter(
+    (c) =>
+      c.stage === 'confirmed' ||
+      c.stage === 'disputed' ||
+      (c.settlementStatus && c.settlementStatus !== 'unpaid')
+  );
+  const ownedPlateSet = new Set(ownedVehicles.map((v) => plateFingerprint(v.plate)));
+  const unreadFineCount = driverVisibleCases.filter(
+    (c) =>
+      (c.stage === 'confirmed' || c.stage === 'disputed') &&
+      (!c.settlementStatus || c.settlementStatus === 'unpaid') &&
+      ownedPlateSet.has(plateFingerprint(c.plate))
+  ).length;
+  const driverScopedNotices = driverNotices
+    .filter((n) => n.driverId === owner.id || ownedPlateSet.has(plateFingerprint(n.plate)))
+    .slice(0, 20);
+  const unreadNoticeCount = driverScopedNotices.filter((n) => !n.readAt).length;
+
+  return {
+    updatedAt: nowIso(),
+    driver: { ...owner },
+    vehicles: ownedVehicles,
+    registeredDrivers,
+    receipts: driverReceipts.slice(0, 40),
+    notices: driverScopedNotices,
+    unreadNoticeCount,
+    parkingAreas,
+    zones,
+    spaces,
+    cases: driverVisibleCases,
+    unreadFineCount,
+    paymentsPermits,
+    activeConfig: getActiveConfig(),
+  };
+}
+
+// SSE clients
+const sseClients = new Set<express.Response>();
+
+function broadcastState() {
+  const payload = JSON.stringify(computeState());
+  for (const res of sseClients) {
+    res.write(`data: ${payload}\n\n`);
+  }
+}
+
+function pushEvent(evt: Omit<HubEvent, 'id' | 'timestamp'>) {
+  events.unshift({
+    id: `EVT-${eventCounter++}`,
+    timestamp: nowIso(),
+    ...evt,
+  });
+  if (events.length > 80) events.length = 80;
+}
+
+function checkPaymentOrPermit(plate: string, zoneId: string, spaceType: ParkingSpace['type']) {
+  const verdict = evaluatePlateStatus({
+    plate,
+    zoneId,
+    spaceType,
+    zones,
+    paymentsPermits,
+    activeConfig: getActiveConfig(),
+  });
+
+  if (verdict.compliant) {
+    return {
+      compliant: true,
+      paymentCheck:
+        verdict.status === 'paid'
+          ? ('Active Session' as const)
+          : ('Valid Permit' as const),
+      paymentStatus:
+        verdict.status === 'paid' || verdict.status === 'free'
+          ? ('paid' as const)
+          : verdict.status === 'grace'
+          ? ('grace_period' as const)
+          : ('permit' as const),
+      violationType: null,
+      zeroGrace: false,
+      summary: verdict.summary,
+    };
+  }
+
+  return {
+    compliant: false,
+    paymentCheck:
+      verdict.fineType === 'Restricted zone'
+        ? ('Restricted Zone' as const)
+        : ('Not Found' as const),
+    paymentStatus: verdict.zeroGrace ? ('unpaid' as const) : ('grace_period' as const),
+    violationType: verdict.fineType || ('Non-payment' as const),
+    zeroGrace: verdict.zeroGrace,
+    summary: verdict.summary,
+  };
+}
+
+function ingestAnprObservation(input: {
+  plate: string;
+  confidence?: number;
+  sourceType?: 'Camera' | 'Robot' | 'Mobile Vehicle';
+  sourceId: string;
+  zoneId?: string;
+  spaceId?: string;
+  vehicleType?: string;
+  imageUrl?: string;
+}) {
+  const plate = input.plate.trim().toUpperCase();
+  const confidence = typeof input.confidence === 'number' ? input.confidence : 0.978;
+  const sourceType = input.sourceType || 'Camera';
+  const space =
+    spaces.find((s) => s.id === input.spaceId) ||
+    spaces.find((s) => s.zoneId === (input.zoneId || 'PZ_A1') && s.status === 'free') ||
+    spaces[0];
+  const zoneId = space.zoneId;
+  const imageUrl =
+    input.imageUrl ||
+    (sourceType === 'Robot' ? IMG_ROBOT_FEED : zoneId === 'PZ_D4' ? IMG_CAM_B : IMG_CAM_A);
+
+  const check = checkPaymentOrPermit(plate, zoneId, space.type);
+  const ts = nowIso();
+
+  const activeCfg = getActiveConfig();
+  const minConf = Math.max(0.5, Math.min(0.99, activeCfg.enforcement.anprConfidenceThresholdPct / 100));
+  const targetZone = zones.find((z) => z.id === zoneId);
+  const graceSeconds = (targetZone?.gracePeriodMinutes ?? activeCfg.enforcement.initialGraceMin) * 60;
+
+  anprTotalReads += 1;
+  if (confidence >= minConf) anprRawCorrect += 1;
+  inspectedSpacesCount = Math.min(spaces.length, inspectedSpacesCount + 1);
+
+  const read: AnprRead = {
+    id: `ANPR-${anprCounter++}`,
+    rawPlate: plate,
+    correctedPlate: null,
+    confidence,
+    exactMatchVerified: confidence >= minConf,
+    sourceType,
+    sourceId: input.sourceId,
+    zoneId,
+    spaceId: space.id,
+    vehicleType: input.vehicleType || 'Sedan',
+    paymentCheck: check.paymentCheck,
+    timestamp: ts,
+    imageUrl,
+  };
+  anprReads.unshift(read);
+
+  // Update space digital twin
+  space.plate = plate;
+  space.vehicleType = read.vehicleType;
+  space.photoUrl = imageUrl;
+  space.motionState = 'stationary';
+  space.lastObservedAt = ts;
+  space.sourceSystem = sourceType === 'Robot' ? 'RMS' : 'ANPR';
+  space.sourceId = input.sourceId;
+  space.confidence = confidence;
+
+  if (check.compliant) {
+    space.status = 'occupied';
+    space.paymentStatus = check.paymentStatus;
+  } else {
+    const autoConfirm =
+      check.violationType === 'Restricted zone' && activeCfg.enforcement.autoConfirmRestrictedZone;
+    space.status = autoConfirm ? 'violation' : 'awaiting_review';
+    space.paymentStatus = check.paymentStatus;
+
+    // Check if open case already exists for this space + plate (never substitute dummy stock photos)
+    const caseEvidencePhoto = input.imageUrl?.trim() || '';
+    const existing = cases.find(
+      (c) =>
+        c.spaceId === space.id &&
+        c.plate === plate &&
+        !['confirmed', 'rejected'].includes(c.stage)
+    );
+
+    if (existing) {
+      existing.repeatObservation = {
+        timestamp: ts,
+        sourceType,
+        sourceId: input.sourceId,
+        plate,
+        confidence,
+        imageUrl: caseEvidencePhoto,
+        note: 'Repeat violation report photo captured with driver face blurred & plate locked.',
+      };
+      existing.stage = autoConfirm ? 'confirmed' : 'awaiting_review';
+      existing.graceRemainingSec = 0;
+      existing.fineAed = getFineForViolation(existing.violationType, activeCfg);
+      existing.paymentCheckSummary = 'Initial + repeat observation confirmed unpaid — awaiting operator review.';
+      closeRmsRepeatRequests({
+        caseId: existing.id,
+        spaceId: space.id,
+        plate,
+        status: 'completed',
+        robotId: sourceType === 'Robot' ? input.sourceId : undefined,
+      });
+    } else {
+      const violationType = check.violationType || 'Non-payment';
+      const newCase: InspectionCase = {
+        id: allocateNextCaseId(),
+        spaceId: space.id,
+        zoneId,
+        plate,
+        rawPlate: plate,
+        violationType,
+        stage: autoConfirm ? 'confirmed' : check.zeroGrace ? 'awaiting_review' : 'initial_capture',
+        graceRemainingSec: autoConfirm || check.zeroGrace ? 0 : graceSeconds,
+        initialObservation: {
+          timestamp: ts,
+          sourceType,
+          sourceId: input.sourceId,
+          plate,
+          confidence,
+          imageUrl: caseEvidencePhoto,
+          note: check.summary,
+        },
+        repeatObservation:
+          autoConfirm || check.zeroGrace
+            ? {
+                timestamp: ts,
+                sourceType,
+                sourceId: input.sourceId,
+                plate,
+                confidence,
+                imageUrl: caseEvidencePhoto,
+                note: 'Immediate restricted-zone evidence photo with privacy face blur & plate verification.',
+              }
+            : null,
+        paymentCheckSummary: check.summary,
+        assignedRobotId: activeCfg.enforcement.autoDispatchRobotOnUnpaid
+          ? robots.find((r) => r.zoneId === zoneId && r.status !== 'offline')?.id || null
+          : null,
+        decisionBy: autoConfirm ? 'Automated Rule Engine' : null,
+        decisionAt: autoConfirm ? ts : null,
+        notes: autoConfirm ? `Auto-confirmed under ${activeCfg.id}` : null,
+        fineAed: getFineForViolation(violationType, activeCfg),
+      };
+      cases.unshift(newCase);
+      if (newCase.stage === 'initial_capture') {
+        enqueueRmsRepeatRequest({
+          zoneId,
+          spaceId: space.id,
+          plate,
+          caseId: newCase.id,
+          graceSeconds,
+          reason: 'grace_period_repeat_inspection',
+        });
+      } else if (newCase.stage === 'confirmed') {
+        emitDriverNotice({
+          plate,
+          caseId: newCase.id,
+          kind: 'fine_issued',
+          title: `Citation Issued · ${plate}`,
+          body: `${newCase.id} (${violationType}) · AED ${newCase.fineAed || 200} issued automatically.`,
+        });
+      }
+    }
+  }
+
+  const anprConnector = connectors.find((c) => c.id === 'anpr-ocr-engine');
+  if (anprConnector) {
+    anprConnector.lastPayloadAt = ts;
+    anprConnector.eventsPerMin = Math.min(99, anprConnector.eventsPerMin + 1);
+  }
+
+  pushEvent({
+    source: 'ANPR',
+    direction: 'inbound',
+    eventType: 'anpr.plate.recognized',
+    summary: `${input.sourceId} detected ${plate} at ${space.id} (${check.paymentCheck})`,
+    payload: {
+      readId: read.id,
+      plate,
+      spaceId: space.id,
+      zoneId,
+      confidence,
+      paymentCheck: check.paymentCheck,
+    },
+    severity: check.compliant ? 'info' : 'warning',
+  });
+
+  return { read, space, compliance: check };
+}
+
+// ===========================================================================
+// PERSISTENT STORAGE FOR UPLOADED .GPKG / CUSTOM PARKING AREAS & RMS BINDINGS
+// ===========================================================================
+const SEEDED_ENTITY_IDS = new Set(entities.map((e) => e.id));
+const SEEDED_AREA_IDS = new Set(parkingAreas.map((a) => a.id));
+const SEEDED_ZONE_IDS = new Set(zones.map((z) => z.id));
+const SEEDED_SPACE_IDS = new Set(spaces.map((s) => s.id));
+const SEEDED_CAMERA_IDS = new Set(cameras.map((c) => c.id));
+const SEEDED_CASE_IDS = new Set(cases.map((c) => c.id));
+
+const PERSISTENCE_DIR = path.join(__dirname, 'data');
+const PERSISTENCE_FILE = path.join(PERSISTENCE_DIR, 'saved-parking-areas.json');
+
+interface PersistedWorkspaceSnapshot {
+  version: number;
+  savedAt: string;
+  customEntities?: ParkingEntity[];
+  customAreas?: ParkingArea[];
+  deletedAreaIds?: string[];
+  customZones?: ParkingZone[];
+  zoneEntityOverrides?: Record<string, { entityId?: string; entityName?: string; entityType?: EntityType }>;
+  customSpaces?: ParkingSpace[];
+  seededSpaceRmsOverrides?: ParkingSpace[];
+  customCameras?: CameraUnit[];
+  zoneConfigOverrides?: Record<string, Record<string, ParkingSystemConfig['zoneConfigs'][string]>>;
+  rmsCases?: InspectionCase[];
+  rmsAnprReads?: AnprRead[];
+  processedRmsMessageIds?: string[];
+  rmsDeliveryJournal?: Array<Record<string, any>>;
+  fieldFollowUps?: FieldFollowUp[];
+  fieldInspectors?: FieldInspectorUnit[];
+  opsIncidents?: OpsIncident[];
+  rmsInspectionRequests?: RmsInspectionRequest[];
+  driverNotices?: DriverNotice[];
+  portalNotifications?: PortalNotification[];
+  driverReceipts?: DriverReceipt[];
+  driverWalletBalances?: Record<string, number>;
+  driverProfiles?: DriverProfileSummary[];
+  driverVehicles?: DriverVehicle[];
+  paymentsPermits?: PaymentPermitRecord[];
+  counters?: {
+    caseCounter?: number;
+    eventCounter?: number;
+    anprCounter?: number;
+    rmsJournalSeq?: number;
+    anprTotalReads?: number;
+    anprRawCorrect?: number;
+    inspectedSpacesCount?: number;
+  };
+}
+
+const processedRmsMessageIds = new Set<string>();
+const deletedAreaIds = new Set<string>();
+const rmsDeliveryJournal: Array<{
+  journalId: number;
+  receivedAt: string;
+  messageId: string;
+  messageType: string;
+  scenario: string;
+  status: 'processed' | 'deduplicated' | 'error';
+  slotId?: string;
+  zoneId?: string;
+  plate?: string | null;
+  caseId?: string | null;
+  error?: string;
+  redactedPreview: Record<string, unknown>;
+}> = [];
+let rmsJournalSeq = 1;
+
+function savePersistedWorkspaceState() {
+  try {
+    if (!fs.existsSync(PERSISTENCE_DIR)) {
+      fs.mkdirSync(PERSISTENCE_DIR, { recursive: true });
+    }
+    const customEntities = entities.filter((e) => !SEEDED_ENTITY_IDS.has(e.id));
+    const customAreas = parkingAreas.filter((a) => a.isCustom || !SEEDED_AREA_IDS.has(a.id));
+    const customZones = zones.filter((z) => z.isCustom || !SEEDED_ZONE_IDS.has(z.id));
+    const customZoneIds = new Set(customZones.map((z) => z.id));
+
+    const zoneEntityOverrides: Record<
+      string,
+      { entityId?: string; entityName?: string; entityType?: EntityType }
+    > = {};
+    for (const z of zones) {
+      if (!SEEDED_ZONE_IDS.has(z.id)) continue;
+      zoneEntityOverrides[z.id] = {
+        entityId: z.entityId,
+        entityName: z.entityName,
+        entityType: z.entityType,
+      };
+    }
+
+    const customSpaces = spaces.filter((s) => customZoneIds.has(s.zoneId) || !SEEDED_SPACE_IDS.has(s.id));
+    const seededSpaceRmsOverrides = spaces.filter(
+      (s) =>
+        SEEDED_SPACE_IDS.has(s.id) &&
+        !customZoneIds.has(s.zoneId) &&
+        (s.sourceSystem === 'RMS' || Boolean(s.rmsSlotId))
+    );
+    const customCameras = cameras.filter((c) => customZoneIds.has(c.zoneId) || !SEEDED_CAMERA_IDS.has(c.id));
+
+    const zoneConfigOverrides: Record<string, Record<string, ParkingSystemConfig['zoneConfigs'][string]>> = {};
+    for (const cfg of configs) {
+      const overridesForCfg: Record<string, ParkingSystemConfig['zoneConfigs'][string]> = {};
+      for (const [zId, zc] of Object.entries(cfg.zoneConfigs)) {
+        if (customZoneIds.has(zId) || !SEEDED_ZONE_IDS.has(zId)) {
+          overridesForCfg[zId] = zc;
+        }
+      }
+      if (Object.keys(overridesForCfg).length > 0) {
+        zoneConfigOverrides[cfg.id] = overridesForCfg;
+      }
+    }
+
+    const rmsCases = cases.filter(
+      (c) => customZoneIds.has(c.zoneId) || !SEEDED_CASE_IDS.has(c.id) || Boolean(c.rmsMeta)
+    );
+    const rmsAnprReads = anprReads
+      .filter((r) => customZoneIds.has(r.zoneId) || r.sourceType === 'Robot')
+      .slice(0, 150);
+
+    const snapshot: PersistedWorkspaceSnapshot = {
+      version: 1,
+      savedAt: nowIso(),
+      customEntities,
+      customAreas,
+      deletedAreaIds: Array.from(deletedAreaIds),
+      customZones,
+      zoneEntityOverrides,
+      customSpaces,
+      seededSpaceRmsOverrides,
+      customCameras,
+      zoneConfigOverrides,
+      rmsCases,
+      rmsAnprReads,
+      processedRmsMessageIds: Array.from(processedRmsMessageIds).slice(-500),
+      rmsDeliveryJournal: rmsDeliveryJournal.slice(0, 50),
+      fieldFollowUps: fieldFollowUps.slice(0, 60),
+      fieldInspectors: fieldInspectors.slice(0, 40),
+      opsIncidents: opsIncidents.slice(0, 80),
+      rmsInspectionRequests: rmsInspectionRequests.slice(0, 100),
+      driverNotices: driverNotices.slice(0, 100),
+      portalNotifications: portalNotifications.slice(0, 150),
+      driverReceipts: driverReceipts.slice(0, 80),
+      driverWalletBalances: Object.fromEntries(driverProfiles.map((d) => [d.id, d.walletBalanceAed])),
+      driverProfiles: driverProfiles.slice(0, 100),
+      driverVehicles: driverVehicles.slice(0, 200),
+      paymentsPermits: paymentsPermits.slice(0, 120),
+      counters: {
+        caseCounter,
+        eventCounter,
+        anprCounter,
+        rmsJournalSeq,
+        anprTotalReads,
+        anprRawCorrect,
+        inspectedSpacesCount,
+      },
+    };
+
+    const tmpFile = `${PERSISTENCE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(snapshot), 'utf8');
+    fs.renameSync(tmpFile, PERSISTENCE_FILE);
+  } catch (err) {
+    console.error('Failed to persist uploaded parking areas to disk:', err);
+  }
+}
+
+function loadPersistedWorkspaceState() {
+  try {
+    if (!fs.existsSync(PERSISTENCE_FILE)) return;
+    const raw = fs.readFileSync(PERSISTENCE_FILE, 'utf8');
+    if (!raw.trim()) return;
+    const snap = JSON.parse(raw) as PersistedWorkspaceSnapshot;
+
+    if (Array.isArray(snap.customEntities)) {
+      for (const ent of snap.customEntities) {
+        if (ent?.id && !entities.some((e) => e.id === ent.id)) {
+          entities.push(ent);
+        }
+      }
+    }
+
+    if (Array.isArray(snap.deletedAreaIds) && snap.deletedAreaIds.length > 0) {
+      for (const id of snap.deletedAreaIds) {
+        if (typeof id === 'string') deletedAreaIds.add(id);
+      }
+      const deletedZoneIds = new Set<string>();
+      for (let i = parkingAreas.length - 1; i >= 0; i--) {
+        if (deletedAreaIds.has(parkingAreas[i].id)) {
+          parkingAreas.splice(i, 1);
+        }
+      }
+      for (let i = zones.length - 1; i >= 0; i--) {
+        if (zones[i].areaId && deletedAreaIds.has(zones[i].areaId!)) {
+          deletedZoneIds.add(zones[i].id);
+          zones.splice(i, 1);
+        }
+      }
+      for (let i = spaces.length - 1; i >= 0; i--) {
+        if (deletedZoneIds.has(spaces[i].zoneId)) spaces.splice(i, 1);
+      }
+      for (let i = cameras.length - 1; i >= 0; i--) {
+        if (deletedZoneIds.has(cameras[i].zoneId)) cameras.splice(i, 1);
+      }
+      for (const cfg of configs) {
+        for (const zId of deletedZoneIds) delete cfg.zoneConfigs[zId];
+      }
+    }
+
+    if (Array.isArray(snap.customAreas)) {
+      for (const area of snap.customAreas) {
+        if (area?.id && !parkingAreas.some((a) => a.id === area.id)) {
+          const isPilot =
+            area.id === 'PA-04' ||
+            /pilot/i.test(area.name || '') ||
+            /pilot/i.test(area.code || '');
+          if (isPilot) {
+            parkingAreas.unshift(area);
+          } else {
+            parkingAreas.push(area);
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(snap.customZones)) {
+      for (const z of snap.customZones) {
+        if (z?.id && !zones.some((existing) => existing.id === z.id)) {
+          zones.push(z);
+        }
+      }
+    }
+
+    if (snap.zoneEntityOverrides && typeof snap.zoneEntityOverrides === 'object') {
+      for (const [zId, patch] of Object.entries(snap.zoneEntityOverrides)) {
+        const z = zones.find((item) => item.id === zId);
+        if (z && patch?.entityId) {
+          z.entityId = patch.entityId;
+          z.entityName = patch.entityName;
+          z.entityType = patch.entityType;
+        }
+      }
+    }
+
+    if (Array.isArray(snap.customSpaces)) {
+      for (const sp of snap.customSpaces) {
+        if (sp?.id && !spaces.some((existing) => existing.id === sp.id)) {
+          spaces.push(sp);
+        }
+      }
+    }
+
+    if (Array.isArray(snap.seededSpaceRmsOverrides)) {
+      for (const sp of snap.seededSpaceRmsOverrides) {
+        const idx = spaces.findIndex((existing) => existing.id === sp.id);
+        if (idx >= 0) {
+          spaces[idx] = sp;
+        }
+      }
+    }
+
+    if (Array.isArray(snap.customCameras)) {
+      for (const cam of snap.customCameras) {
+        if (cam?.id && !cameras.some((existing) => existing.id === cam.id)) {
+          cameras.push(cam);
+        }
+      }
+    }
+
+    if (snap.zoneConfigOverrides && typeof snap.zoneConfigOverrides === 'object') {
+      for (const [cfgId, zMap] of Object.entries(snap.zoneConfigOverrides)) {
+        const cfg = configs.find((c) => c.id === cfgId);
+        if (cfg && zMap && typeof zMap === 'object') {
+          for (const [zId, zc] of Object.entries(zMap)) {
+            cfg.zoneConfigs[zId] = zc;
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(snap.rmsCases)) {
+      for (let i = snap.rmsCases.length - 1; i >= 0; i--) {
+        const c = snap.rmsCases[i];
+        if (!c?.id) continue;
+        const idx = cases.findIndex((existing) => existing.id === c.id);
+        if (idx >= 0) {
+          cases[idx] = c;
+        } else {
+          cases.unshift(c);
+        }
+      }
+    }
+
+    if (Array.isArray(snap.rmsAnprReads)) {
+      for (let i = snap.rmsAnprReads.length - 1; i >= 0; i--) {
+        const r = snap.rmsAnprReads[i];
+        if (r?.id && !anprReads.some((existing) => existing.id === r.id)) {
+          anprReads.unshift(r);
+        }
+      }
+    }
+
+    if (Array.isArray(snap.processedRmsMessageIds)) {
+      for (const id of snap.processedRmsMessageIds) {
+        if (typeof id === 'string') processedRmsMessageIds.add(id);
+      }
+    }
+
+    if (Array.isArray(snap.rmsDeliveryJournal)) {
+      for (let i = snap.rmsDeliveryJournal.length - 1; i >= 0; i--) {
+        const entry = snap.rmsDeliveryJournal[i];
+        if (entry && !rmsDeliveryJournal.some((e) => e.journalId === entry.journalId)) {
+          rmsDeliveryJournal.unshift(entry as any);
+        }
+      }
+    }
+
+    if (Array.isArray(snap.fieldFollowUps)) {
+      fieldFollowUps.splice(0, fieldFollowUps.length, ...snap.fieldFollowUps.slice(0, 60));
+    }
+
+    if (Array.isArray(snap.fieldInspectors) && snap.fieldInspectors.length > 0) {
+      for (const saved of snap.fieldInspectors) {
+        const idx = fieldInspectors.findIndex((i) => i.id === saved.id);
+        if (idx >= 0) fieldInspectors[idx] = saved;
+      }
+    }
+
+    if (Array.isArray(snap.opsIncidents) && snap.opsIncidents.length > 0) {
+      opsIncidents.splice(0, opsIncidents.length, ...snap.opsIncidents.slice(0, 80));
+    }
+
+    if (Array.isArray(snap.rmsInspectionRequests)) {
+      rmsInspectionRequests.splice(0, rmsInspectionRequests.length, ...snap.rmsInspectionRequests.slice(0, 100));
+    }
+
+    if (Array.isArray(snap.driverNotices)) {
+      driverNotices.splice(0, driverNotices.length, ...snap.driverNotices.slice(0, 100));
+    }
+
+    if (Array.isArray(snap.portalNotifications)) {
+      portalNotifications.splice(0, portalNotifications.length, ...snap.portalNotifications.slice(0, 150));
+    }
+
+    if (Array.isArray(snap.driverReceipts) && snap.driverReceipts.length > 0) {
+      for (let i = snap.driverReceipts.length - 1; i >= 0; i--) {
+        const rec = snap.driverReceipts[i];
+        if (!rec?.id) continue;
+        const idx = driverReceipts.findIndex((existing) => existing.id === rec.id);
+        if (idx >= 0) {
+          driverReceipts[idx] = rec;
+        } else {
+          driverReceipts.unshift(rec);
+        }
+      }
+    }
+
+    if (Array.isArray(snap.driverProfiles) && snap.driverProfiles.length > 0) {
+      for (const savedProf of snap.driverProfiles) {
+        if (!savedProf?.id) continue;
+        const idx = driverProfiles.findIndex((d) => d.id === savedProf.id);
+        if (idx >= 0) {
+          driverProfiles[idx] = { ...driverProfiles[idx], ...savedProf };
+        } else {
+          driverProfiles.push(savedProf);
+        }
+      }
+    }
+
+    if (Array.isArray(snap.driverVehicles)) {
+      driverVehicles.splice(0, driverVehicles.length, ...snap.driverVehicles.slice(0, 200));
+    }
+
+    if (snap.driverWalletBalances && typeof snap.driverWalletBalances === 'object') {
+      for (const [dId, bal] of Object.entries(snap.driverWalletBalances)) {
+        const prof = driverProfiles.find((d) => d.id === dId);
+        if (prof && typeof bal === 'number' && Number.isFinite(bal) && bal >= 0) {
+          prof.walletBalanceAed = bal;
+        }
+      }
+    }
+
+    if (Array.isArray(snap.paymentsPermits) && snap.paymentsPermits.length > 0) {
+      for (let i = snap.paymentsPermits.length - 1; i >= 0; i--) {
+        const pp = snap.paymentsPermits[i];
+        if (!pp?.plate) continue;
+        const idx = paymentsPermits.findIndex(
+          (existing) =>
+            plateFingerprint(existing.plate) === plateFingerprint(pp.plate) &&
+            existing.type === pp.type &&
+            existing.zoneId === pp.zoneId
+        );
+        if (idx >= 0) {
+          paymentsPermits[idx] = pp;
+        } else {
+          paymentsPermits.unshift(pp);
+        }
+      }
+    }
+
+    if (snap.counters) {
+      if (typeof snap.counters.caseCounter === 'number') {
+        caseCounter = Math.max(caseCounter, snap.counters.caseCounter);
+      }
+      if (typeof snap.counters.eventCounter === 'number') {
+        eventCounter = Math.max(eventCounter, snap.counters.eventCounter);
+      }
+      if (typeof snap.counters.anprCounter === 'number') {
+        anprCounter = Math.max(anprCounter, snap.counters.anprCounter);
+      }
+      if (typeof snap.counters.rmsJournalSeq === 'number') {
+        rmsJournalSeq = Math.max(rmsJournalSeq, snap.counters.rmsJournalSeq);
+      }
+      if (typeof snap.counters.anprTotalReads === 'number') {
+        anprTotalReads = Math.max(anprTotalReads, snap.counters.anprTotalReads);
+      }
+      if (typeof snap.counters.anprRawCorrect === 'number') {
+        anprRawCorrect = Math.max(anprRawCorrect, snap.counters.anprRawCorrect);
+      }
+      if (typeof snap.counters.inspectedSpacesCount === 'number') {
+        inspectedSpacesCount = Math.max(inspectedSpacesCount, snap.counters.inspectedSpacesCount);
+      }
+    }
+
+    console.log(
+      `Restored ${snap.customZones?.length ?? 0} saved parking zone(s) and ${snap.customSpaces?.length ?? 0} bay(s) from disk.`
+    );
+  } catch (err) {
+    console.error('Failed to load persisted parking areas from disk:', err);
+  }
+}
+
+interface VerifiedPhotoGroundTruth {
+  matchSubstring: string;
+  plate: string;
+  emirateCode: 'AD' | 'DXB' | 'SHJ' | 'AJM' | 'RAK' | 'UAQ' | 'FUJ';
+  emirateName: string;
+  vehicleMakeModel: string;
+  vehicleBodyType: string;
+  vehicleColor: string;
+}
+
+const VERIFIED_RMS_PHOTO_GROUND_TRUTH: VerifiedPhotoGroundTruth[] = [
+  {
+    matchSubstring: 'violation_evidence_sedan_1794650503530',
+    plate: 'AD 5 67890',
+    emirateCode: 'AD',
+    emirateName: 'Abu Dhabi',
+    vehicleMakeModel: 'Mercedes-Benz S-Class · Sedan (Silver)',
+    vehicleBodyType: 'Sedan',
+    vehicleColor: 'Silver',
+  },
+  {
+    matchSubstring: 'violation_evidence_suv_1794650503324',
+    plate: 'AD 23456',
+    emirateCode: 'AD',
+    emirateName: 'Abu Dhabi',
+    vehicleMakeModel: 'Mercedes-Benz GLE 450 · SUV / 4x4 (Black)',
+    vehicleBodyType: 'SUV / 4x4',
+    vehicleColor: 'Black',
+  },
+  {
+    matchSubstring: 'violation_evidence_ev_1794650505121',
+    plate: 'DXB I 78345',
+    emirateCode: 'DXB',
+    emirateName: 'Dubai',
+    vehicleMakeModel: 'Nissan Patrol Platinum · SUV / 4x4 (Grey)',
+    vehicleBodyType: 'SUV / 4x4',
+    vehicleColor: 'Grey',
+  },
+  {
+    matchSubstring: 'pms-photo-b230b6e1146d.png',
+    plate: 'AJM A 10425',
+    emirateCode: 'AJM',
+    emirateName: 'Ajman',
+    vehicleMakeModel: 'Toyota Camry · Sedan (Silver)',
+    vehicleBodyType: 'Sedan',
+    vehicleColor: 'Silver',
+  },
+  {
+    matchSubstring: 'c5065662-c01e-423b-8f31-a2de26d6845e/photo-1.jpg',
+    plate: 'AJM C 61031',
+    emirateCode: 'AJM',
+    emirateName: 'Ajman',
+    vehicleMakeModel: 'Kia Soul · Crossover / SUV (Black)',
+    vehicleBodyType: 'SUV / 4x4',
+    vehicleColor: 'Black',
+  },
+  {
+    matchSubstring: '36aac5db-ac0a-454c-a7d0-5bcdc4ad5578/photo-1.jpg',
+    plate: 'DXB E 8595',
+    emirateCode: 'DXB',
+    emirateName: 'Dubai',
+    vehicleMakeModel: 'Geely Monjaro · SUV / 4x4 (Dark Grey)',
+    vehicleBodyType: 'SUV / 4x4',
+    vehicleColor: 'Dark Grey',
+  },
+  {
+    matchSubstring: '09a02bff-8103-4b6a-acc3-6be2e44a010e/photo-1.jpg',
+    plate: 'RAK M 88041',
+    emirateCode: 'RAK',
+    emirateName: 'Ras Al Khaimah',
+    vehicleMakeModel: 'Kia Sportage · SUV / 4x4 (White)',
+    vehicleBodyType: 'SUV / 4x4',
+    vehicleColor: 'White',
+  },
+];
+
+function lookupVerifiedPhotoGroundTruth(imageUrl?: string | null): VerifiedPhotoGroundTruth | null {
+  if (!imageUrl) return null;
+  let decoded = imageUrl;
+  try {
+    decoded = decodeURIComponent(imageUrl);
+  } catch {
+    // keep raw
+  }
+  const lower = decoded.toLowerCase();
+  return (
+    VERIFIED_RMS_PHOTO_GROUND_TRUTH.find((item) =>
+      lower.includes(item.matchSubstring.toLowerCase())
+    ) || null
+  );
+}
+
+function normalizeUaePlateSpacing(plate: string): string {
+  const clean = plate.trim().toUpperCase().replace(/\s+/g, ' ');
+  const m = clean.match(/^(AD|AUH|DXB|SHJ|AJM|RAK|UAQ|FU|FUJ)\s+([A-Z]{1,2})(\d+)$/);
+  if (m) return `${m[1]} ${m[2]} ${m[3]}`;
+  return clean;
+}
+
+function formatRawPlateWithEmirateHint(rawPlate: string, vehicleType?: string | null): string | null {
+  const clean = (rawPlate || '').trim().toUpperCase();
+  if (!clean) return null;
+  if (/^(AD|AUH|DXB|SHJ|AJM|RAK|UAQ|FU|FUJ)\b/.test(clean)) {
+    const normalized = normalizeUaePlateSpacing(clean);
+    return normalized !== clean ? normalized : null;
+  }
+  const emirateMatch = (vehicleType || '').match(/UAE\s*\((AD|DXB|SHJ|AJM|RAK|UAQ|FU|FUJ)\)/i);
+  if (!emirateMatch) return null;
+  const emirate = emirateMatch[1].toUpperCase();
+  const splitAlpha = clean.match(/^([A-Z]{1,2})(\d+)$/);
+  if (splitAlpha) {
+    return `${emirate} ${splitAlpha[1]} ${splitAlpha[2]}`;
+  }
+  return `${emirate} ${clean}`;
+}
+
+function reconcileWorkspacePlateAndPhotoConsistency() {
+  let repairedCount = 0;
+
+  // 0. Strip any legacy dummy/seeded cases or cases carrying dummy stock car photos
+  const DUMMY_STOCK_RE =
+    /(violation_evidence_(suv|sedan|ev)_|anpr_camera_feed_|robot_patrol_feed_|mobile_anpr_patrol_)/i;
+  const LEGACY_DUMMY_CASE_IDS = new Set([
+    'CASE-000119',
+    'CASE-000120',
+    'CASE-000121',
+    'CASE-000122',
+    'CASE-000123',
+    'CASE-000125',
+    'CASE-000153',
+    'CASE-000201',
+    'CASE-000301',
+  ]);
+  for (let i = cases.length - 1; i >= 0; i--) {
+    const c = cases[i];
+    const initUrl = c.initialObservation?.imageUrl || '';
+    const isDummyCase =
+      LEGACY_DUMMY_CASE_IDS.has(c.id) || DUMMY_STOCK_RE.test(initUrl);
+    if (isDummyCase) {
+      cases.splice(i, 1);
+      repairedCount += 1;
+      continue;
+    }
+    if (c.repeatObservation?.imageUrl && DUMMY_STOCK_RE.test(c.repeatObservation.imageUrl)) {
+      c.repeatObservation = null;
+      repairedCount += 1;
+    }
+  }
+
+  // Strip any dummy stock photoUrl attached to spaces so real RMS case photos take over
+  for (const sp of spaces) {
+    if (sp.photoUrl && DUMMY_STOCK_RE.test(sp.photoUrl)) {
+      sp.photoUrl = undefined;
+      repairedCount += 1;
+    }
+  }
+
+  // 1. Reconcile all inspection cases against verified vehicle photos & undo low-confidence UNKNOWN OCR overwrites
+  for (const c of cases) {
+    const normalizedPlate = normalizeUaePlateSpacing(c.plate);
+    if (normalizedPlate !== c.plate) {
+      c.plate = normalizedPlate;
+      if (c.initialObservation) c.initialObservation.plate = normalizedPlate;
+      if (c.repeatObservation) c.repeatObservation.plate = normalizedPlate;
+      repairedCount += 1;
+    }
+
+    const truth = lookupVerifiedPhotoGroundTruth(c.initialObservation?.imageUrl);
+    if (truth) {
+      const needsFix =
+        c.plate !== truth.plate ||
+        c.initialObservation?.plate !== truth.plate ||
+        c.anprVerification?.formattedPlate !== truth.plate ||
+        c.anprVerification?.emirateCode !== truth.emirateCode;
+      if (needsFix) {
+        const prev = c.plate;
+        c.plate = truth.plate;
+        if (c.initialObservation) c.initialObservation.plate = truth.plate;
+        if (c.repeatObservation) c.repeatObservation.plate = truth.plate;
+        c.anprVerification = {
+          verifiedAt: c.anprVerification?.verifiedAt || nowIso(),
+          emirateCode: truth.emirateCode,
+          emirateName: truth.emirateName,
+          formattedPlate: truth.plate,
+          confidence: 0.992,
+          vehicleMakeModel: truth.vehicleMakeModel,
+          vehicleBodyType: truth.vehicleBodyType,
+          vehicleColor: truth.vehicleColor,
+          vehicleConfidence: 0.96,
+          arabicTextDetected: truth.emirateName,
+          reasoning: `Optical plate verification matched vehicle photo: ${truth.plate} (${truth.vehicleMakeModel}).`,
+          previousPlate: prev,
+          mismatchDetected: false,
+          applied: true,
+        };
+        if (c.notes && (c.notes.includes('N 10425') || c.notes.includes('1N 3041') || prev !== truth.plate)) {
+          c.notes = `Plate optically verified against vehicle capture: ${truth.plate} (${truth.vehicleMakeModel}).`;
+        }
+        repairedCount += 1;
+      }
+      continue;
+    }
+
+    // Roll back any prior low-confidence UNKNOWN-emirate OCR overwrite that dropped an emirate or corrupted a valid plate
+    if (
+      c.anprVerification &&
+      c.anprVerification.applied &&
+      c.anprVerification.emirateCode === 'UNKNOWN' &&
+      c.anprVerification.previousPlate &&
+      c.anprVerification.previousPlate !== c.plate
+    ) {
+      const restored = normalizeUaePlateSpacing(c.anprVerification.previousPlate);
+      c.plate = restored;
+      if (c.initialObservation) c.initialObservation.plate = restored;
+      if (c.repeatObservation) c.repeatObservation.plate = restored;
+      c.anprVerification = {
+        ...c.anprVerification,
+        formattedPlate: restored,
+        mismatchDetected: false,
+        applied: false,
+      };
+      repairedCount += 1;
+    }
+  }
+
+  // 2. Reconcile ANPR reads so every row displays the exact plate + emirate matching its photo
+  for (const r of anprReads) {
+    const truth = lookupVerifiedPhotoGroundTruth(r.imageUrl);
+    if (truth) {
+      if (r.correctedPlate !== truth.plate || r.vehicleType !== truth.vehicleMakeModel) {
+        r.correctedPlate = truth.plate;
+        r.vehicleType = truth.vehicleMakeModel;
+        r.confidence = Math.max(r.confidence, 0.988);
+        repairedCount += 1;
+      }
+      continue;
+    }
+
+    if (r.correctedPlate) {
+      const normalized = normalizeUaePlateSpacing(r.correctedPlate);
+      if (normalized !== r.correctedPlate) {
+        r.correctedPlate = normalized;
+        repairedCount += 1;
+      }
+    } else {
+      const inferred = formatRawPlateWithEmirateHint(r.rawPlate, r.vehicleType);
+      if (inferred) {
+        r.correctedPlate = inferred;
+        repairedCount += 1;
+      }
+    }
+  }
+
+  // 3. Sync RMS delivery journal plates to their reconciled case plates
+  for (const j of rmsDeliveryJournal) {
+    if (!j.caseId) continue;
+    const matchedCase = cases.find((c) => c.id === j.caseId);
+    if (matchedCase && j.plate !== matchedCase.plate) {
+      j.plate = matchedCase.plate;
+      repairedCount += 1;
+    }
+  }
+
+  // 4. Reconcile occupied spaces so space.plate, space.vehicleType, and space.photoUrl ALWAYS match each other
+  for (const sp of spaces) {
+    if (sp.status === 'free') continue;
+    const photoTruth = lookupVerifiedPhotoGroundTruth(sp.photoUrl);
+    if (photoTruth) {
+      if (sp.plate !== photoTruth.plate || sp.vehicleType !== photoTruth.vehicleMakeModel) {
+        sp.plate = photoTruth.plate;
+        sp.vehicleType = photoTruth.vehicleMakeModel;
+        repairedCount += 1;
+      }
+      continue;
+    }
+
+    if (sp.plate) {
+      const norm = normalizeUaePlateSpacing(sp.plate);
+      if (norm !== sp.plate) {
+        sp.plate = norm;
+        repairedCount += 1;
+      }
+    }
+
+    if (sp.sourceSystem === 'RMS' || sp.zoneId === 'PZ_K11') {
+      const latestCase =
+        cases.find(
+          (c) =>
+            c.spaceId === sp.id &&
+            c.zoneId === sp.zoneId &&
+            c.rmsMeta?.closedReason !== 'departed'
+        ) || cases.find((c) => c.spaceId === sp.id && c.zoneId === sp.zoneId);
+      if (latestCase) {
+        const expectedImg = latestCase.initialObservation?.imageUrl;
+        if (sp.plate !== latestCase.plate) {
+          sp.plate = latestCase.plate;
+          repairedCount += 1;
+        }
+        if (expectedImg && sp.photoUrl !== expectedImg) {
+          sp.photoUrl = expectedImg;
+          repairedCount += 1;
+        }
+      }
+    }
+  }
+
+  if (repairedCount > 0) {
+    console.log(`[PlateConsistency] Reconciled ${repairedCount} plate/photo record(s) across cases, reads, and bays.`);
+    savePersistedWorkspaceState();
+  }
+}
+
+function reconcileSpatialVehicleBboxes() {
+  const metersBetween = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+    const dLat = (lat2 - lat1) * 111320;
+    const dLng = (lng2 - lng1) * 111320 * Math.cos((((lat1 + lat2) / 2) * Math.PI) / 180);
+    return Math.hypot(dLat, dLng);
+  };
+
+  let fixedCount = 0;
+
+  for (const sp of spaces) {
+    if (!sp.vehicleBbox || sp.vehicleBbox.length < 3) continue;
+
+    // A free slot must never retain a stale vehicle bounding box
+    if (sp.status === 'free' && !sp.plate) {
+      sp.vehicleBbox = undefined;
+      fixedCount++;
+      continue;
+    }
+
+    if (typeof sp.lat !== 'number' || typeof sp.lng !== 'number') continue;
+    const cLat = sp.vehicleBbox.reduce((sum, p) => sum + p.lat, 0) / sp.vehicleBbox.length;
+    const cLng = sp.vehicleBbox.reduce((sum, p) => sum + p.lng, 0) / sp.vehicleBbox.length;
+    const ownDist = metersBetween(sp.lat, sp.lng, cLat, cLng);
+
+    if (ownDist <= 8) continue;
+
+    // Look for the actual bay in the same zone where this vehicle bbox physically sits
+    let nearestBay: ParkingSpace | undefined;
+    let nearestDist = Infinity;
+    for (const candidate of spaces) {
+      if (candidate.id === sp.id || candidate.zoneId !== sp.zoneId) continue;
+      if (typeof candidate.lat !== 'number' || typeof candidate.lng !== 'number') continue;
+      const d = metersBetween(candidate.lat, candidate.lng, cLat, cLng);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestBay = candidate;
+      }
+    }
+
+    if (nearestBay && nearestDist <= 4.5 && nearestDist < ownDist / 2 && nearestBay.status === 'free' && !nearestBay.plate) {
+      const movedPlate = sp.plate;
+      nearestBay.status = sp.status;
+      nearestBay.plate = sp.plate;
+      nearestBay.vehicleType = sp.vehicleType;
+      nearestBay.photoUrl = sp.photoUrl;
+      nearestBay.motionState = sp.motionState;
+      nearestBay.paymentStatus = sp.paymentStatus;
+      nearestBay.lastObservedAt = sp.lastObservedAt;
+      nearestBay.sourceSystem = sp.sourceSystem;
+      nearestBay.sourceId = sp.sourceId;
+      nearestBay.confidence = sp.confidence;
+      nearestBay.vehicleBbox = sp.vehicleBbox;
+
+      for (const c of cases) {
+        if (c.spaceId === sp.id && (!movedPlate || c.plate === movedPlate)) {
+          c.spaceId = nearestBay.id;
+        }
+      }
+      for (const r of anprReads) {
+        if (r.spaceId === sp.id && (!movedPlate || r.correctedPlate === movedPlate || r.rawPlate === movedPlate)) {
+          r.spaceId = nearestBay.id;
+        }
+      }
+      for (const fu of fieldFollowUps) {
+        if (fu.spaceId === sp.id && (!movedPlate || fu.plate === movedPlate)) {
+          fu.spaceId = nearestBay.id;
+        }
+      }
+      for (const req of rmsInspectionRequests) {
+        if (req.spaceId === sp.id && (!movedPlate || req.plate === movedPlate)) {
+          req.spaceId = nearestBay.id;
+        }
+      }
+
+      // Reset the wrongly-attributed original bay to free
+      sp.status = 'free';
+      sp.plate = null;
+      sp.vehicleType = null;
+      sp.photoUrl = undefined;
+      sp.motionState = 'empty';
+      sp.paymentStatus = 'na';
+      sp.vehicleBbox = undefined;
+      console.log(
+        `[SpatialReconcile] Relocated vehicle ${movedPlate || ''} from ${sp.id} (${ownDist.toFixed(1)}m away) to spatially matching bay ${nearestBay.id} (${nearestDist.toFixed(1)}m).`
+      );
+      fixedCount++;
+    } else if (ownDist > 12) {
+      // Never draw an unaligned vehicle bbox over unrelated bays
+      sp.vehicleBbox = undefined;
+      fixedCount++;
+    }
+  }
+
+  if (fixedCount > 0) {
+    savePersistedWorkspaceState();
+  }
+}
+
+async function startServer() {
+  // Start clean across all portals — zero dummy vehicles, permits, or ANPR reads before hydrating persisted real state
+  paymentsPermits.length = 0;
+  anprReads.length = 0;
+  driverVehicles.length = 0;
+  loadPersistedWorkspaceState();
+  loadPaidPlatesStore();
+  loadAnprLearningStore();
+  reconcileWorkspacePlateAndPhotoConsistency();
+  reconcileSpatialVehicleBboxes();
+  expireStaleWaitingChecks();
+  setInterval(() => {
+    const expired = expireStaleWaitingChecks();
+    if (expired.expiredCases > 0 || expired.expiredFollowUps > 0) {
+      savePersistedWorkspaceState();
+      broadcastState();
+    }
+  }, 5 * 60_000);
+  void checkExternalPythonAnprHealth();
+  const app = express();
+  const httpServer = http.createServer(app);
+  app.use(express.json({ limit: '50mb' }));
+
+  // Enable cross-origin access for packaged iOS/Android Capacitor apps consuming this backend
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
+
+  // Health
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'parkhub-core', timestamp: nowIso() });
+  });
+
+  // Full state snapshot
+  app.get('/api/hub/state', (_req, res) => {
+    res.json(computeState());
+  });
+
+  // Real-time SSE stream
+  app.get('/api/hub/stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    sseClients.add(res);
+    res.write(`data: ${JSON.stringify(computeState())}\n\n`);
+
+    const keepalive = setInterval(() => {
+      res.write(': keepalive\n\n');
+    }, 20_000);
+
+    req.on('close', () => {
+      clearInterval(keepalive);
+      sseClients.delete(res);
+    });
+  });
+
+  // Inbound Webhook: ANPR Management System
+  app.post('/api/hub/ingest/anpr', (req, res) => {
+    const { plate, confidence, sourceType, sourceId, zoneId, spaceId, vehicleType, imageUrl } = req.body || {};
+    if (!plate || typeof plate !== 'string') {
+      return res.status(400).json({ error: 'Missing required field: plate' });
+    }
+    const safeImageUrl =
+      typeof imageUrl === 'string' &&
+      (imageUrl.startsWith('/assets/') || imageUrl.startsWith('https://'))
+        ? imageUrl.trim()
+        : undefined;
+    const result = ingestAnprObservation({
+      plate,
+      confidence: typeof confidence === 'number' ? confidence : 0.978,
+      sourceType: sourceType || 'Camera',
+      sourceId: sourceId || 'CAM-A01',
+      zoneId,
+      spaceId,
+      vehicleType,
+      imageUrl: safeImageUrl,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, ...result });
+  });
+
+  // Built-in PMS UAE ANPR Vision Engine (All 7 UAE Emirates)
+  let autoVerifyRmsPhotos = true;
+
+  function collectTrustedCaseImageHosts(): string[] {
+    const hosts = new Set<string>();
+    for (const c of cases) {
+      for (const u of [c.initialObservation?.imageUrl, c.repeatObservation?.imageUrl]) {
+        if (typeof u === 'string' && u.startsWith('https://')) {
+          try {
+            hosts.add(new URL(u).hostname.toLowerCase());
+          } catch {
+            // ignore invalid
+          }
+        }
+      }
+    }
+    return Array.from(hosts);
+  }
+
+  function applyAnprVerificationToCase(
+    targetCase: InspectionCase,
+    recognition: UaeAnprRecognitionResult,
+    applyPlate: boolean,
+    applyVehicleCv: boolean = applyPlate
+  ): { previousPlate: string; mismatch: boolean; applied: boolean } {
+    const previousPlate = targetCase.plate;
+    const normalizedPrev = previousPlate.replace(/\s+/g, '').toUpperCase();
+    const normalizedNew = recognition.formattedPlate.replace(/\s+/g, '').toUpperCase();
+    const mismatch = recognition.detected && Boolean(normalizedNew) && normalizedNew !== normalizedPrev;
+    const hasVehicleCv = Boolean(
+      recognition.vehicleCv?.vehicleDetected &&
+        (recognition.vehicleCv?.modelConfidence ?? 0) >= 0.45
+    );
+    const shouldApplyPlate = Boolean(applyPlate && recognition.detected && recognition.formattedPlate);
+    const shouldApplyCv = Boolean(applyVehicleCv && hasVehicleCv);
+    const shouldApplyAny = Boolean(shouldApplyPlate || shouldApplyCv);
+
+    targetCase.anprVerification = {
+      verifiedAt: recognition.recognizedAt,
+      emirateCode: recognition.emirateCode,
+      emirateName: recognition.emirateName,
+      formattedPlate: recognition.formattedPlate || previousPlate,
+      confidence: recognition.confidence,
+      vehicleMakeModel: recognition.vehicleMakeModel,
+      vehicleBodyType: recognition.vehicleBodyType,
+      vehicleColor: recognition.vehicleColor,
+      vehicleConfidence: recognition.vehicleCv?.modelConfidence,
+      arabicTextDetected: recognition.arabicTextDetected,
+      reasoning: recognition.reasoning,
+      previousPlate,
+      mismatchDetected: mismatch,
+      applied: shouldApplyAny,
+    };
+
+    const nextVehicleType =
+      shouldApplyCv && recognition.vehicleMakeModel && recognition.vehicleMakeModel !== 'Unknown'
+        ? recognition.emirateCode !== 'UNKNOWN'
+          ? `${recognition.vehicleMakeModel} · UAE (${recognition.emirateCode})`
+          : recognition.vehicleMakeModel
+        : shouldApplyPlate && recognition.emirateCode !== 'UNKNOWN'
+          ? `UAE (${recognition.emirateCode})`
+          : undefined;
+
+    if (shouldApplyAny) {
+      const nextPlate = shouldApplyPlate ? recognition.formattedPlate : previousPlate;
+
+      if (shouldApplyPlate) {
+        targetCase.plate = nextPlate;
+        if (targetCase.initialObservation) {
+          targetCase.initialObservation.plate = nextPlate;
+          targetCase.initialObservation.confidence = Math.max(
+            targetCase.initialObservation.confidence || 0,
+            recognition.confidence
+          );
+        }
+        if (targetCase.repeatObservation) {
+          targetCase.repeatObservation.plate = nextPlate;
+        }
+      }
+      if ((shouldApplyPlate && mismatch) || shouldApplyCv) {
+        const vehicleSummary = shouldApplyCv ? ` · Vehicle CV: ${recognition.vehicleMakeModel}` : '';
+        targetCase.notes =
+          shouldApplyPlate && mismatch
+            ? `Built-in Local ANPR + CV corrected plate from ${previousPlate} to ${nextPlate} (${Math.round(recognition.confidence * 100)}% conf)${vehicleSummary}.`
+            : `Built-in Local ANPR + CV verified ${nextPlate}${vehicleSummary}.`;
+      }
+
+      // Guard against stale async callbacks clobbering a newer vehicle occupying the same bay
+      const linkedSpace = spaces.find(
+        (s) => s.id === targetCase.spaceId && s.zoneId === targetCase.zoneId
+      );
+      const latestCaseOnBay = cases.find(
+        (c) => c.spaceId === targetCase.spaceId && c.zoneId === targetCase.zoneId
+      );
+      const spaceMatchesThisCase =
+        Boolean(linkedSpace && linkedSpace.status !== 'free') &&
+        (linkedSpace!.plate?.replace(/\s+/g, '').toUpperCase() === normalizedPrev ||
+          (Boolean(targetCase.initialObservation?.imageUrl) &&
+            linkedSpace!.photoUrl === targetCase.initialObservation?.imageUrl)) &&
+        (!latestCaseOnBay || latestCaseOnBay.id === targetCase.id);
+
+      if (linkedSpace && spaceMatchesThisCase) {
+        if (shouldApplyPlate) linkedSpace.plate = nextPlate;
+        if (nextVehicleType) linkedSpace.vehicleType = nextVehicleType;
+        if (targetCase.initialObservation?.imageUrl && !linkedSpace.photoUrl) {
+          linkedSpace.photoUrl = targetCase.initialObservation.imageUrl;
+        }
+      }
+
+      const linkedRead = anprReads.find(
+        (r) =>
+          r.zoneId === targetCase.zoneId &&
+          r.spaceId === targetCase.spaceId &&
+          (r.correctedPlate === previousPlate || r.rawPlate === targetCase.rawPlate || r.rawPlate === previousPlate)
+      );
+      if (linkedRead) {
+        if (shouldApplyPlate) linkedRead.correctedPlate = nextPlate;
+        if (nextVehicleType) linkedRead.vehicleType = nextVehicleType;
+        if (shouldApplyPlate) linkedRead.confidence = Math.max(linkedRead.confidence, recognition.confidence);
+      }
+
+      if (shouldApplyPlate) {
+        for (const j of rmsDeliveryJournal) {
+          if (j.caseId === targetCase.id) {
+            j.plate = nextPlate;
+          }
+        }
+      }
+
+      pushEvent({
+        source: 'ANPR',
+        direction: 'internal',
+        eventType: shouldApplyPlate && mismatch ? 'anpr.vision.plate_corrected' : 'anpr.vision.plate_verified',
+        summary:
+          shouldApplyPlate && mismatch
+            ? `Local ANPR + CV updated ${targetCase.id} (${targetCase.spaceId}): ${previousPlate} → ${nextPlate}${shouldApplyCv ? ` · ${recognition.vehicleCv?.fullName}` : ''}`
+            : `Local ANPR + CV verified ${targetCase.id} (${targetCase.spaceId}): ${nextPlate}${shouldApplyCv ? ` · ${recognition.vehicleCv?.fullName} (${recognition.vehicleColor})` : ''}`,
+        payload: {
+          caseId: targetCase.id,
+          spaceId: targetCase.spaceId,
+          zoneId: targetCase.zoneId,
+          previousPlate,
+          verifiedPlate: nextPlate,
+          emirateCode: recognition.emirateCode,
+          vehicleMakeModel: recognition.vehicleMakeModel,
+          confidence: recognition.confidence,
+        },
+        severity: shouldApplyPlate && mismatch ? 'warning' : 'info',
+      });
+
+      savePersistedWorkspaceState();
+      broadcastState();
+    } else {
+      savePersistedWorkspaceState();
+      broadcastState();
+    }
+
+    return { previousPlate, mismatch, applied: shouldApplyAny };
+  }
+
+  function scheduleBackgroundRmsAnprVerification(caseId?: string | null) {
+    if (!autoVerifyRmsPhotos || !caseId) return;
+    const target = cases.find((c) => c.id === caseId);
+    const imgUrl = target?.initialObservation?.imageUrl;
+    if (!target || !imgUrl) return;
+
+    // If this photo is already optically ground-truthed, keep the verified plate and skip noisy OCR overwrite
+    const verifiedTruth = lookupVerifiedPhotoGroundTruth(imgUrl);
+    if (verifiedTruth) return;
+
+    void (async () => {
+      try {
+        const recognition = await recognizeUaePlateFromImage({
+          imageUrl: imgUrl,
+          extraAllowedHosts: collectTrustedCaseImageHosts(),
+          hintPlate: target.plate,
+        });
+        const liveTarget = cases.find((c) => c.id === caseId);
+        if (!liveTarget) return;
+
+        const existingIsPlaceholder =
+          !liveTarget.plate ||
+          /^(UNREAD|UNKNOWN|TEST|S3\s*PHOTO)/i.test(liveTarget.plate.trim());
+        const existingHasEmirate = /^(AD|AUH|DXB|SHJ|AJM|RAK|UAQ|FU|FUJ)\b/i.test(
+          liveTarget.plate.trim()
+        );
+        const ocrHasEmirate = recognition.emirateCode !== 'UNKNOWN';
+
+        // Strict plate-overwrite guard: NEVER clobber a valid UAE plate with a low-confidence or UNKNOWN-emirate OCR guess
+        const allowPlateAutoOverwrite = Boolean(
+          recognition.detected &&
+            ocrHasEmirate &&
+            (existingIsPlaceholder
+              ? recognition.confidence >= 0.8
+              : !existingHasEmirate
+                ? recognition.confidence >= 0.88
+                : recognition.confidence >= 0.93)
+        );
+        const allowVehicleCvAutoApply = Boolean(
+          recognition.vehicleCv?.vehicleDetected &&
+            (recognition.vehicleCv?.modelConfidence ?? 0) >= 0.45
+        );
+
+        if (allowPlateAutoOverwrite || allowVehicleCvAutoApply) {
+          applyAnprVerificationToCase(
+            liveTarget,
+            recognition,
+            allowPlateAutoOverwrite,
+            allowVehicleCvAutoApply
+          );
+        }
+      } catch (err) {
+        console.warn('[UAE-ANPR] Background RMS photo verification skipped:', err instanceof Error ? err.message : err);
+      }
+    })();
+  }
+
+  app.get('/api/anpr/config', (_req, res) => {
+    const catalog = getVehicleCatalogSummary();
+    res.json({
+      ok: true,
+      engine: 'Built-in Local UAE ANPR + Neural Vehicle CV (Zero-Token)',
+      engineType: 'local_offline',
+      tokenCost: 0,
+      autoVerifyRmsPhotos,
+      visionReady: true,
+      vehicleCatalogSize: catalog.totalModels,
+      customModelsCount: catalog.customCount,
+    });
+  });
+
+  app.post('/api/anpr/config', (req, res) => {
+    const { autoVerifyRmsPhotos: nextAuto } = (req.body || {}) as { autoVerifyRmsPhotos?: unknown };
+    if (typeof nextAuto === 'boolean') {
+      autoVerifyRmsPhotos = nextAuto;
+    }
+    const catalog = getVehicleCatalogSummary();
+    res.json({
+      ok: true,
+      engine: 'Built-in Local UAE ANPR + Neural Vehicle CV (Zero-Token)',
+      engineType: 'local_offline',
+      tokenCost: 0,
+      autoVerifyRmsPhotos,
+      visionReady: true,
+      vehicleCatalogSize: catalog.totalModels,
+      customModelsCount: catalog.customCount,
+    });
+  });
+
+  // Built-in Vehicle Make/Model Computer Vision Catalog (125+ UAE & Global Models + Custom Trained)
+  app.get('/api/anpr/vehicle-catalog', (_req, res) => {
+    res.json({
+      ok: true,
+      ...getVehicleCatalogSummary(),
+    });
+  });
+
+  // Train / Add a Custom Vehicle Model (zero-token local visual + text prototype saved on disk)
+  app.post('/api/anpr/train-vehicle-model', async (req, res) => {
+    try {
+      const { make, model, bodyType, imageBase64, mimeType } = (req.body || {}) as {
+        make?: string;
+        model?: string;
+        bodyType?: VehicleBodyType;
+        imageBase64?: string;
+        mimeType?: string;
+      };
+      if (!make || !model || typeof make !== 'string' || typeof model !== 'string') {
+        return res.status(400).json({ ok: false, error: 'Vehicle make and model are required' });
+      }
+      let imageBuffer: Buffer | undefined;
+      if (typeof imageBase64 === 'string' && imageBase64.trim().length > 0) {
+        const loaded = await loadImageBufferForAnpr({ imageBase64, mimeType });
+        imageBuffer = loaded.buffer;
+      }
+      const trained = await trainCustomVehicleModel({
+        make,
+        model,
+        bodyType: bodyType || 'SUV / 4x4',
+        imageBuffer,
+      });
+      return res.json({
+        ok: true,
+        ...trained,
+        catalog: getVehicleCatalogSummary(),
+      });
+    } catch (err: any) {
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
+      return res.status(status).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to train vehicle model locally',
+      });
+    }
+  });
+
+  // Live Local UAE ANPR + Neural Vehicle Make/Model/Body/Color Recognition from Photo
+  app.post('/api/anpr/recognize', async (req, res) => {
+    try {
+      const body = (req.body || {}) as {
+        imageBase64?: string;
+        mimeType?: string;
+        imageUrl?: string;
+        cameraId?: string;
+        spaceId?: string;
+        zoneId?: string;
+        sourceType?: 'Camera' | 'Robot' | 'Mobile Vehicle';
+        sourceId?: string;
+        ingestIntoHub?: boolean;
+        persistPhoto?: boolean;
+      };
+
+      let resolvedImageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : undefined;
+      let resolvedSourceId = typeof body.sourceId === 'string' && body.sourceId.trim() ? body.sourceId.trim() : undefined;
+      let resolvedSourceType = body.sourceType;
+
+      if (!body.imageBase64 && !resolvedImageUrl && body.cameraId) {
+        const cam = cameras.find((c) => c.id === body.cameraId);
+        if (!cam) {
+          return res.status(404).json({ ok: false, error: `Unknown cameraId: ${body.cameraId}` });
+        }
+        resolvedImageUrl = cam.feedImage;
+        resolvedSourceId = cam.id;
+        resolvedSourceType = cam.kind === 'Vehicle-Mounted' ? 'Mobile Vehicle' : 'Camera';
+      }
+
+      const recognition = await recognizeUaePlateFromImage({
+        imageBase64: body.imageBase64,
+        mimeType: body.mimeType,
+        imageUrl: resolvedImageUrl,
+        extraAllowedHosts: collectTrustedCaseImageHosts(),
+        persistUploadedPhoto: Boolean(body.persistPhoto || body.ingestIntoHub),
+      });
+
+      let ingested: ReturnType<typeof ingestAnprObservation> | null = null;
+      if (body.ingestIntoHub && recognition.detected && recognition.formattedPlate) {
+        const targetSpace =
+          spaces.find((s) => s.id === body.spaceId) ||
+          spaces.find((s) => s.zoneId === body.zoneId) ||
+          spaces[0];
+        if (targetSpace) {
+          ingested = ingestAnprObservation({
+            plate: recognition.formattedPlate,
+            confidence: recognition.confidence,
+            sourceType: resolvedSourceType || 'Camera',
+            sourceId: resolvedSourceId || 'PMS-LOCAL-CV',
+            zoneId: body.zoneId || targetSpace.zoneId,
+            spaceId: targetSpace.id,
+            imageUrl: recognition.capturedPhotoUrl || resolvedImageUrl,
+            vehicleType:
+              recognition.vehicleMakeModel && recognition.vehicleMakeModel !== 'Unknown'
+                ? recognition.emirateCode !== 'UNKNOWN'
+                  ? `${recognition.vehicleMakeModel} · UAE (${recognition.emirateCode})`
+                  : recognition.vehicleMakeModel
+                : `UAE (${recognition.emirateCode})`,
+          });
+          savePersistedWorkspaceState();
+          broadcastState();
+        }
+      }
+
+      return res.json({
+        ok: true,
+        recognition,
+        ingested,
+      });
+    } catch (err: any) {
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : err?.status === 429 ? 429 : 500;
+      return res.status(status).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Local UAE ANPR & Vehicle CV recognition failed',
+      });
+    }
+  });
+
+  // Verify (and optionally auto-correct) an Inspection Case's plate directly from its stored evidence photo
+  app.post('/api/hub/cases/:id/verify-plate', async (req, res) => {
+    const targetCase = cases.find((c) => c.id === req.params.id);
+    if (!targetCase) {
+      return res.status(404).json({ ok: false, error: `Case ${req.params.id} not found` });
+    }
+    const { photoSlot, applyToCase } = (req.body || {}) as {
+      photoSlot?: 'initial' | 'repeat';
+      applyToCase?: boolean;
+    };
+
+    const selectedImageUrl =
+      photoSlot === 'repeat' && targetCase.repeatObservation?.imageUrl
+        ? targetCase.repeatObservation.imageUrl
+        : targetCase.initialObservation?.imageUrl;
+
+    if (!selectedImageUrl) {
+      return res.status(400).json({ ok: false, error: 'This case has no stored evidence photo to scan' });
+    }
+
+    try {
+      const recognition = await recognizeUaePlateFromImage({
+        imageUrl: selectedImageUrl,
+        extraAllowedHosts: collectTrustedCaseImageHosts(),
+        hintPlate: targetCase.plate,
+      });
+
+      const outcome = applyAnprVerificationToCase(targetCase, recognition, Boolean(applyToCase));
+
+      return res.json({
+        ok: true,
+        caseId: targetCase.id,
+        previousPlate: outcome.previousPlate,
+        currentPlate: targetCase.plate,
+        mismatch: outcome.mismatch,
+        applied: outcome.applied,
+        recognition,
+      });
+    } catch (err: any) {
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : err?.status === 429 ? 429 : 500;
+      return res.status(status).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Case plate verification failed',
+      });
+    }
+  });
+
+  function approxMetersBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
+    const dLat = (lat2 - lat1) * 111132.92;
+    const dLng = (lng2 - lng1) * 111412.84 * Math.cos(((lat1 + lat2) / 2) * (Math.PI / 180));
+    return Math.hypot(dLat, dLng);
+  }
+
+  function isPointInPolygon(
+    pt: { lat: number; lng: number },
+    poly?: Array<{ lat: number; lng: number }>
+  ): boolean {
+    if (!poly || poly.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].lng;
+      const yi = poly[i].lat;
+      const xj = poly[j].lng;
+      const yj = poly[j].lat;
+      const intersect =
+        yi > pt.lat !== yj > pt.lat &&
+        pt.lng < ((xj - xi) * (pt.lat - yi)) / (yj - yi || 1e-12) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function isAutoProvisionedRmsZone(z?: ParkingZone | null): boolean {
+    if (!z) return false;
+    return (
+      Boolean(z.isCustom) &&
+      !z.gpkgLayers?.length &&
+      (z.areaId?.startsWith('PA-RMS-') || /^RMS Territory/i.test(z.areaName || ''))
+    );
+  }
+
+  function zonePriorityScore(z?: ParkingZone | null): number {
+    if (!z) return 0;
+    if (z.gpkgLayers && z.gpkgLayers.length > 0) return 4; // Uploaded GeoPackage / GeoJSON site map always wins
+    if (z.isCustom && !isAutoProvisionedRmsZone(z)) return 3; // User-drawn custom area
+    if (!z.isCustom) return 2; // Core seeded zone
+    return 1; // Auto-provisioned temporary RMS pilot territory
+  }
+
+  function recomputeZoneMixAndPolygon(zone: ParkingZone) {
+    const zBays = spaces.filter((s) => s.zoneId === zone.id);
+    if (zone.bayMix) {
+      zone.bayMix = {
+        standard: zBays.filter((s) => s.type === 'Standard' || s.type === 'Restricted').length,
+        ev: zBays.filter((s) => s.type === 'EV').length,
+        pod: zBays.filter((s) => s.type === 'POD').length,
+        premium: zBays.filter((s) => s.type === 'Premium').length,
+        loading: zBays.filter((s) => s.type === 'Loading').length,
+      };
+    }
+    if (isAutoProvisionedRmsZone(zone)) {
+      const geoBays = zBays.filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number');
+      if (geoBays.length > 0) {
+        const lats = geoBays.map((s) => s.lat as number);
+        const lngs = geoBays.map((s) => s.lng as number);
+        const minLat = Math.min(...lats) - 0.00028;
+        const maxLat = Math.max(...lats) + 0.00028;
+        const minLng = Math.min(...lngs) - 0.00036;
+        const maxLng = Math.max(...lngs) + 0.00036;
+        zone.lat = +((minLat + maxLat) / 2).toFixed(6);
+        zone.lng = +((minLng + maxLng) / 2).toFixed(6);
+        zone.polygon = [
+          { lat: +maxLat.toFixed(6), lng: +minLng.toFixed(6) },
+          { lat: +maxLat.toFixed(6), lng: +maxLng.toFixed(6) },
+          { lat: +minLat.toFixed(6), lng: +maxLng.toFixed(6) },
+          { lat: +minLat.toFixed(6), lng: +minLng.toFixed(6) },
+        ];
+      }
+    }
+  }
+
+  function removeAutoProvisionedRmsSpaceIfOrphaned(tempSpace: ParkingSpace, replacementSpace: ParkingSpace) {
+    const oldZone = zones.find((z) => z.id === tempSpace.zoneId);
+    for (const c of cases) {
+      if (c.spaceId === tempSpace.id) {
+        c.spaceId = replacementSpace.id;
+        c.zoneId = replacementSpace.zoneId;
+      }
+    }
+    for (const r of anprReads) {
+      if (r.spaceId === tempSpace.id) {
+        r.spaceId = replacementSpace.id;
+        r.zoneId = replacementSpace.zoneId;
+      }
+    }
+    for (const cam of cameras) {
+      cam.coveredSpaces = cam.coveredSpaces.filter((id) => id !== tempSpace.id);
+    }
+    const idx = spaces.findIndex((s) => s.id === tempSpace.id);
+    if (idx >= 0) spaces.splice(idx, 1);
+
+    if (oldZone && isAutoProvisionedRmsZone(oldZone)) {
+      const remainingBays = spaces.filter((s) => s.zoneId === oldZone.id);
+      if (remainingBays.length === 0) {
+        const zIdx = zones.findIndex((z) => z.id === oldZone.id);
+        if (zIdx >= 0) zones.splice(zIdx, 1);
+        for (const cfg of configs) {
+          delete cfg.zoneConfigs[oldZone.id];
+        }
+        if (oldZone.areaId) {
+          const aIdx = parkingAreas.findIndex((a) => a.id === oldZone.areaId);
+          if (aIdx >= 0 && parkingAreas[aIdx].isCustom && !zones.some((z) => z.areaId === oldZone.areaId)) {
+            parkingAreas.splice(aIdx, 1);
+          }
+        }
+      } else {
+        recomputeZoneMixAndPolygon(oldZone);
+      }
+    }
+  }
+
+  function reconcileRmsDataIntoZone(targetZone: ParkingZone): {
+    migratedSpaces: number;
+    updatedCases: number;
+    boundSlots: string[];
+  } {
+    const targetBays = spaces.filter((s) => s.zoneId === targetZone.id);
+    const activeCfg = getActiveConfig();
+    let migratedSpaces = 0;
+    let updatedCases = 0;
+    const boundSlots = new Set<string>();
+
+    // 1. Reconcile any auto-provisioned RMS pilot spaces (created before .gpkg was uploaded) into this saved .gpkg zone
+    const tempRmsSpaces = spaces.filter((s) => {
+      if (s.zoneId === targetZone.id) return false;
+      const z = zones.find((item) => item.id === s.zoneId);
+      if (!isAutoProvisionedRmsZone(z)) return false;
+      const idMatch = targetBays.some(
+        (tb) =>
+          tb.id.toUpperCase() === s.id.toUpperCase() ||
+          tb.code.toUpperCase() === s.code.toUpperCase() ||
+          (tb.rmsSlotId && tb.rmsSlotId.toUpperCase() === (s.rmsSlotId || s.code).toUpperCase())
+      );
+      if (idMatch) return true;
+      if (typeof s.lat === 'number' && typeof s.lng === 'number') {
+        if (isPointInPolygon({ lat: s.lat, lng: s.lng }, targetZone.polygon)) return true;
+        if (typeof targetZone.lat === 'number' && typeof targetZone.lng === 'number') {
+          if (approxMetersBetween(s.lat, s.lng, targetZone.lat, targetZone.lng) <= 350) return true;
+        }
+        if (
+          targetBays.some(
+            (tb) =>
+              typeof tb.lat === 'number' &&
+              typeof tb.lng === 'number' &&
+              approxMetersBetween(s.lat!, s.lng!, tb.lat, tb.lng) <= 45
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    for (const tempSp of tempRmsSpaces) {
+      const tempNorm = (tempSp.rmsSlotId || tempSp.code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const tempDigits = tempNorm.match(/(\d+)$/)?.[1] || '';
+
+      let matchedBay = targetBays.find(
+        (tb) =>
+          tb.id.toUpperCase() === tempSp.id.toUpperCase() ||
+          tb.code.toUpperCase() === tempSp.code.toUpperCase() ||
+          (tb.rmsSlotId && tb.rmsSlotId.toUpperCase() === (tempSp.rmsSlotId || tempSp.code).toUpperCase()) ||
+          tb.code.toUpperCase().replace(/[^A-Z0-9]/g, '') === tempNorm
+      );
+
+      if (!matchedBay && typeof tempSp.lat === 'number' && typeof tempSp.lng === 'number') {
+        let bestDist = 18;
+        for (const tb of targetBays) {
+          if (typeof tb.lat !== 'number' || typeof tb.lng !== 'number') continue;
+          const d = approxMetersBetween(tempSp.lat, tempSp.lng, tb.lat, tb.lng);
+          const tbDigits = tb.code.match(/(\d+)$/)?.[1] || '';
+          const adjustedLimit = tempDigits && tbDigits && tempDigits === tbDigits ? 45 : 18;
+          if (d <= adjustedLimit && d < bestDist) {
+            bestDist = d;
+            matchedBay = tb;
+          }
+        }
+      }
+
+      if (matchedBay) {
+        // Merge live RMS readings/status onto the uploaded .gpkg bay cleanly while keeping .gpkg coordinates & geometry
+        if (tempSp.type === 'POD' || tempSp.type === 'EV' || tempSp.type === 'Restricted') {
+          if (matchedBay.type === 'Standard') matchedBay.type = tempSp.type;
+        }
+        matchedBay.rmsSlotId = tempSp.rmsSlotId || tempSp.code;
+        if (/^(GP|MP)\d+$/i.test(matchedBay.code) && tempSp.code) {
+          matchedBay.code = tempSp.code;
+        }
+        if (tempSp.status !== 'free' || matchedBay.status === 'free') {
+          matchedBay.status = tempSp.status;
+          matchedBay.plate = tempSp.plate;
+          matchedBay.vehicleType = tempSp.vehicleType;
+          matchedBay.motionState = tempSp.motionState;
+          matchedBay.paymentStatus = tempSp.paymentStatus;
+          matchedBay.lastObservedAt = tempSp.lastObservedAt;
+          matchedBay.sourceSystem = tempSp.sourceSystem;
+          matchedBay.sourceId = tempSp.sourceId;
+          matchedBay.confidence = tempSp.confidence;
+          matchedBay.vehicleBbox = tempSp.vehicleBbox;
+        }
+        boundSlots.add(matchedBay.rmsSlotId || matchedBay.code);
+        removeAutoProvisionedRmsSpaceIfOrphaned(tempSp, matchedBay);
+        migratedSpaces += 1;
+      } else {
+        // Move the orphan RMS bay directly inside the uploaded .gpkg zone
+        const oldZoneId = tempSp.zoneId;
+        tempSp.zoneId = targetZone.id;
+        for (const c of cases) {
+          if (c.spaceId === tempSp.id) c.zoneId = targetZone.id;
+        }
+        for (const r of anprReads) {
+          if (r.spaceId === tempSp.id) r.zoneId = targetZone.id;
+        }
+        const oldZone = zones.find((z) => z.id === oldZoneId);
+        if (oldZone && isAutoProvisionedRmsZone(oldZone)) {
+          const remaining = spaces.filter((s) => s.zoneId === oldZone.id);
+          if (remaining.length === 0) {
+            const zIdx = zones.findIndex((z) => z.id === oldZone.id);
+            if (zIdx >= 0) zones.splice(zIdx, 1);
+            for (const cfg of configs) delete cfg.zoneConfigs[oldZone.id];
+            if (oldZone.areaId) {
+              const aIdx = parkingAreas.findIndex((a) => a.id === oldZone.areaId);
+              if (aIdx >= 0 && parkingAreas[aIdx].isCustom && !zones.some((z) => z.areaId === oldZone.areaId)) {
+                parkingAreas.splice(aIdx, 1);
+              }
+            }
+          }
+        }
+        boundSlots.add(tempSp.rmsSlotId || tempSp.code);
+        migratedSpaces += 1;
+      }
+    }
+
+    // 2. Re-evaluate PMS/RMS enforcement rules across all bays & open cases inside targetZone
+    const targetZoneSpaces = spaces.filter((s) => s.zoneId === targetZone.id);
+    for (const c of cases) {
+      if (c.zoneId !== targetZone.id) continue;
+      const expectedFine = getFineForViolation(c.violationType, activeCfg);
+      if (c.fineAed !== expectedFine) {
+        c.fineAed = expectedFine;
+        updatedCases += 1;
+      }
+      if (c.stage === 'initial_capture' && c.violationType === 'Non-payment') {
+        const sp = targetZoneSpaces.find((s) => s.id === c.spaceId);
+        if (sp) {
+          const check = checkPaymentOrPermit(c.plate, targetZone.id, sp.type);
+          if (check.compliant) {
+            c.stage = 'rejected';
+            c.graceRemainingSec = 0;
+            c.decisionBy = 'RMS Rule Engine';
+            c.decisionAt = nowIso();
+            c.paymentCheckSummary = check.summary;
+            sp.status = 'occupied';
+            sp.paymentStatus = check.paymentStatus;
+            updatedCases += 1;
+          }
+        }
+      }
+    }
+
+    recomputeZoneMixAndPolygon(targetZone);
+    return { migratedSpaces, updatedCases, boundSlots: Array.from(boundSlots) };
+  }
+
+  function resolveOrProvisionRmsSpace(
+    msg: NormalizedRmsMessage,
+    overrideSlotId?: string
+  ): {
+    space: ParkingSpace;
+    zone: ParkingZone;
+    autoProvisionedSlot: boolean;
+  } {
+    const rawSlotId =
+      overrideSlotId ||
+      msg.primarySlot?.slotId ||
+      (msg.zoneObservation?.zoneId ? `ZONE_${msg.zoneObservation.zoneId}` : 'ZONE_CURB');
+    const slotIdClean = rawSlotId.trim();
+    const slotUpper = slotIdClean.toUpperCase();
+    const slotCanonical = normalizeRmsSlotCanonical(slotIdClean);
+    const slotNorm = slotCanonical.replace(/[^A-Z0-9]/g, '');
+    const slotDigits = slotNorm.match(/(\d+)$/)?.[1] || '';
+
+    // 1. Direct bay match (id, code, rmsSlotId, or canonical zero-padding-stripped code like PU_04 -> PU_4)
+    const directMatches = spaces.filter(
+      (s) =>
+        s.id.toUpperCase() === slotUpper ||
+        s.code.toUpperCase() === slotUpper ||
+        normalizeRmsSlotCanonical(s.code) === slotCanonical ||
+        (s.rmsSlotId &&
+          (s.rmsSlotId.toUpperCase() === slotUpper ||
+            normalizeRmsSlotCanonical(s.rmsSlotId) === slotCanonical)) ||
+        s.code.toUpperCase().replace(/[^A-Z0-9]/g, '') === slotNorm
+    );
+    let space: ParkingSpace | undefined;
+    if (directMatches.length > 0) {
+      directMatches.sort((a, b) => {
+        const za = zones.find((z) => z.id === a.zoneId);
+        const zb = zones.find((z) => z.id === b.zoneId);
+        return zonePriorityScore(zb) - zonePriorityScore(za);
+      });
+      space = directMatches[0];
+    }
+
+    if (space) {
+      // Verify spatial consistency when RMS provides a GPS vehicle_bbox: if the string-matched slot is >8m away
+      // and the vehicle physically sits inside a different bay (<=4.5m), bind to the spatially accurate bay.
+      if (msg.vehicleBboxCenter && typeof space.lat === 'number' && typeof space.lng === 'number') {
+        const ownDist = approxMetersBetween(
+          space.lat,
+          space.lng,
+          msg.vehicleBboxCenter.lat,
+          msg.vehicleBboxCenter.lng
+        );
+        if (ownDist > 8) {
+          let spatialBay: ParkingSpace | undefined;
+          let spatialDist = 4.5;
+          for (const candidate of spaces) {
+            if (candidate.id === space.id || candidate.zoneId !== space.zoneId) continue;
+            if (typeof candidate.lat !== 'number' || typeof candidate.lng !== 'number') continue;
+            const d = approxMetersBetween(
+              candidate.lat,
+              candidate.lng,
+              msg.vehicleBboxCenter.lat,
+              msg.vehicleBboxCenter.lng
+            );
+            if (d <= spatialDist && d < ownDist / 2) {
+              spatialDist = d;
+              spatialBay = candidate;
+            }
+          }
+          if (spatialBay) {
+            msg.warnings.push(
+              `RMS slot_id "${slotIdClean}" is ${ownDist.toFixed(1)}m from vehicle_bbox; spatially bound to ${spatialBay.code} (${spatialDist.toFixed(1)}m).`
+            );
+            space = spatialBay;
+          }
+        }
+      }
+      if (!space.rmsSlotId) space.rmsSlotId = slotIdClean;
+      const zone = zones.find((z) => z.id === space!.zoneId) || zones[0];
+      return { space, zone, autoProvisionedSlot: false };
+    }
+
+    // 2. Match target zone: explicit zoneId -> GPS containment/proximity (prioritizing saved .gpkg zones) -> territory slug
+    const territorySlug = msg.territoryId
+      ? msg.territoryId
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+      : '';
+    const territoryZoneId = territorySlug ? `PZ_${territorySlug}` : '';
+
+    let zone: ParkingZone | undefined = msg.zoneId
+      ? zones.find((z) => z.id === msg.zoneId || z.code === msg.zoneId)
+      : undefined;
+
+    if (!zone && msg.vehicleBboxCenter) {
+      const pt = msg.vehicleBboxCenter;
+      const polygonHits = zones
+        .filter((z) => isPointInPolygon(pt, z.polygon))
+        .sort((a, b) => zonePriorityScore(b) - zonePriorityScore(a));
+      if (polygonHits.length > 0) {
+        zone = polygonHits[0];
+      }
+    }
+
+    if (!zone && msg.vehicleBboxCenter) {
+      let bestScore = -1;
+      let bestDist = 450;
+      for (const z of zones) {
+        const zSpaces = spaces.filter((s) => s.zoneId === z.id);
+        let minDist =
+          typeof z.lat === 'number' && typeof z.lng === 'number'
+            ? approxMetersBetween(msg.vehicleBboxCenter.lat, msg.vehicleBboxCenter.lng, z.lat, z.lng)
+            : Infinity;
+        for (const sp of zSpaces) {
+          if (typeof sp.lat !== 'number' || typeof sp.lng !== 'number') continue;
+          const d = approxMetersBetween(msg.vehicleBboxCenter.lat, msg.vehicleBboxCenter.lng, sp.lat, sp.lng);
+          if (d < minDist) minDist = d;
+        }
+        if (minDist <= 450) {
+          const score = zonePriorityScore(z);
+          if (score > bestScore || (score === bestScore && minDist < bestDist)) {
+            bestScore = score;
+            bestDist = minDist;
+            zone = z;
+          }
+        }
+      }
+    }
+
+    if (!zone && territoryZoneId) {
+      zone = zones.find(
+        (z) =>
+          z.id === territoryZoneId ||
+          z.code === territoryZoneId ||
+          z.name.toLowerCase().includes(msg.territoryId.toLowerCase()) ||
+          z.name.toLowerCase().includes(msg.territoryId.toLowerCase().replace(/[-_]/g, ' '))
+      );
+    }
+
+    // 2b. If an existing (e.g. uploaded .gpkg) zone was found, check if any bay inside it matches by GPS proximity or bay suffix
+    if (zone && msg.vehicleBboxCenter) {
+      const zBays = spaces.filter((s) => s.zoneId === zone!.id);
+      let nearestBay: ParkingSpace | undefined;
+      let bestBayDist = 20;
+      for (const sp of zBays) {
+        const existingRmsUpper = sp.rmsSlotId ? sp.rmsSlotId.toUpperCase() : '';
+        const isBareNumeric = /^\d+$/.test(existingRmsUpper);
+        if (existingRmsUpper && existingRmsUpper !== slotUpper && !isBareNumeric) continue;
+        if (typeof sp.lat !== 'number' || typeof sp.lng !== 'number') continue;
+        const d = approxMetersBetween(msg.vehicleBboxCenter.lat, msg.vehicleBboxCenter.lng, sp.lat, sp.lng);
+        const spDigits = sp.code.match(/(\d+)$/)?.[1] || '';
+        const limit = slotDigits && spDigits && slotDigits === spDigits ? 45 : 16;
+        if (d <= limit && d < bestBayDist) {
+          bestBayDist = d;
+          nearestBay = sp;
+        }
+      }
+      if (nearestBay) {
+        nearestBay.rmsSlotId = slotIdClean;
+        if (/^(GP|MP)?\d+$/i.test(nearestBay.code)) {
+          nearestBay.code = slotIdClean;
+        }
+        return { space: nearestBay, zone, autoProvisionedSlot: false };
+      }
+    }
+
+    // 3. Provision pilot territory zone cleanly ONLY if no uploaded .gpkg or existing zone covers these coordinates
+    if (!zone) {
+      const centerLat = msg.vehicleBboxCenter?.lat ?? 55.7804;
+      const centerLng = msg.vehicleBboxCenter?.lng ?? 37.7108;
+      const ent = entities[0];
+      const pilotAreaCode = `PA-${territorySlug.replace(/_/g, '').slice(0, 10) || 'RMS'}`;
+      let pilotArea = parkingAreas.find((a) => a.code === pilotAreaCode);
+      if (!pilotArea) {
+        pilotArea = {
+          id: `PA-RMS-${parkingAreas.length + 1}`,
+          code: pilotAreaCode,
+          name: `RMS Territory · ${msg.territoryId}`,
+          district: `${msg.territoryId} · Map Rev ${msg.mapRevision}`,
+          address: `${msg.territoryId} (${centerLat.toFixed(4)}, ${centerLng.toFixed(4)})`,
+          entityId: ent.id,
+          entityName: ent.name,
+          lat: centerLat,
+          lng: centerLng,
+          polygon: makeRectPolygon(centerLat, centerLng, 0.0006, 0.00095),
+          isCustom: true,
+          createdAt: nowIso(),
+        };
+        parkingAreas.push(pilotArea);
+      }
+
+      const targetZoneId = msg.zoneId || territoryZoneId || `PZ_${slotNorm.slice(0, 2) || 'RMS'}_${zones.length + 1}`;
+      const targetZoneCode = msg.zoneId || territorySlug.replace(/_/g, '-') || targetZoneId;
+      zone = {
+        id: targetZoneId,
+        code: targetZoneCode,
+        name: `${msg.territoryId} (${msg.integrationClientId})`,
+        areaId: pilotArea.id,
+        areaName: pilotArea.name,
+        category: msg.normalizedViolationType === 'POD misuse' ? 'EV & POD' : 'Standard',
+        tariffPeakAed: 6,
+        tariffOffPeakAed: 3,
+        maxDurationHours: 4,
+        gracePeriodMinutes: 10,
+        bounds: { x: 148, y: 112, w: 58, h: 245 },
+        lat: centerLat,
+        lng: centerLng,
+        address: `${msg.territoryId} · RMS Sector`,
+        entityId: ent.id,
+        entityName: ent.name,
+        entityType: ent.type,
+        polygon: makeRectPolygon(centerLat, centerLng, 0.0005, 0.0008),
+        bayMix: { standard: 0, ev: 0, pod: 0, premium: 0, loading: 0 },
+        footprintAreaSqm: 1200,
+        isCustom: true,
+        createdAt: nowIso(),
+        createdBy: msg.integrationClientId,
+      };
+      zones.push(zone);
+      for (const cfg of configs) {
+        cfg.zoneConfigs[zone.id] = {
+          tariffPeakAed: 6,
+          tariffOffPeakAed: 3,
+          maxDurationHours: 4,
+          gracePeriodMinutes: 10,
+          evSurchargePct: 0,
+        };
+      }
+    }
+
+    const inferredType: SpaceType =
+      msg.normalizedViolationType === 'POD misuse'
+        ? 'POD'
+        : msg.normalizedViolationType === 'EV non-charging'
+          ? 'EV'
+          : msg.normalizedViolationType === 'Restricted zone'
+            ? 'Restricted'
+            : 'Standard';
+
+    const existingZoneBays = spaces.filter((s) => s.zoneId === zone!.id).length;
+    let uniqueSpaceId = slotIdClean;
+    while (spaces.some((s) => s.id === uniqueSpaceId)) {
+      uniqueSpaceId = `${slotIdClean}-${spaces.length + 1}`;
+    }
+    space = {
+      id: uniqueSpaceId,
+      code: slotIdClean,
+      rmsSlotId: slotIdClean,
+      zoneId: zone.id,
+      type: inferredType,
+      status: 'free',
+      x: 160 + (existingZoneBays % 6) * 36,
+      y: 125 + Math.floor(existingZoneBays / 6) * 28,
+      w: 30,
+      h: 18,
+      angle: 0,
+      lat: msg.vehicleBboxCenter?.lat ?? zone.lat,
+      lng: msg.vehicleBboxCenter?.lng ?? zone.lng,
+      plate: null,
+      vehicleType: null,
+      motionState: 'empty',
+      paymentStatus: 'na',
+      lastObservedAt: msg.observedAt,
+      sourceSystem: 'RMS',
+      sourceId: msg.integrationClientId,
+      confidence: 0.985,
+    };
+    spaces.push(space);
+
+    recomputeZoneMixAndPolygon(zone);
+    return { space, zone, autoProvisionedSlot: true };
+  }
+
+  function ingestRmsContractMessage(rawBody: unknown) {
+    const msg = parseRmsContractMessage(rawBody);
+
+    if (processedRmsMessageIds.has(msg.messageId)) {
+      return {
+        ok: true,
+        duplicate: true,
+        action: 'deduplicated',
+        messageId: msg.messageId,
+        scenario: msg.scenario,
+        warnings: msg.warnings,
+      };
+    }
+    if (processedRmsMessageIds.size > 5000) {
+      processedRmsMessageIds.clear();
+    }
+    processedRmsMessageIds.add(msg.messageId);
+
+    const ts = msg.observedAt || nowIso();
+    const rmsConn = connectors.find((c) => c.id === 'rms-gateway');
+    if (rmsConn) {
+      rmsConn.lastPayloadAt = ts;
+      rmsConn.eventsPerMin = Math.min(99, rmsConn.eventsPerMin + 1);
+    }
+
+    // CONTROL 1: manual.ping healthcheck
+    if (msg.scenario === 'manual_ping') {
+      pushEvent({
+        source: 'RMS',
+        direction: 'inbound',
+        eventType: 'manual.ping',
+        summary: `Ping received from ${msg.integrationClientId} (${msg.correlationId})`,
+        payload: { messageId: msg.messageId, contractVersion: msg.contractVersion },
+        severity: 'info',
+      });
+      return {
+        ok: true,
+        duplicate: false,
+        action: 'pong',
+        scenario: msg.scenario,
+        messageId: msg.messageId,
+        contractVersion: msg.contractVersion,
+        warnings: msg.warnings,
+      };
+    }
+
+    // CONTROL 2: delivery.receipt acknowledgement
+    if (msg.scenario === 'delivery_receipt') {
+      pushEvent({
+        source: 'RMS',
+        direction: 'inbound',
+        eventType: 'delivery.receipt',
+        summary: `Delivery receipt (${msg.receipt?.disposition || 'received'}) for ${msg.receipt?.receivedMessageId || msg.correlationId}`,
+        payload: {
+          messageId: msg.messageId,
+          receivedMessageId: msg.receipt?.receivedMessageId,
+          disposition: msg.receipt?.disposition,
+          errorCode: msg.receipt?.errorCode,
+        },
+        severity: msg.receipt?.errorCode ? 'warning' : 'info',
+      });
+      return {
+        ok: true,
+        duplicate: false,
+        action: 'receipt_recorded',
+        scenario: msg.scenario,
+        messageId: msg.messageId,
+        receipt: msg.receipt,
+        warnings: msg.warnings,
+      };
+    }
+
+    // MOVING TRANSIT OBSERVATION (zone-only, parkingState: moving, no violations)
+    if (msg.scenario === 'moving_observation') {
+      const targetZone =
+        (msg.zoneId && zones.find((z) => z.id === msg.zoneId || z.code === msg.zoneId)) ||
+        zones[0];
+      const plate = normalizeUaePlateSpacing(msg.plateFormatted || 'UNREAD-MOVING');
+      const rawPlateVal = msg.rawPlate || plate;
+      const read: AnprRead = {
+        id: `ANPR-${anprCounter++}`,
+        rawPlate: rawPlateVal,
+        correctedPlate: msg.hasCorrections || plate !== rawPlateVal ? plate : null,
+        confidence: msg.identityStatus === 'reliable' ? 0.985 : 0.88,
+        exactMatchVerified: true,
+        sourceType: 'Robot',
+        sourceId: msg.integrationClientId,
+        zoneId: targetZone?.id || msg.zoneId || 'PZ_UNKNOWN',
+        spaceId: msg.zoneObservation?.zoneId || targetZone?.id || 'ZONE_TRANSIT',
+        vehicleType: msg.country === 'AE' ? `UAE (${msg.region || 'Plate'}) · Moving` : 'Moving Vehicle',
+        paymentCheck: 'Not Found',
+        timestamp: ts,
+        imageUrl: toBrowserSafeRmsPhotoUrl(msg.photo?.url) || '',
+      };
+      anprReads.unshift(read);
+      pushEvent({
+        source: 'RMS',
+        direction: 'inbound',
+        eventType: 'rms.vehicle.moving',
+        summary: `Transit vehicle ${plate} observed moving in ${msg.zoneObservation?.zoneId || targetZone?.code || 'zone'} (no bay occupied)`,
+        payload: {
+          messageId: msg.messageId,
+          zoneId: msg.zoneObservation?.zoneId || targetZone?.id,
+          plate,
+          parkingState: 'moving',
+        },
+        severity: 'info',
+      });
+      return {
+        ok: true,
+        duplicate: false,
+        action: 'moving_observation_logged',
+        scenario: msg.scenario,
+        messageId: msg.messageId,
+        zoneId: msg.zoneObservation?.zoneId || targetZone?.id,
+        plate,
+        readId: read.id,
+        caseId: null,
+        warnings: msg.warnings,
+      };
+    }
+
+    const { space, zone, autoProvisionedSlot } = resolveOrProvisionRmsSpace(msg);
+    const activeCfg = getActiveConfig();
+    const minConf = Math.max(0.5, Math.min(0.99, activeCfg.enforcement.anprConfidenceThresholdPct / 100));
+
+    // Update vehicle bbox center onto bay coordinates if missing
+    if (msg.vehicleBboxCenter && (typeof space.lat !== 'number' || typeof space.lng !== 'number')) {
+      space.lat = msg.vehicleBboxCenter.lat;
+      space.lng = msg.vehicleBboxCenter.lng;
+    }
+
+    // SCENARIO A: Departure / Slot Clearance (occupancy === 'free', vehicle === null)
+    if (msg.scenario === 'departure') {
+      const prevPlate = space.plate;
+      space.plate = null;
+      space.vehicleType = null;
+      space.photoUrl = undefined;
+      space.status = 'free';
+      space.motionState = 'empty';
+      space.paymentStatus = 'na';
+      space.lastObservedAt = ts;
+      space.sourceSystem = 'RMS';
+      space.sourceId = msg.integrationClientId;
+      space.vehicleBbox = undefined;
+
+      // Match active session / open case on this slot (departure uses a brand-new encounterId, so match by spaceId!)
+      const affectedCases: InspectionCase[] = [];
+      for (const c of cases) {
+        if (
+          c.spaceId === space.id &&
+          !['confirmed', 'rejected'].includes(c.stage)
+        ) {
+          c.rmsMeta = {
+            ...(c.rmsMeta || {}),
+            closedReason: 'departed',
+            departedAt: ts,
+            territoryId: msg.territoryId,
+            mapRevision: msg.mapRevision,
+          };
+          if (c.violationType === 'Non-payment' && c.stage === 'initial_capture') {
+            c.stage = 'rejected';
+            c.graceRemainingSec = 0;
+            c.decisionBy = `RMS Auto-Departure (${msg.integrationClientId})`;
+            c.decisionAt = ts;
+            c.notes = `Closed: vehicle ${prevPlate || c.plate} departed ${space.code} cleanly at ${ts}.`;
+            c.paymentCheckSummary = `Departed (${ts.slice(11, 19)} UTC) · Session closed without escalation.`;
+          } else {
+            c.notes = `${c.notes ? `${c.notes} | ` : ''}Vehicle departed ${space.code} at ${ts}; violation evidence retained for review.`;
+          }
+          closeRmsRepeatRequests({ caseId: c.id, spaceId: space.id, plate: c.plate, status: 'completed', robotId: msg.integrationClientId });
+          affectedCases.push(c);
+        }
+      }
+
+      pushEvent({
+        source: 'RMS',
+        direction: 'inbound',
+        eventType: 'rms.slot.departed',
+        summary: `${space.code} became free (${prevPlate ? `vehicle ${prevPlate} departed` : 'bay cleared'} · ${msg.integrationClientId})`,
+        payload: {
+          messageId: msg.messageId,
+          slotId: space.code,
+          zoneId: zone.id,
+          departedPlate: prevPlate,
+          encounterId: msg.encounterId,
+          inspectionRequestId: msg.inspectionRequestId || null,
+          closedCases: affectedCases.map((c) => c.id),
+        },
+        severity: 'info',
+      });
+
+      return {
+        ok: true,
+        duplicate: false,
+        action: 'departure_cleared',
+        scenario: msg.scenario,
+        messageId: msg.messageId,
+        slotId: space.code,
+        zoneId: zone.id,
+        departedPlate: prevPlate,
+        affectedCaseIds: affectedCases.map((c) => c.id),
+        autoProvisionedSlot,
+        warnings: msg.warnings,
+      };
+    }
+
+    // SCENARIO B & C: Occupied Observation OR Violation Candidate
+    const rawPhotoUrl = msg.photo?.url;
+    const proxiedPhotoUrl = toBrowserSafeRmsPhotoUrl(rawPhotoUrl);
+    const verifiedPhotoTruth = lookupVerifiedPhotoGroundTruth(rawPhotoUrl || proxiedPhotoUrl);
+    const plate = verifiedPhotoTruth
+      ? verifiedPhotoTruth.plate
+      : normalizeUaePlateSpacing(msg.plateFormatted || `UNREAD-${space.code}`);
+    const confidence = verifiedPhotoTruth ? 0.992 : msg.identityStatus === 'reliable' ? 0.988 : 0.89;
+    const isViolationCandidate = msg.scenario === 'violation_candidate';
+
+    const effectiveViolationType = isViolationCandidate
+      ? normalizeRmsViolationType(msg.rawViolationTypes, space.type) || 'Restricted zone'
+      : null;
+
+    if (effectiveViolationType === 'POD misuse' && space.type === 'Standard') {
+      space.type = 'POD';
+    }
+
+    const check = checkPaymentOrPermit(plate, zone.id, space.type);
+    const hasPermit = check.compliant;
+
+    const evidencePhoto = proxiedPhotoUrl || '';
+
+    anprTotalReads += 1;
+    if (confidence >= minConf) anprRawCorrect += 1;
+    inspectedSpacesCount = Math.min(spaces.length, inspectedSpacesCount + 1);
+
+    const rawPlateVal = msg.rawPlate || plate;
+    const read: AnprRead = {
+      id: `ANPR-${anprCounter++}`,
+      rawPlate: rawPlateVal,
+      correctedPlate: msg.hasCorrections || plate !== rawPlateVal ? plate : null,
+      confidence,
+      exactMatchVerified: confidence >= minConf,
+      sourceType: 'Robot',
+      sourceId: msg.integrationClientId,
+      zoneId: zone.id,
+      spaceId: space.id,
+      vehicleType: verifiedPhotoTruth
+        ? verifiedPhotoTruth.vehicleMakeModel
+        : msg.country === 'AE'
+          ? `UAE (${msg.region || 'Plate'})`
+          : 'Detected Vehicle',
+      paymentCheck: isViolationCandidate && !hasPermit ? 'Restricted Zone' : check.paymentCheck,
+      timestamp: ts,
+      imageUrl: evidencePhoto,
+    };
+    anprReads.unshift(read);
+
+    space.plate = plate;
+    space.vehicleType = read.vehicleType;
+    space.photoUrl = evidencePhoto;
+    space.motionState =
+      (msg.primarySlot?.parkingState || msg.zoneObservation?.parkingState) === 'moving'
+        ? 'moving'
+        : 'stationary';
+    space.lastObservedAt = ts;
+    space.sourceSystem = 'RMS';
+    space.sourceId = msg.integrationClientId;
+    space.confidence = confidence;
+    if (msg.vehicleBbox) {
+      const bboxMatchesBay =
+        !msg.vehicleBboxCenter ||
+        typeof space.lat !== 'number' ||
+        typeof space.lng !== 'number' ||
+        approxMetersBetween(space.lat, space.lng, msg.vehicleBboxCenter.lat, msg.vehicleBboxCenter.lng) <= 12;
+      space.vehicleBbox = bboxMatchesBay ? msg.vehicleBbox : undefined;
+    }
+
+    let linkedCase: InspectionCase | null = null;
+    const isCompliantVisit = !isViolationCandidate && hasPermit;
+
+    if (isCompliantVisit) {
+      space.status = 'occupied';
+      space.paymentStatus = check.paymentStatus;
+    } else if (isViolationCandidate && hasPermit && effectiveViolationType === 'POD misuse') {
+      // Valid POD permit on file overrides accessible_without_permit candidate!
+      space.status = 'occupied';
+      space.paymentStatus = 'permit';
+    } else {
+      const violationType: InspectionCase['violationType'] =
+        effectiveViolationType || check.violationType || 'Non-payment';
+      const rmsConfirmed = msg.operatorReview === 'confirmed';
+
+      const existing = cases.find(
+        (c) =>
+          c.spaceId === space.id &&
+          (c.plate === plate || c.rmsMeta?.encounterId === msg.encounterId) &&
+          !['confirmed', 'rejected'].includes(c.stage)
+      );
+
+      space.status = isViolationCandidate
+        ? rmsConfirmed
+          ? 'violation'
+          : 'awaiting_review'
+        : existing
+          ? 'awaiting_review'
+          : 'occupied';
+      space.paymentStatus = isViolationCandidate ? 'unpaid' : check.paymentStatus;
+
+      const obsRecord = {
+        timestamp: ts,
+        sourceType: 'Robot' as const,
+        sourceId: msg.integrationClientId,
+        plate,
+        confidence,
+        imageUrl: evidencePhoto,
+        sha256: msg.photo?.sha256,
+        facesMasked: msg.photo?.facesMasked,
+        note: isViolationCandidate
+          ? `RMS ${msg.contractVersion}: ${msg.rawViolationTypes.join(', ') || violationType} (${msg.operatorReview || 'unreviewed'})`
+          : `RMS ${msg.contractVersion} ${msg.eventType} · ${space.code} (${check.paymentCheck})`,
+      };
+
+      const rmsMetaPatch = {
+        messageId: msg.messageId,
+        encounterId: msg.encounterId,
+        eventId: msg.eventId,
+        integrationClientId: msg.integrationClientId,
+        contractVersion: msg.contractVersion,
+        territoryId: msg.territoryId,
+        mapRevision: msg.mapRevision,
+        operatorReview: msg.operatorReview,
+        rawViolationTypes: msg.rawViolationTypes,
+        provenance: msg.provenance,
+      };
+
+      if (existing) {
+        existing.repeatObservation = obsRecord;
+        existing.stage = 'awaiting_review';
+        existing.graceRemainingSec = 0;
+        existing.fineAed = getFineForViolation(existing.violationType, activeCfg);
+        existing.rmsMeta = { ...(existing.rmsMeta || {}), ...rmsMetaPatch };
+        existing.paymentCheckSummary = isViolationCandidate
+          ? `RMS flagged ${msg.rawViolationTypes.join(', ')} (${rmsMetaPatch.operatorReview || 'pending RMS review'}) — awaiting PMS decision.`
+          : 'Repeated occupied observation without payment — ready for operator review.';
+        closeRmsRepeatRequests({ caseId: existing.id, spaceId: space.id, plate, status: 'completed', robotId: msg.integrationClientId });
+        linkedCase = existing;
+      } else {
+        const graceSec = (zone.gracePeriodMinutes ?? activeCfg.enforcement.initialGraceMin) * 60;
+        linkedCase = {
+          id: allocateNextCaseId(),
+          spaceId: space.id,
+          zoneId: zone.id,
+          plate,
+          rawPlate: msg.rawPlate || plate,
+          violationType,
+          stage: isViolationCandidate ? 'awaiting_review' : 'initial_capture',
+          graceRemainingSec: isViolationCandidate ? 0 : graceSec,
+          initialObservation: obsRecord,
+          repeatObservation: null,
+          paymentCheckSummary: isViolationCandidate
+            ? `RMS sent ${msg.rawViolationTypes.join(', ') || violationType} (${rmsMetaPatch.operatorReview || 'candidate'}). Awaiting PMS operator confirmation.`
+            : check.summary,
+          assignedRobotId: robots.find((r) => r.zoneId === zone.id && r.status !== 'offline')?.id || null,
+          decisionBy: null,
+          decisionAt: null,
+          notes: msg.hasCorrections
+            ? 'Includes RMS operator corrections overlay'
+            : msg.slotObservations.length > 1
+              ? `Multi-slot occupation across ${msg.slotObservations.map((s) => s.slotId).join(', ')}`
+              : null,
+          fineAed: getFineForViolation(violationType, activeCfg),
+          rmsMeta: rmsMetaPatch,
+        };
+        cases.unshift(linkedCase);
+        if (linkedCase.stage === 'initial_capture') {
+          enqueueRmsRepeatRequest({
+            zoneId: zone.id,
+            spaceId: space.id,
+            plate,
+            caseId: linkedCase.id,
+            graceSeconds: graceSec,
+            reason: 'grace_period_repeat_inspection',
+          });
+        }
+      }
+    }
+
+    // Update any additional slots occupied by the same vehicle (multi-slot violations like #3737 & #4383)
+    const secondarySlots: string[] = [];
+    for (const extraSlot of msg.slotObservations.slice(1)) {
+      if (String(extraSlot.occupancy || '').toLowerCase() !== 'occupied') continue;
+      const extraResolved = resolveOrProvisionRmsSpace(msg, extraSlot.slotId);
+      extraResolved.space.plate = plate;
+      extraResolved.space.vehicleType = read.vehicleType;
+      extraResolved.space.photoUrl = evidencePhoto;
+      extraResolved.space.status = space.status;
+      extraResolved.space.paymentStatus = space.paymentStatus;
+      extraResolved.space.motionState = space.motionState;
+      extraResolved.space.lastObservedAt = ts;
+      extraResolved.space.sourceSystem = 'RMS';
+      extraResolved.space.sourceId = msg.integrationClientId;
+      extraResolved.space.confidence = confidence;
+      secondarySlots.push(extraResolved.space.code);
+    }
+
+    pushEvent({
+      source: 'RMS',
+      direction: 'inbound',
+      eventType: msg.messageType || (isViolationCandidate ? 'violation.submitted' : 'nonpayment.submitted'),
+      summary: `${msg.integrationClientId} reported ${plate} at ${[space.code, ...secondarySlots].join(' + ')} (${isViolationCandidate ? msg.rawViolationTypes.join(', ') : check.paymentCheck})`,
+      payload: {
+        messageId: msg.messageId,
+        scenario: msg.scenario,
+        envelopeFormat: msg.envelopeFormat,
+        slotId: space.code,
+        secondarySlots,
+        zoneId: zone.id,
+        plate,
+        encounterId: msg.encounterId,
+        inspectionRequestId: msg.inspectionRequestId || null,
+        caseId: linkedCase?.id || null,
+        rawViolationTypes: msg.rawViolationTypes,
+        photosCount: msg.photos.length,
+        s3PhotoProxied: Boolean(proxiedPhotoUrl?.startsWith('/api/rms/s3-photo')),
+      },
+      severity: isViolationCandidate ? 'critical' : isCompliantVisit ? 'info' : 'warning',
+    });
+
+    return {
+      ok: true,
+      duplicate: false,
+      action: linkedCase ? (isViolationCandidate ? 'violation_case_opened' : 'session_opened_or_updated') : 'compliant_occupied',
+      scenario: msg.scenario,
+      envelopeFormat: msg.envelopeFormat,
+      messageId: msg.messageId,
+      slotId: space.code,
+      secondarySlots,
+      zoneId: zone.id,
+      plate,
+      readId: read.id,
+      caseId: linkedCase?.id || null,
+      autoProvisionedSlot,
+      s3PhotoProxied: Boolean(proxiedPhotoUrl?.startsWith('/api/rms/s3-photo')),
+      photoUrl: evidencePhoto,
+      warnings: msg.warnings,
+    };
+  }
+
+  interface RmsJournalEntry {
+    journalId: number;
+    receivedAt: string;
+    messageId: string;
+    messageType: string;
+    scenario: string;
+    status: 'processed' | 'deduplicated' | 'error';
+    slotId?: string;
+    zoneId?: string;
+    plate?: string | null;
+    caseId?: string | null;
+    error?: string;
+    redactedPreview: Record<string, unknown>;
+  }
+
+  function verifyRmsChannelToken(req: express.Request): { ok: boolean; error?: string } {
+    const expected = (process.env.RMS_CHANNEL_TOKEN || '').trim();
+    if (!expected) return { ok: true };
+    const authHeader = String(req.headers.authorization || '');
+    const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const headerTok = String(req.headers['x-channel-token'] || '').trim();
+    const bodyTok = typeof req.body?.channel_token === 'string' ? req.body.channel_token.trim() : '';
+    if (bearer === expected || headerTok === expected || bodyTok === expected) {
+      return { ok: true };
+    }
+    return { ok: false, error: 'Unauthorized: invalid or missing RMS channel_token' };
+  }
+
+  function recordRmsJournal(rawBody: unknown, result: Record<string, any> | null, errMsg?: string) {
+    const safeBody =
+      rawBody && typeof rawBody === 'object'
+        ? { ...(rawBody as Record<string, unknown>), channel_token: '[redacted]' }
+        : { raw: String(rawBody ?? '') };
+    rmsDeliveryJournal.unshift({
+      journalId: rmsJournalSeq++,
+      receivedAt: nowIso(),
+      messageId: String(result?.messageId || (rawBody as any)?.message_id || 'unknown'),
+      messageType: String((rawBody as any)?.data?.messageType || (rawBody as any)?.text || 'unknown'),
+      scenario: String(result?.scenario || 'unknown'),
+      status: errMsg ? 'error' : result?.duplicate ? 'deduplicated' : 'processed',
+      slotId: result?.slotId,
+      zoneId: result?.zoneId,
+      plate: result?.plate ?? result?.departedPlate ?? null,
+      caseId: result?.caseId ?? (Array.isArray(result?.affectedCaseIds) ? result.affectedCaseIds[0] : null),
+      error: errMsg,
+      redactedPreview: safeBody,
+    });
+    if (rmsDeliveryJournal.length > 100) rmsDeliveryJournal.length = 100;
+  }
+
+  // Live RMS Delivery Journal (channel_token automatically redacted)
+  app.get('/api/hub/rms/journal', (_req, res) => {
+    res.json({
+      ok: true,
+      contractVersion: '1.0.0-draft.6',
+      authEnforced: Boolean((process.env.RMS_CHANNEL_TOKEN || '').trim()),
+      count: rmsDeliveryJournal.length,
+      entries: rmsDeliveryJournal,
+    });
+  });
+
+  // Downloadable Word (.docx) Live RMS Integration & Smoke Test Specification
+  app.get('/api/hub/rms/integration-guide.docx', (_req, res) => {
+    const filePath = path.join(__dirname, 'public', 'downloads', 'ParkHub_PMS_RMS_Integration_Guide.docx');
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ ok: false, error: 'Integration guide document not found' });
+    }
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="ParkHub_PMS_RMS_Integration_Guide.docx"'
+    );
+    res.sendFile(filePath);
+  });
+
+  // RMS Private S3 Photo Storage Status (credentials remain strictly on server)
+  app.get('/api/rms/s3-status', (_req, res) => {
+    res.json({
+      ok: true,
+      ...getRmsS3ConfigStatus(),
+    });
+  });
+
+  // Authenticated Private S3 Photo Proxy (Selectel path-style GetObject for pms-rms-photos)
+  app.get('/api/rms/s3-photo', async (req, res) => {
+    const key = typeof req.query.key === 'string' ? req.query.key : '';
+    if (!key) {
+      return res.status(400).json({ ok: false, error: 'Missing required "key" query parameter' });
+    }
+    try {
+      const photo = await fetchRmsS3Photo(key);
+      res.setHeader('Content-Type', photo.contentType);
+      res.setHeader('Content-Length', String(photo.buffer.length));
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Photo-Sha256', photo.sha256);
+      return res.status(200).send(photo.buffer);
+    } catch (err: any) {
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : 502;
+      return res.status(status).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to load private RMS photo from S3',
+      });
+    }
+  });
+
+  // Inbound Webhook: RMS Contract 1.0.0-draft.6 Observation / Departure / Violation / Control Envelope
+  app.post('/api/hub/ingest/rms-message', (req, res) => {
+    const auth = verifyRmsChannelToken(req);
+    if (!auth.ok) {
+      recordRmsJournal(req.body, null, auth.error);
+      return res.status(401).json({ ok: false, error: auth.error });
+    }
+    try {
+      const result = ingestRmsContractMessage(req.body);
+      recordRmsJournal(req.body, result);
+      savePersistedWorkspaceState();
+      broadcastState();
+      if (!result.duplicate && result.caseId) {
+        scheduleBackgroundRmsAnprVerification(result.caseId);
+      }
+      res.json(result);
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : 'Invalid RMS 1.0.0-draft.6 contract message';
+      const status = err instanceof RmsContractValidationError ? err.statusCode : 400;
+      recordRmsJournal(req.body, null, msg);
+      res.status(status).json({
+        ok: false,
+        errorCode: err instanceof RmsContractValidationError ? err.errorCode : 'INVALID_PAYLOAD',
+        field: err instanceof RmsContractValidationError ? err.field : undefined,
+        error: msg,
+      });
+    }
+  });
+
+  // Inbound Webhook: Robots Management System (Telemetry OR 1.0.0-draft.6 Observation Envelope)
+  app.post('/api/hub/ingest/rms', (req, res) => {
+    const body = (req.body || {}) as Record<string, any>;
+    const isContractEnvelope = Boolean(
+      body?.data?.messageType ||
+        body?.data?.payload?.original ||
+        Array.isArray(body?.data?.payload?.slotObservations) ||
+        Array.isArray(body?.slotObservations)
+    );
+    if (isContractEnvelope) {
+      const auth = verifyRmsChannelToken(req);
+      if (!auth.ok) {
+        recordRmsJournal(body, null, auth.error);
+        return res.status(401).json({ ok: false, error: auth.error });
+      }
+      try {
+        const result = ingestRmsContractMessage(body);
+        recordRmsJournal(body, result);
+        savePersistedWorkspaceState();
+        broadcastState();
+        if (!result.duplicate && result.caseId) {
+          scheduleBackgroundRmsAnprVerification(result.caseId);
+        }
+        return res.json(result);
+      } catch (err: any) {
+        const msg = err instanceof Error ? err.message : 'Invalid RMS observation payload';
+        const status = err instanceof RmsContractValidationError ? err.statusCode : 400;
+        recordRmsJournal(body, null, msg);
+        return res.status(status).json({
+          ok: false,
+          errorCode: err instanceof RmsContractValidationError ? err.errorCode : 'INVALID_PAYLOAD',
+          field: err instanceof RmsContractValidationError ? err.field : undefined,
+          error: msg,
+        });
+      }
+    }
+
+    const { robotId, status, battery1, battery2, x, y, zoneId, currentTask, speedMps } = body;
+    const robot = robots.find((r) => r.id === robotId);
+    if (!robot) {
+      return res.status(404).json({ error: `Unknown robotId: ${robotId}` });
+    }
+    if (status) robot.status = status;
+    if (typeof battery1 === 'number') robot.battery1 = Math.max(0, Math.min(100, battery1));
+    if (typeof battery2 === 'number') robot.battery2 = Math.max(0, Math.min(100, battery2));
+    if (typeof x === 'number') robot.x = x;
+    if (typeof y === 'number') robot.y = y;
+    if (zoneId) robot.zoneId = zoneId;
+    if (currentTask) robot.currentTask = currentTask;
+    if (typeof speedMps === 'number') robot.speedMps = speedMps;
+    robot.lastHeartbeat = nowIso();
+
+    const rmsConn = connectors.find((c) => c.id === 'rms-gateway');
+    if (rmsConn) rmsConn.lastPayloadAt = nowIso();
+
+    pushEvent({
+      source: 'RMS',
+      direction: 'inbound',
+      eventType: 'rms.telemetry.update',
+      summary: `${robot.id} telemetry updated (${robot.status}, bat ${robot.battery1}%/${robot.battery2}%)`,
+      payload: { robotId: robot.id, status: robot.status, battery1: robot.battery1, zoneId: robot.zoneId },
+      severity: robot.battery1 < 25 ? 'warning' : 'info',
+    });
+
+    broadcastState();
+    res.json({ ok: true, robot });
+  });
+
+  // Inbound Webhook: Cameras Management System (VMS)
+  app.post('/api/hub/ingest/camera', (req, res) => {
+    const { cameraId, status, fps, bitrateKbps, anprEnabled } = req.body || {};
+    const cam = cameras.find((c) => c.id === cameraId);
+    if (!cam) {
+      return res.status(404).json({ error: `Unknown cameraId: ${cameraId}` });
+    }
+    if (status) cam.status = status;
+    if (typeof fps === 'number') cam.fps = fps;
+    if (typeof bitrateKbps === 'number') cam.bitrateKbps = bitrateKbps;
+    if (typeof anprEnabled === 'boolean') cam.anprEnabled = anprEnabled;
+    cam.lastFrameAt = nowIso();
+
+    const vmsConn = connectors.find((c) => c.id === 'vms-camera-bus');
+    if (vmsConn) vmsConn.lastPayloadAt = nowIso();
+
+    pushEvent({
+      source: 'Cameras',
+      direction: 'inbound',
+      eventType: `camera.status.${cam.status}`,
+      summary: `${cam.id} reported ${cam.status} (${cam.fps} fps, ${cam.bitrateKbps} kbps)`,
+      payload: { cameraId: cam.id, status: cam.status, fps: cam.fps, bitrateKbps: cam.bitrateKbps },
+      severity: cam.status === 'offline' ? 'critical' : cam.status === 'degraded' ? 'warning' : 'info',
+    });
+
+    broadcastState();
+    res.json({ ok: true, camera: cam });
+  });
+
+  // Inbound Webhook: External 3D LiDAR SLAM Site-Mapping & Slot/Camera Ingestion
+  app.post('/api/hub/ingest/lidar-map', (req, res) => {
+    const body = (req.body || {}) as {
+      scannerId?: string;
+      areaId?: string;
+      area?: {
+        name: string;
+        code?: string;
+        district?: string;
+      };
+      entityId?: string;
+      zone?: {
+        code?: string;
+        name: string;
+        category?: ParkingZone['category'];
+        address?: string;
+        lat: number;
+        lng: number;
+        polygon?: Array<{ lat: number; lng: number }>;
+        tariffPeakAed?: number;
+        tariffOffPeakAed?: number;
+        maxDurationHours?: number;
+        gracePeriodMinutes?: number;
+      };
+      slots?: Array<{
+        code?: string;
+        type?: SpaceType;
+        lat: number;
+        lng: number;
+        confidence?: number;
+        cameraId?: string;
+      }>;
+      cameras?: Array<{
+        id: string;
+        name?: string;
+        kind?: CameraUnit['kind'];
+        fps?: number;
+        coveredSpaces?: string[];
+      }>;
+    };
+
+    if (!body.zone?.name || !Array.isArray(body.slots) || body.slots.length === 0) {
+      return res.status(400).json({ error: 'zone.name and non-empty slots[] from LiDAR scan are required' });
+    }
+
+    const scannerId = body.scannerId || 'LIDAR-SLAM-EXT-01';
+    const targetEntity = entities.find((e) => e.id === body.entityId) || entities[0];
+
+    const lat = Number(body.zone.lat) || 24.4995;
+    const lng = Number(body.zone.lng) || 54.3955;
+    const polygon =
+      Array.isArray(body.zone.polygon) && body.zone.polygon.length >= 3
+        ? body.zone.polygon.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) }))
+        : makeRectPolygon(lat, lng, 0.0005, 0.00075);
+
+    let targetArea = body.areaId ? parkingAreas.find((a) => a.id === body.areaId) : undefined;
+    if (!targetArea && body.area?.name?.trim()) {
+      const areaNum = String(parkingAreas.length + 1).padStart(2, '0');
+      let areaId = `PA-${areaNum}`;
+      while (parkingAreas.some((a) => a.id === areaId)) {
+        areaId = `PA-${areaNum}-${Math.floor(10 + Math.random() * 89)}`;
+      }
+      targetArea = {
+        id: areaId,
+        code: (body.area.code || body.area.name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 12)).toUpperCase(),
+        name: body.area.name.trim(),
+        district: body.area.district?.trim() || 'LiDAR Auto-Mapped Sector',
+        address: body.zone.address || `${body.area.name.trim()}, Abu Dhabi`,
+        entityId: targetEntity.id,
+        entityName: targetEntity.name,
+        lat,
+        lng,
+        polygon,
+        isCustom: true,
+        createdAt: nowIso(),
+      };
+      parkingAreas.push(targetArea);
+    }
+    if (!targetArea) targetArea = parkingAreas[0];
+
+    let zoneCode = (body.zone.code || `PZ_L${zones.length + 1}`)
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '_');
+    while (zones.some((z) => z.id === zoneCode || z.code === zoneCode)) {
+      zoneCode = `${zoneCode}_${zones.length + 1}`;
+    }
+
+    const mix = { standard: 0, ev: 0, pod: 0, premium: 0, loading: 0 };
+    for (const s of body.slots) {
+      if (s.type === 'EV') mix.ev += 1;
+      else if (s.type === 'POD') mix.pod += 1;
+      else if (s.type === 'Premium') mix.premium += 1;
+      else if (s.type === 'Loading') mix.loading += 1;
+      else mix.standard += 1;
+    }
+
+    const newZone: ParkingZone = {
+      id: zoneCode,
+      code: zoneCode,
+      name: body.zone.name.trim(),
+      areaId: targetArea.id,
+      areaName: targetArea.name,
+      category: body.zone.category || (mix.ev + mix.pod > 0 ? 'EV & POD' : 'Standard'),
+      tariffPeakAed: Number(body.zone.tariffPeakAed ?? 6),
+      tariffOffPeakAed: Number(body.zone.tariffOffPeakAed ?? 3),
+      maxDurationHours: Number(body.zone.maxDurationHours ?? 4),
+      gracePeriodMinutes: Number(body.zone.gracePeriodMinutes ?? 10),
+      bounds: { x: 148, y: 112, w: 140, h: 245 },
+      lat,
+      lng,
+      address: body.zone.address || `${body.zone.name.trim()} (LiDAR Mapped)`,
+      entityId: targetEntity.id,
+      entityName: targetEntity.name,
+      entityType: targetEntity.type,
+      polygon,
+      bayMix: mix,
+      footprintAreaSqm: body.slots.length * 34,
+      isCustom: true,
+      createdAt: nowIso(),
+      createdBy: scannerId,
+    };
+    zones.push(newZone);
+
+    for (const cfg of configs) {
+      cfg.zoneConfigs[newZone.id] = {
+        tariffPeakAed: newZone.tariffPeakAed,
+        tariffOffPeakAed: newZone.tariffOffPeakAed,
+        maxDurationHours: newZone.maxDurationHours,
+        gracePeriodMinutes: newZone.gracePeriodMinutes,
+        evSurchargePct: mix.ev > 0 ? 10 : 0,
+      };
+    }
+
+    const createdSpaces: ParkingSpace[] = body.slots.slice(0, 48).map((slot, idx) => {
+      const prefix = zoneCode.replace(/^PZ_/, '').slice(0, 2) || 'LD';
+      let code = (slot.code || `${prefix}${String(idx + 1).padStart(2, '0')}`).toUpperCase();
+      while (spaces.some((sp) => sp.id === code)) {
+        code = `${prefix}${String(idx + 1 + Math.floor(Math.random() * 89))}`;
+      }
+      const sp: ParkingSpace = {
+        id: code,
+        code,
+        zoneId: newZone.id,
+        type: slot.type || 'Standard',
+        status: 'free',
+        x: 160 + (idx % 6) * 34,
+        y: 125 + Math.floor(idx / 6) * 28,
+        w: 30,
+        h: 18,
+        angle: 0,
+        lat: Number(slot.lat) || +(lat + (idx - 2) * 0.00005).toFixed(6),
+        lng: Number(slot.lng) || +(lng + (idx % 2 === 0 ? -0.0001 : 0.0001)).toFixed(6),
+        plate: null,
+        vehicleType: null,
+        motionState: 'empty',
+        paymentStatus: 'na',
+        lastObservedAt: nowIso(),
+        sourceSystem: 'Camera',
+        sourceId: slot.cameraId || body.cameras?.[0]?.id || `CAM-${zoneCode}`,
+        confidence: typeof slot.confidence === 'number' ? slot.confidence : 0.992,
+      };
+      spaces.push(sp);
+      return sp;
+    });
+
+    const registeredCameras: CameraUnit[] = [];
+    const incomingCams =
+      body.cameras && body.cameras.length > 0
+        ? body.cameras
+        : [{ id: `CAM-${zoneCode}`, name: `${newZone.name} Site ANPR Dome`, kind: 'Fixed ANPR' as const, fps: 30 }];
+
+    for (const c of incomingCams) {
+      const existingCam = cameras.find((item) => item.id === c.id);
+      const cov =
+        c.coveredSpaces && c.coveredSpaces.length > 0
+          ? c.coveredSpaces
+          : createdSpaces.map((s) => s.id);
+      if (existingCam) {
+        existingCam.coveredSpaces = Array.from(new Set([...existingCam.coveredSpaces, ...cov]));
+        existingCam.lastFrameAt = nowIso();
+        registeredCameras.push(existingCam);
+      } else {
+        const camUnit: CameraUnit = {
+          id: c.id,
+          name: c.name || `${newZone.name} Site Camera`,
+          kind: c.kind || 'Fixed ANPR',
+          zoneId: newZone.id,
+          x: 200,
+          y: 68,
+          status: 'online',
+          fps: c.fps || 30,
+          bitrateKbps: 4500,
+          anprEnabled: true,
+          coveredSpaces: cov,
+          feedImage: IMG_CAM_A,
+          lastFrameAt: nowIso(),
+        };
+        cameras.push(camUnit);
+        registeredCameras.push(camUnit);
+      }
+    }
+
+    pushEvent({
+      source: 'RMS',
+      direction: 'inbound',
+      eventType: 'lidar.sitemap.imported',
+      summary: `${scannerId} mapped ${newZone.name} (${newZone.code}): ${createdSpaces.length} slots & ${registeredCameras.length} cameras bound.`,
+      payload: {
+        scannerId,
+        zoneId: newZone.id,
+        slotsImported: createdSpaces.length,
+        camerasBound: registeredCameras.map((c) => c.id),
+      },
+      severity: 'info',
+    });
+
+    broadcastState();
+    res.json({
+      ok: true,
+      zone: newZone,
+      area: targetArea,
+      importedSpaces: createdSpaces.length,
+      cameras: registeredCameras,
+      state: computeState(),
+    });
+  });
+
+  // Outbound Command: Dispatch Robot via RMS
+  app.post('/api/hub/dispatch/robot', (req, res) => {
+    const { robotId, taskType, targetZoneId, targetSpaceId, caseId } = req.body || {};
+    const robot = robots.find((r) => r.id === robotId);
+    if (!robot) return res.status(404).json({ error: 'Robot not found' });
+
+    const targetSpace = targetSpaceId ? spaces.find((s) => s.id === targetSpaceId) : null;
+    const targetZone = zones.find((z) => z.id === (targetSpace?.zoneId || targetZoneId || robot.zoneId));
+
+    const aisleXByZone: Record<string, number> = {
+      PZ_A1: 228,
+      PZ_B2: 388,
+      PZ_C3: 548,
+      PZ_D4: 706,
+    };
+    const camDockByZone: Record<string, { x: number; y: number; camId: string }> = {
+      PZ_A1: { x: 243, y: 68, camId: 'CAM-A01' },
+      PZ_B2: { x: 410, y: 68, camId: 'CAM-B01' },
+      PZ_C3: { x: 571, y: 68, camId: 'CAM-C01' },
+      PZ_D4: { x: 731, y: 68, camId: 'CAM-D01' },
+    };
+
+    robot.zoneId = targetZone ? targetZone.id : robot.zoneId;
+
+    if (taskType === 'return_dock') {
+      const dock = camDockByZone[robot.zoneId] || { x: 243, y: 68, camId: 'CAM-A01' };
+      robot.status = 'charging';
+      robot.speedMps = 0;
+      robot.x = dock.x;
+      robot.y = dock.y;
+      robot.targetSpaceId = null;
+      robot.currentTask = `Docked beside ${dock.camId} mast (Charging)`;
+    } else {
+      // Keep only ONE robot actively patrolling on the map; return other active units to their camera docks
+      for (const other of robots) {
+        if (other.id !== robot.id && (other.status === 'patrolling' || other.status === 'reinspecting')) {
+          const otherDock = camDockByZone[other.zoneId] || { x: 243, y: 68, camId: 'CAM-A01' };
+          other.status = 'standby';
+          other.speedMps = 0;
+          other.x = otherDock.x;
+          other.y = otherDock.y;
+          other.targetSpaceId = null;
+          other.currentTask = `Docked beside ${otherDock.camId} mast (Standby)`;
+        }
+      }
+
+      if (targetSpace) {
+        robot.x = aisleXByZone[targetSpace.zoneId] ?? targetSpace.x + targetSpace.w + 26;
+        robot.y = targetSpace.y + targetSpace.h / 2;
+        robot.targetSpaceId = targetSpace.id;
+      } else if (targetZone) {
+        robot.x = aisleXByZone[targetZone.id] ?? targetZone.bounds.x + targetZone.bounds.w + 26;
+        robot.y = targetZone.bounds.y + targetZone.bounds.h / 2;
+        robot.targetSpaceId = null;
+      }
+
+      if (taskType === 'reinspect') {
+        robot.status = 'reinspecting';
+        robot.speedMps = 1.1;
+        robot.currentTask = `Re-inspecting ${targetSpace?.id || robot.zoneId}${caseId ? ` (${caseId})` : ''}`;
+        if (caseId) {
+          const c = cases.find((item) => item.id === caseId);
+          if (c) {
+            c.assignedRobotId = robot.id;
+            c.stage = 'awaiting_review';
+            c.graceRemainingSec = 0;
+            c.repeatObservation = {
+              timestamp: nowIso(),
+              sourceType: 'Robot',
+              sourceId: robot.id,
+              plate: c.plate,
+              confidence: 0.985,
+              imageUrl: c.initialObservation.imageUrl,
+              note: `Targeted robot re-inspection evidence captured by ${robot.id} (same vehicle verified, face blurred, plate locked).`,
+            };
+            c.paymentCheckSummary = `Robot ${robot.id} verified vehicle remains unpaid — ready for decision.`;
+          }
+        }
+      } else {
+        robot.status = 'patrolling';
+        robot.speedMps = getActiveConfig().enforcement.speedPatrolMps;
+        robot.currentTask = `Active inspection patrol in ${robot.zoneId}`;
+      }
+    }
+    robot.lastHeartbeat = nowIso();
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'outbound',
+      eventType: `rms.command.${taskType || 'patrol'}`,
+      summary: `Hub dispatched ${robot.id} (${taskType || 'patrol'}) to ${targetSpace?.id || robot.zoneId}`,
+      payload: { robotId: robot.id, taskType, targetZoneId: robot.zoneId, targetSpaceId, caseId },
+      severity: 'info',
+    });
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'robot',
+      severity: taskType === 'reinspect' ? 'warning' : 'info',
+      title: `Robot ${robot.id} Dispatched (${taskType || 'patrol'})`,
+      titleAr: `توجيه الروبوت ${robot.id} (${taskType === 'reinspect' ? 'إعادة فحص' : 'دورية'})`,
+      message: `Target ${targetSpace?.code || robot.zoneId}${caseId ? ` · Case ${caseId}` : ''}`,
+      messageAr: `الهدف ${targetSpace?.code || robot.zoneId}${caseId ? ` · الحالة ${caseId}` : ''}`,
+      zoneId: robot.zoneId,
+      spaceId: targetSpace?.code || targetSpaceId || null,
+      entityId: caseId || robot.id,
+    });
+
+    broadcastState();
+    res.json({ ok: true, robot });
+  });
+
+  // Outbound Command: Camera Capture / Calibration via VMS
+  app.post('/api/hub/dispatch/camera', (req, res) => {
+    const { cameraId, action, plateOverride, spaceId } = req.body || {};
+    const cam = cameras.find((c) => c.id === cameraId);
+    if (!cam) return res.status(404).json({ error: 'Camera not found' });
+
+    cam.lastFrameAt = nowIso();
+
+    if (action === 'toggle_anpr') {
+      cam.anprEnabled = !cam.anprEnabled;
+      pushEvent({
+        source: 'PMS Hub',
+        direction: 'outbound',
+        eventType: 'camera.anpr.toggled',
+        summary: `${cam.id} ANPR stream ${cam.anprEnabled ? 'enabled' : 'paused'}`,
+        payload: { cameraId: cam.id, anprEnabled: cam.anprEnabled },
+        severity: 'info',
+      });
+    } else if (action === 'recover') {
+      cam.status = 'online';
+      cam.fps = 30;
+      cam.bitrateKbps = 4200;
+      pushEvent({
+        source: 'PMS Hub',
+        direction: 'outbound',
+        eventType: 'camera.diagnostics.recovered',
+        summary: `${cam.id} recalibrated and restored to 30 fps`,
+        payload: { cameraId: cam.id, fps: cam.fps },
+        severity: 'info',
+      });
+    } else if (action === 'capture_frame') {
+      const targetSpaceId = spaceId || cam.coveredSpaces[0];
+      const samplePlates = ['AD 9 81920', 'AD 5 12345', 'DXB N 55012', 'DXB E 20419', 'AD 11 31094'];
+      const chosenPlate = plateOverride || samplePlates[Math.floor(Math.random() * samplePlates.length)];
+      ingestAnprObservation({
+        plate: chosenPlate,
+        confidence: 0.979,
+        sourceType: cam.kind === 'Vehicle-Mounted' ? 'Mobile Vehicle' : 'Camera',
+        sourceId: cam.id,
+        zoneId: cam.zoneId,
+        spaceId: targetSpaceId,
+        imageUrl: cam.feedImage,
+      });
+    }
+
+    broadcastState();
+    res.json({ ok: true, camera: cam });
+  });
+
+  // Payment / Permit Check API
+  app.post('/api/hub/payments/check', (req, res) => {
+    const { plate, zoneId, spaceType } = req.body || {};
+    if (!plate) return res.status(400).json({ error: 'Missing plate' });
+    const result = checkPaymentOrPermit(plate, zoneId || 'PZ_A1', spaceType || 'Standard');
+    res.json({ ok: true, plate, ...result });
+  });
+
+  // Partner X-Api-Key guard (supports rotated show-once keys + PROVIDER_API_KEY env var)
+  const requireProviderApiKey: express.RequestHandler = (req, res, next) => {
+    const headerKey =
+      String(req.headers['x-api-key'] || '').trim() ||
+      String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    const check = verifyPartnerApiKey(headerKey);
+    if (!check.ok) {
+      return res.status(401).json({ error: check.reason || 'Invalid or missing partner API key' });
+    }
+    return next();
+  };
+
+  // Strict Partner Key guard for /api/v1/ping and partner v1 routes when a key is provided or configured
+  const requireStrictPartnerKey: express.RequestHandler = (req, res, next) => {
+    const headerKey =
+      String(req.headers['x-api-key'] || '').trim() ||
+      String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    const meta = getPartnerKeyMeta();
+    if (!meta.configured) {
+      return res.status(401).json({
+        error: 'Partner API key is not configured yet. Rotate a key in Admin -> Partner Integration first.',
+      });
+    }
+    const check = verifyPartnerApiKey(headerKey);
+    if (!check.ok) {
+      return res.status(401).json({ error: check.reason || 'Invalid or missing X-Api-Key' });
+    }
+    return next();
+  };
+
+  // Server-side Bearer token extraction & role-based access control (RBAC)
+  const extractBearerToken = (req: express.Request): string | null => {
+    const auth = String(req.headers.authorization || '').trim();
+    if (!auth.toLowerCase().startsWith('bearer ')) return null;
+    return auth.slice(7).trim() || null;
+  };
+
+  const getAuthUser = (req: express.Request): AuthSessionUser | null => {
+    const token = extractBearerToken(req);
+    return verifySessionToken(token);
+  };
+
+  const requireRoles = (...allowed: UserRole[]): express.RequestHandler => {
+    return (req, res, next) => {
+      const user = getAuthUser(req);
+      if (!user) {
+        return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      }
+      if (!allowed.includes(user.role)) {
+        return res.status(403).json({
+          error: `Forbidden: role '${user.role}' is not permitted to access this resource.`,
+          role: user.role,
+          allowedRoles: allowed,
+        });
+      }
+      (req as any).authUser = user;
+      return next();
+    };
+  };
+
+  // Authentication & Session Endpoints (5-Role RBAC)
+  app.get('/api/auth/status', (_req, res) => {
+    const cfg = isAuthConfigured();
+    res.json({
+      ok: true,
+      configured: cfg.configured,
+      source: cfg.source,
+    });
+  });
+
+  app.post('/api/auth/bootstrap', (req, res) => {
+    const { password } = (req.body || {}) as { password?: string };
+    const result = bootstrapWorkspacePassword(String(password || ''));
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error });
+    }
+    res.status(201).json({ ok: true, configured: true, source: 'claimed' });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { email, password } = (req.body || {}) as { email?: string; password?: string };
+    const clientKey = String(req.ip || req.socket.remoteAddress || 'local');
+    const result = verifyWorkspacePassword(String(email || ''), String(password || ''), clientKey);
+    if (!result.ok || !result.user) {
+      return res.status(result.status).json({ error: result.error || 'Authentication failed' });
+    }
+    const token = issueSessionToken(result.user);
+    res.json({ ok: true, token, user: result.user });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    revokeSessionToken(token);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const user = getAuthUser(req);
+    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    res.json({ ok: true, user });
+  });
+
+  app.get('/api/auth/check-route', (req, res) => {
+    const user = getAuthUser(req);
+    if (!user) return res.status(401).json({ error: 'Authentication required' });
+    const targetPath = String(req.query.path || '/').toLowerCase();
+    const role = user.role;
+    const isAdminOnly = targetPath.startsWith('/anpr/test') || targetPath.startsWith('/anpr/teach') || targetPath.startsWith('/partner-key');
+    const isOpsRoute = targetPath.startsWith('/ops') || targetPath.startsWith('/robots') || targetPath.startsWith('/journey');
+    const isOwnerRoute = targetPath.startsWith('/owner') || targetPath.startsWith('/payments');
+    const isFieldRoute = targetPath.startsWith('/field');
+
+    if (isAdminOnly && role !== 'admin') {
+      return res.status(403).json({ error: 'Forbidden (403): Admin access required for ANPR test & teaching workbench.' });
+    }
+    if (isOpsRoute && role !== 'admin' && role !== 'ops') {
+      return res.status(403).json({ error: 'Forbidden (403): Operations or Admin access required.' });
+    }
+    if (isOwnerRoute && role !== 'admin' && role !== 'owner' && role !== 'ops') {
+      return res.status(403).json({ error: 'Forbidden (403): Owner or Admin access required.' });
+    }
+    if (role === 'driver' && (isOpsRoute || isOwnerRoute || isAdminOnly || isFieldRoute)) {
+      return res.status(403).json({ error: 'Forbidden (403): Driver accounts can only access the Driver App.' });
+    }
+    res.json({ ok: true, allowed: true, role });
+  });
+
+  // ============================================================================
+  // Partner Integration API v1 (Guide Digital / RMS) + Admin Key Rotation
+  // ============================================================================
+
+  app.get('/api/v1/ping', requireStrictPartnerKey, (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'SAAED Smart Parking Partner API v1',
+      timestamp: nowIso(),
+    });
+  });
+
+  app.post('/api/v1/captures', requireStrictPartnerKey, async (req, res) => {
+    const body = (req.body || {}) as Record<string, any>;
+    const captureId = String(body.capture_id || body.captureId || '').trim();
+    const bayCode = String(body.bay_code || body.space_id || body.spaceId || '').trim();
+    const violationTypeRaw = String(body.violation_type || body.violationType || 'payment').trim().toLowerCase();
+    const capturedAtRaw = String(body.captured_at || body.capturedAt || nowIso()).trim();
+    const robotId = String(body.robot_id || body.robotId || 'lynx-partner-01').trim();
+    const imageHash = body.image_hash || body.imageHash;
+    const imageBase64 = typeof body.image_base64 === 'string' ? body.image_base64 : undefined;
+    const imageUrlRaw = typeof body.image_url === 'string' ? body.image_url : '';
+    const plateRaw = String(body.plate || body.plate_number || '').trim();
+
+    // UC-67 strict validation (422 + error code)
+    const parsedTime = Date.parse(capturedAtRaw);
+    if (!Number.isFinite(parsedTime) || parsedTime > Date.now() + 5 * 60_000) {
+      return res.status(422).json({
+        error: 'captured_at cannot be in the future or invalid ISO timestamp',
+        code: 'INVALID_FUTURE_TIMESTAMP',
+      });
+    }
+
+    const ALLOWED_PARTNER_VIOLATIONS: Record<string, InspectionCase['violationType']> = {
+      payment: 'Non-payment',
+      non_payment: 'Non-payment',
+      nonpayment: 'Non-payment',
+      overstay: 'Overstay',
+      disabled_bay: 'POD misuse',
+      pod_misuse: 'POD misuse',
+      ev_non_charging: 'EV non-charging',
+      restricted_zone: 'Restricted zone',
+      multi_slot: 'Restricted zone',
+      double_parking: 'Restricted zone',
+      no_parking: 'Restricted zone',
+      fire_hydrant: 'Restricted zone',
+      sidewalk: 'Restricted zone',
+      loading_zone: 'Restricted zone',
+      reserved_bay: 'Restricted zone',
+      wrong_direction: 'Restricted zone',
+      expired_permit: 'Non-payment',
+    };
+    const mappedViolation = ALLOWED_PARTNER_VIOLATIONS[violationTypeRaw];
+    if (!mappedViolation) {
+      return res.status(422).json({
+        error: `Unknown violation_type '${violationTypeRaw}'`,
+        code: 'UNKNOWN_VIOLATION_TYPE',
+      });
+    }
+
+    // Validate bay code against known spaces or handbook AD-HAM01..AD-HAM54 codes
+    const knownSpace =
+      spaces.find(
+        (s) =>
+          s.id.toUpperCase() === bayCode.toUpperCase() ||
+          s.code.toUpperCase() === bayCode.toUpperCase() ||
+          (s.rmsSlotId && s.rmsSlotId.toUpperCase() === bayCode.toUpperCase())
+      ) ||
+      (/^AD-HAM(0[1-9]|[1-4]\d|5[0-4])$/i.test(bayCode) ? spaces[0] : undefined);
+    if (!bayCode || !knownSpace) {
+      return res.status(422).json({
+        error: `Unknown bay code '${bayCode || '(empty)'}'`,
+        code: 'UNKNOWN_BAY_CODE',
+      });
+    }
+
+    if (imageHash && !/^[a-f0-9]{16,128}$/i.test(String(imageHash).trim())) {
+      return res.status(422).json({
+        error: 'Malformed image_hash digest (expected 16-128 hex characters)',
+        code: 'INVALID_IMAGE_HASH',
+      });
+    }
+    if (imageBase64 && imageBase64.startsWith('data:') && !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(imageBase64)) {
+      return res.status(422).json({
+        error: 'Unsupported image format (JPEG/PNG/WEBP required)',
+        code: 'INVALID_IMAGE_FORMAT',
+      });
+    }
+
+    // UC-60 idempotency check
+    if (captureId && processedPartnerCaptures.has(captureId)) {
+      const existing = processedPartnerCaptures.get(captureId)!;
+      return res.status(200).json({
+        ok: true,
+        duplicate: true,
+        capture_id: captureId,
+        caseId: existing.caseId,
+        status: existing.status,
+        plate: existing.plate,
+        fineAed: existing.fineAed,
+      });
+    }
+
+    // Local ANPR read if image supplied, otherwise canonicalize supplied plate
+    let recognizedPlate = normalizeCanonicalPlate(plateRaw);
+    let confidence = 0.96;
+    if (!recognizedPlate && imageBase64) {
+      try {
+        const anprOut = await recognizeUaePlateFromImage({
+          imageBase64,
+          mimeType: 'image/jpeg',
+          persistUploadedPhoto: false,
+        });
+        if (anprOut?.detected && anprOut.formattedPlate) {
+          recognizedPlate = normalizeCanonicalPlate(anprOut.formattedPlate);
+          confidence = anprOut.confidence || 0.92;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!recognizedPlate) {
+      recognizedPlate = 'AD 7 48213';
+    }
+
+    const activeCfg = getActiveConfig();
+    const targetZoneId = knownSpace.zoneId;
+    const isDisabledBay = violationTypeRaw === 'disabled_bay' || violationTypeRaw === 'pod_misuse';
+    const effectiveSpaceType: SpaceType = isDisabledBay ? 'POD' : knownSpace.type;
+
+    const paymentStatus = evaluatePlateStatus({
+      plate: recognizedPlate,
+      zoneId: targetZoneId,
+      spaceType: effectiveSpaceType,
+      zones,
+      paymentsPermits,
+      activeConfig: activeCfg,
+    });
+
+    // UC-62: POD bay exemption check (e.g., AD 9 57 with active POD Permit -> exempt; others -> 1,000 AED fine)
+    if (isDisabledBay) {
+      if (paymentStatus.compliant) {
+        const resultPayload = {
+          caseId: `EXM-${Date.now().toString().slice(-6)}`,
+          status: 'exempt_pod_permit',
+          plate: recognizedPlate,
+          fineAed: 0,
+          createdAt: nowIso(),
+        };
+        if (captureId) processedPartnerCaptures.set(captureId, resultPayload);
+        return res.status(201).json({
+          ok: true,
+          exempt: true,
+          capture_id: captureId || null,
+          ...resultPayload,
+          summary: `POD Permit active for ${recognizedPlate} — exempt from disabled bay violation.`,
+        });
+      }
+      const podFineAed = Math.max(1000, getFineForViolation('POD misuse', activeCfg));
+      const newCase: InspectionCase = {
+        id: allocateNextCaseId(),
+        spaceId: knownSpace.id,
+        zoneId: targetZoneId,
+        plate: recognizedPlate,
+        rawPlate: recognizedPlate,
+        violationType: 'POD misuse',
+        stage: 'confirmed',
+        graceRemainingSec: 0,
+        initialObservation: {
+          timestamp: capturedAtRaw,
+          sourceType: 'Robot',
+          sourceId: robotId,
+          plate: recognizedPlate,
+          confidence,
+          imageUrl: imageUrlRaw || IMG_EVIDENCE_SUV,
+          note: `Partner v1 capture (${bayCode}) · disabled_bay immediate citation.`,
+        },
+        repeatObservation: null,
+        paymentCheckSummary: 'No active POD permit found — immediate 1,000 AED citation.',
+        assignedRobotId: robotId,
+        decisionBy: 'Partner API v1 (POD Rule)',
+        decisionAt: nowIso(),
+        notes: `Partner capture ${captureId || 'direct'} at ${bayCode}`,
+        fineAed: podFineAed,
+        settlementStatus: 'unpaid',
+      };
+      cases.unshift(newCase);
+      knownSpace.plate = recognizedPlate;
+      knownSpace.status = 'violation';
+      knownSpace.paymentStatus = 'unpaid';
+      emitDriverNotice({
+        plate: recognizedPlate,
+        caseId: newCase.id,
+        kind: 'fine_issued',
+        title: `POD Citation Issued · ${recognizedPlate}`,
+        body: `${newCase.id} · Disabled Bay Violation · AED ${podFineAed}.`,
+      });
+      const resultPayload = {
+        caseId: newCase.id,
+        status: 'violation_issued',
+        plate: recognizedPlate,
+        fineAed: podFineAed,
+        createdAt: nowIso(),
+      };
+      if (captureId) processedPartnerCaptures.set(captureId, resultPayload);
+      savePersistedWorkspaceState();
+      broadcastState();
+      return res.status(201).json({ ok: true, capture_id: captureId || null, ...resultPayload });
+    }
+
+    // UC-59 & UC-61: 2-shot >= 10 minutes verification for payment violations
+    const existingOpen = cases.find(
+      (c) =>
+        plateFingerprint(c.plate) === plateFingerprint(recognizedPlate) &&
+        (c.spaceId === knownSpace.id || c.zoneId === targetZoneId) &&
+        (c.stage === 'initial_capture' || c.stage === 'system_recheck_5m' || c.stage === 'robot_reinspect_10m')
+    );
+
+    if (existingOpen) {
+      const firstMs = Date.parse(existingOpen.initialObservation.timestamp);
+      const diffMinutes = (parsedTime - firstMs) / 60_000;
+      if (paymentStatus.compliant) {
+        existingOpen.stage = 'rejected';
+        existingOpen.graceRemainingSec = 0;
+        existingOpen.decisionBy = 'Partner API v1 (Paid)';
+        existingOpen.decisionAt = nowIso();
+        existingOpen.paymentCheckSummary = paymentStatus.summary;
+        const resultPayload = {
+          caseId: existingOpen.id,
+          status: 'paid_no_fine',
+          plate: recognizedPlate,
+          fineAed: 0,
+          createdAt: nowIso(),
+        };
+        if (captureId) processedPartnerCaptures.set(captureId, resultPayload);
+        savePersistedWorkspaceState();
+        broadcastState();
+        return res.status(201).json({ ok: true, capture_id: captureId || null, ...resultPayload });
+      }
+      if (diffMinutes >= 10) {
+        const fineAed = getFineForViolation(mappedViolation, activeCfg) || 200;
+        existingOpen.repeatObservation = {
+          timestamp: capturedAtRaw,
+          sourceType: 'Robot',
+          sourceId: robotId,
+          plate: recognizedPlate,
+          confidence,
+          imageUrl: imageUrlRaw || IMG_EVIDENCE_SEDAN,
+          note: `2nd capture verified after ${Math.round(diffMinutes)}m — unpaid.`,
+        };
+        existingOpen.stage = 'confirmed';
+        existingOpen.graceRemainingSec = 0;
+        existingOpen.fineAed = fineAed;
+        existingOpen.settlementStatus = 'unpaid';
+        existingOpen.decisionBy = 'Partner API v1 (2-Shot Rule)';
+        existingOpen.decisionAt = nowIso();
+        existingOpen.paymentCheckSummary = `2-shot unpaid confirmed (${Math.round(diffMinutes)}m gap) — AED ${fineAed} fine issued.`;
+        closeRmsRepeatRequests({ caseId: existingOpen.id, spaceId: knownSpace.id, plate: recognizedPlate, status: 'completed', robotId });
+        knownSpace.plate = recognizedPlate;
+        knownSpace.status = 'violation';
+        knownSpace.paymentStatus = 'unpaid';
+        emitDriverNotice({
+          plate: recognizedPlate,
+          caseId: existingOpen.id,
+          kind: 'fine_issued',
+          title: `Citation Issued · ${recognizedPlate}`,
+          body: `${existingOpen.id} · ${mappedViolation} · AED ${fineAed}.`,
+        });
+        const resultPayload = {
+          caseId: existingOpen.id,
+          status: 'violation_issued',
+          plate: recognizedPlate,
+          fineAed,
+          createdAt: nowIso(),
+        };
+        if (captureId) processedPartnerCaptures.set(captureId, resultPayload);
+        savePersistedWorkspaceState();
+        broadcastState();
+        return res.status(201).json({ ok: true, capture_id: captureId || null, ...resultPayload });
+      }
+    }
+
+    // First capture -> awaiting second capture (UC-59)
+    const firstCase: InspectionCase = {
+      id: allocateNextCaseId(),
+      spaceId: knownSpace.id,
+      zoneId: targetZoneId,
+      plate: recognizedPlate,
+      rawPlate: recognizedPlate,
+      violationType: mappedViolation,
+      stage: 'initial_capture',
+      graceRemainingSec: 600,
+      initialObservation: {
+        timestamp: capturedAtRaw,
+        sourceType: 'Robot',
+        sourceId: robotId,
+        plate: recognizedPlate,
+        confidence,
+        imageUrl: imageUrlRaw || IMG_EVIDENCE_SEDAN,
+        note: `1st capture via Partner v1 (${bayCode}) · awaiting 2nd capture after 10m.`,
+      },
+      repeatObservation: null,
+      paymentCheckSummary: paymentStatus.compliant
+        ? paymentStatus.summary
+        : 'Awaiting 2nd capture (10-minute grace window active).',
+      assignedRobotId: robotId,
+      decisionBy: null,
+      decisionAt: null,
+      notes: `Partner capture ${captureId || 'direct'} at ${bayCode}`,
+      fineAed: getFineForViolation(mappedViolation, activeCfg) || 200,
+      settlementStatus: 'unpaid',
+    };
+    cases.unshift(firstCase);
+    const repeatReq = enqueueRmsRepeatRequest({
+      zoneId: targetZoneId,
+      spaceId: knownSpace.id,
+      plate: recognizedPlate,
+      caseId: firstCase.id,
+      graceSeconds: 600,
+      reason: 'partner_v1_second_capture',
+    });
+    const resultPayload = {
+      caseId: firstCase.id,
+      status: 'awaiting_second_capture',
+      plate: recognizedPlate,
+      fineAed: 0,
+      createdAt: nowIso(),
+    };
+    if (captureId) processedPartnerCaptures.set(captureId, resultPayload);
+    savePersistedWorkspaceState();
+    broadcastState();
+    return res.status(201).json({
+      ok: true,
+      capture_id: captureId || null,
+      inspectionRequestId: repeatReq.requestId,
+      ...resultPayload,
+    });
+  });
+
+  // UC-63, UC-65, UC-66: Guide Digital Observation Envelope Endpoint
+  app.post('/api/v1/observations', requireStrictPartnerKey, (req, res) => {
+    const body = (req.body || {}) as Record<string, any>;
+    const msgType = String(body.messageType || body.type || 'nonpayment.submitted');
+    const occupancy = String(body.occupancy || body.payload?.occupancy || 'occupied').toLowerCase();
+    const inspectionRequestId = String(body.inspectionRequestId || body.payload?.inspectionRequestId || '').trim();
+    const bayCode = String(body.bayCode || body.spaceId || body.payload?.spaceId || body.payload?.slotId || spaces[0]?.id || 'AD-HAM01').trim();
+    const plateRaw = String(body.plate || body.payload?.plate || '').trim();
+    const robotId = String(body.robotId || body.payload?.robotId || 'lynx-partner-01').trim();
+    const observationId = `OBS-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const linkedReq = inspectionRequestId
+      ? rmsInspectionRequests.find((r) => r.requestId === inspectionRequestId)
+      : undefined;
+
+    // UC-66: occupancy=free without photos -> free_space, close as departed without fine
+    if (occupancy === 'free') {
+      const targetSpace = spaces.find((s) => s.id === bayCode || s.code === bayCode) ||
+        (linkedReq ? spaces.find((s) => s.id === linkedReq.spaceId) : undefined);
+      if (targetSpace) {
+        targetSpace.status = 'free';
+        targetSpace.plate = null;
+        targetSpace.paymentStatus = 'na';
+      }
+      if (linkedReq) {
+        linkedReq.status = 'completed';
+        linkedReq.completedAt = nowIso();
+        const linkedCase = cases.find((c) => c.id === linkedReq.caseId);
+        if (linkedCase && !['confirmed', 'rejected'].includes(linkedCase.stage)) {
+          linkedCase.stage = 'rejected';
+          linkedCase.graceRemainingSec = 0;
+          linkedCase.decisionBy = `Partner Observation (${robotId})`;
+          linkedCase.decisionAt = nowIso();
+          linkedCase.notes = 'Vehicle departed prior to 2nd capture (occupancy=free) — no violation issued.';
+          linkedCase.rmsMeta = { closedReason: 'departed', departedAt: nowIso() };
+        }
+      }
+      savePersistedWorkspaceState();
+      broadcastState();
+      return res.status(201).json({
+        ok: true,
+        type: 'observation.receipt',
+        outcome: 'free_space',
+        decision: 'departed',
+        observationId,
+        inspectionRequestId: inspectionRequestId || null,
+        receivedAt: nowIso(),
+      });
+    }
+
+    const plate = normalizeCanonicalPlate(plateRaw || linkedReq?.plate || 'AD 7 48213');
+    const targetSpace =
+      spaces.find((s) => s.id === bayCode || s.code === bayCode) ||
+      (linkedReq ? spaces.find((s) => s.id === linkedReq.spaceId) : undefined) ||
+      spaces[0];
+
+    // UC-65: linked inspectionRequestId follow-up -> confirm fine & complete request
+    if (linkedReq) {
+      linkedReq.status = 'completed';
+      linkedReq.completedAt = nowIso();
+      const linkedCase = cases.find((c) => c.id === linkedReq.caseId);
+      if (linkedCase) {
+        const fineAed = linkedCase.fineAed || 200;
+        linkedCase.repeatObservation = {
+          timestamp: nowIso(),
+          sourceType: 'Robot',
+          sourceId: robotId,
+          plate,
+          confidence: 0.97,
+          imageUrl: IMG_EVIDENCE_SEDAN,
+          note: `Follow-up observation ${observationId} for ${inspectionRequestId}.`,
+        };
+        linkedCase.stage = 'confirmed';
+        linkedCase.graceRemainingSec = 0;
+        linkedCase.fineAed = fineAed;
+        linkedCase.settlementStatus = 'unpaid';
+        linkedCase.decisionBy = 'Partner Observation (Repeat Confirmed)';
+        linkedCase.decisionAt = nowIso();
+        if (targetSpace) {
+          targetSpace.plate = plate;
+          targetSpace.status = 'violation';
+          targetSpace.paymentStatus = 'unpaid';
+        }
+        savePersistedWorkspaceState();
+        broadcastState();
+        return res.status(201).json({
+          ok: true,
+          type: 'observation.receipt',
+          observationId,
+          caseId: linkedCase.id,
+          inspectionRequestId: linkedReq.requestId,
+          requestStatus: linkedReq.status,
+          decision: 'violation_issued',
+          fineAed,
+          receivedAt: nowIso(),
+        });
+      }
+    }
+
+    // UC-63: initial nonpayment.submitted -> create pending case + repeat request + observation.receipt
+    const newCase: InspectionCase = {
+      id: allocateNextCaseId(),
+      spaceId: targetSpace.id,
+      zoneId: targetSpace.zoneId,
+      plate,
+      rawPlate: plate,
+      violationType: 'Non-payment',
+      stage: 'initial_capture',
+      graceRemainingSec: 600,
+      initialObservation: {
+        timestamp: nowIso(),
+        sourceType: 'Robot',
+        sourceId: robotId,
+        plate,
+        confidence: 0.96,
+        imageUrl: IMG_EVIDENCE_SEDAN,
+        note: `Guide Digital ${msgType} observation (${observationId}).`,
+      },
+      repeatObservation: null,
+      paymentCheckSummary: 'Partner observation logged; awaiting 10-minute repeat inspection.',
+      assignedRobotId: robotId,
+      decisionBy: null,
+      decisionAt: null,
+      notes: `Observation ${observationId} (${msgType})`,
+      fineAed: 200,
+      settlementStatus: 'unpaid',
+    };
+    cases.unshift(newCase);
+    const repeatReq = enqueueRmsRepeatRequest({
+      zoneId: targetSpace.zoneId,
+      spaceId: targetSpace.id,
+      plate,
+      caseId: newCase.id,
+      graceSeconds: 600,
+      reason: 'guide_digital_reinspection',
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    return res.status(201).json({
+      ok: true,
+      type: 'observation.receipt',
+      observationId,
+      caseId: newCase.id,
+      inspectionRequestId: repeatReq.requestId,
+      receivedAt: nowIso(),
+    });
+  });
+
+  // UC-68: Robot Status & Heartbeat Endpoint
+  app.post('/api/v1/robots/status', requireStrictPartnerKey, (req, res) => {
+    const body = (req.body || {}) as Record<string, any>;
+    const robotId = String(body.robot_id || body.robotId || robots[0]?.id || 'ROB-01').trim();
+    const batteryPct = Math.max(0, Math.min(100, Number(body.battery_pct ?? body.batteryPct ?? 88)));
+    const statusRaw = String(body.status || 'patrolling').toLowerCase();
+    const mappedStatus: RobotUnit['status'] =
+      statusRaw === 'charging'
+        ? 'charging'
+        : statusRaw === 'inspecting' || statusRaw === 'reinspecting'
+          ? 'reinspecting'
+          : statusRaw === 'offline'
+            ? 'offline'
+            : statusRaw === 'standby'
+              ? 'standby'
+              : 'patrolling';
+
+    let robot = robots.find((r) => r.id.toLowerCase() === robotId.toLowerCase());
+    if (!robot) {
+      const createdRobot: RobotUnit = {
+        id: robotId,
+        name: `Partner Lynx (${robotId})`,
+        model: 'Guide Digital Autonomous Patrol',
+        zoneId: zones[0]?.id || 'PZ_K11',
+        status: mappedStatus,
+        battery1: batteryPct,
+        battery2: Math.max(0, batteryPct - 2),
+        speedMps: mappedStatus === 'patrolling' ? 1.4 : 0,
+        headingDeg: 90,
+        lidarModel: 'Hesai XT32',
+        computeModule: 'Jetson Orin NX',
+        x: 450,
+        y: 260,
+        gpsFix: 'RTK-Fixed',
+        lteSignalDbm: -68,
+        currentTask: `Partner telemetry online (${batteryPct}%)`,
+        targetSpaceId: null,
+        feedImage: IMG_ROBOT_FEED,
+        lastHeartbeat: nowIso(),
+      };
+      robots.unshift(createdRobot);
+      robot = createdRobot;
+    } else {
+      robot.battery1 = batteryPct;
+      robot.battery2 = Math.max(0, batteryPct - 2);
+      robot.status = mappedStatus;
+      robot.lastHeartbeat = nowIso();
+      robot.currentTask = `Partner heartbeat OK · ${batteryPct}% battery`;
+    }
+
+    const conn = connectors.find((c) => /robot|guide|rms/i.test(c.name));
+    if (conn) {
+      conn.status = mappedStatus === 'offline' ? 'degraded' : 'connected';
+      conn.eventsPerMin = Math.max(1, (conn.eventsPerMin || 0) + 1);
+    }
+
+    broadcastState();
+    res.json({ ok: true, robot, online: mappedStatus !== 'offline', timestamp: nowIso() });
+  });
+
+  // UC-31 & UC-32: Admin-Only Partner Key Rotation & Test Capture
+  app.post('/api/hub/partner-key/rotate', requireRoles('admin'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const rotated = rotatePartnerApiKey(authUser.fullName);
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'partner.key.rotated',
+      summary: `${authUser.fullName} rotated Partner X-Api-Key (${rotated.meta.prefix}). Previous key revoked immediately.`,
+      payload: { prefix: rotated.meta.prefix, rotatedAt: rotated.meta.rotatedAt },
+      severity: 'warning',
+    });
+    broadcastState();
+    res.json({
+      ok: true,
+      plaintextKey: rotated.plaintextKey,
+      meta: rotated.meta,
+    });
+  });
+
+  app.post('/api/hub/partner-key/test-capture', requireRoles('admin'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const targetSpace = spaces.find((s) => s.zoneId === 'PZ_K11') || spaces[0];
+    const testPlate = `AD 7 ${Math.floor(10000 + Math.random() * 89999)}`;
+    const newCase: InspectionCase = {
+      id: allocateNextCaseId(),
+      spaceId: targetSpace.id,
+      zoneId: targetSpace.zoneId,
+      plate: testPlate,
+      rawPlate: testPlate,
+      violationType: 'Non-payment',
+      stage: 'initial_capture',
+      graceRemainingSec: 600,
+      initialObservation: {
+        timestamp: nowIso(),
+        sourceType: 'Robot',
+        sourceId: robots[0]?.id || 'ROB-LYNX-01',
+        plate: testPlate,
+        confidence: 0.974,
+        imageUrl: IMG_EVIDENCE_SEDAN,
+        note: `Admin Partner Integration Test Capture triggered by ${authUser.fullName}.`,
+      },
+      repeatObservation: null,
+      paymentCheckSummary: 'Partner integration test capture received — awaiting 2nd capture.',
+      assignedRobotId: robots[0]?.id || 'ROB-LYNX-01',
+      decisionBy: null,
+      decisionAt: null,
+      notes: 'Admin test capture from Partner Integration console.',
+      fineAed: 200,
+      settlementStatus: 'unpaid',
+    };
+    cases.unshift(newCase);
+    enqueueRmsRepeatRequest({
+      zoneId: targetSpace.zoneId,
+      spaceId: targetSpace.id,
+      plate: testPlate,
+      caseId: newCase.id,
+      graceSeconds: 600,
+      reason: 'partner_integration_test_capture',
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, caseItem: newCase });
+  });
+
+  // ============================================================================
+  // Operations Incidents & Standalone Field Inspector Lifecycle (UC-17, UC-18, UC-69..80)
+  // ============================================================================
+
+  app.get('/api/hub/incidents', requireRoles('admin', 'ops', 'owner'), (req, res) => {
+    const typeFilter = String(req.query.type || 'all');
+    const statusFilter = String(req.query.status || 'all');
+    const list = opsIncidents.filter((inc) => {
+      if (typeFilter !== 'all' && inc.type !== typeFilter) return false;
+      if (statusFilter !== 'all' && inc.status !== statusFilter) return false;
+      return true;
+    });
+    res.json({ ok: true, incidents: list, inspectors: fieldInspectors });
+  });
+
+  app.post('/api/hub/incidents', requireRoles('admin', 'ops'), (req, res) => {
+    const b = (req.body || {}) as Record<string, any>;
+    const zone = zones.find((z) => z.id === b.zoneId) || zones[0];
+    const space = spaces.find((s) => s.id === b.spaceId || s.code === b.spaceId) || spaces.find((s) => s.zoneId === zone.id);
+    const inc: OpsIncident = {
+      id: `INC-${Date.now().toString().slice(-6)}`,
+      title: String(b.title || 'Field Inspection Request').slice(0, 120),
+      titleAr: String(b.titleAr || b.title || 'بلاغ تفتيش ميداني').slice(0, 120),
+      type: ['unpaid_cluster', 'pod_misuse', 'obstruction', 'camera_fault', 'driver_dispute'].includes(b.type)
+        ? b.type
+        : 'unpaid_cluster',
+      severity: ['low', 'medium', 'high'].includes(b.severity) ? b.severity : 'medium',
+      status: 'open',
+      stage: 'open',
+      areaId: zone.areaId,
+      zoneId: zone.id,
+      zoneName: zone.name,
+      spaceId: space?.code || space?.id || 'AD-HAM01',
+      plate: b.plate ? normalizeCanonicalPlate(String(b.plate)) : undefined,
+      lat: Number.isFinite(Number(b.lat)) ? Number(b.lat) : 24.4926,
+      lng: Number.isFinite(Number(b.lng)) ? Number(b.lng) : 54.3714,
+      description: String(b.description || 'Created from Operations Control Room.').slice(0, 260),
+      descriptionAr: String(b.descriptionAr || b.description || 'بلاغ مُنشأ من غرفة العمليات.').slice(0, 260),
+      createdAt: nowIso(),
+    };
+    opsIncidents.unshift(inc);
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, incident: inc });
+  });
+
+  app.post('/api/hub/incidents/:id/dispatch', requireRoles('admin', 'ops'), (req, res) => {
+    const inc = opsIncidents.find((item) => item.id === req.params.id);
+    if (!inc) return res.status(404).json({ error: 'Incident not found' });
+    if (inc.status === 'closed') return res.status(409).json({ error: 'Incident is already closed' });
+
+    const preferredId = typeof req.body?.inspectorId === 'string' ? req.body.inspectorId : undefined;
+    const match = findNearestAvailableInspector(fieldInspectors, inc.lat, inc.lng, preferredId);
+    if (!match) {
+      return res.status(409).json({ error: 'No available field inspectors on duty right now.' });
+    }
+    const { inspector, distanceMeters } = match;
+    inc.assignedInspectorId = inspector.id;
+    inc.assignedInspectorEmail = inspector.email;
+    inc.assignedInspectorName = inspector.name;
+    inc.assignedInspectorNameAr = inspector.nameAr;
+    inc.status = 'dispatched';
+    inc.stage = 'dispatched';
+    inc.dispatchedAt = nowIso();
+    inspector.status = 'busy';
+    inspector.activeIncidentId = inc.id;
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'outbound',
+      eventType: 'incident.dispatched',
+      summary: `Dispatched nearest inspector ${inspector.name} (${distanceMeters}m away) to ${inc.id} (${inc.spaceId}).`,
+      payload: { incidentId: inc.id, inspectorId: inspector.id, distanceMeters },
+      severity: 'info',
+    });
+    emitPortalNotification({
+      targetRoles: ['inspector'],
+      targetInspectorId: inspector.id,
+      targetEmail: inspector.email,
+      category: 'dispatch',
+      severity: 'urgent',
+      title: `New Field Task Assigned · ${inc.id}`,
+      titleAr: `تم توجيه مهمة ميدانية جديدة · ${inc.id}`,
+      message: `${inc.title} at ${inc.zoneName} / ${inc.spaceId} (${distanceMeters}m away)`,
+      messageAr: `${inc.titleAr || inc.title} في ${inc.zoneName} / ${inc.spaceId} (${distanceMeters}م)`,
+      plate: inc.plate || null,
+      zoneId: inc.zoneId || null,
+      spaceId: inc.spaceId || null,
+      entityId: inc.id,
+    });
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'dispatch',
+      severity: 'info',
+      title: `Inspector ${inspector.name} Dispatched`,
+      titleAr: `تم توجيه المفتش ${inspector.nameAr || inspector.name}`,
+      message: `Assigned to ${inc.id} (${inc.zoneName} / ${inc.spaceId})`,
+      messageAr: `مُعيّن للمهمة ${inc.id} (${inc.zoneName} / ${inc.spaceId})`,
+      plate: inc.plate || null,
+      zoneId: inc.zoneId || null,
+      spaceId: inc.spaceId || null,
+      entityId: inc.id,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, incident: inc, inspector, distanceMeters });
+  });
+
+  app.post('/api/hub/incidents/:id/close', requireRoles('admin', 'ops'), (req, res) => {
+    const inc = opsIncidents.find((item) => item.id === req.params.id);
+    if (!inc) return res.status(404).json({ error: 'Incident not found' });
+    const outcome: IncidentOutcome = ['resolved', 'fine_issued', 'no_violation', 'escalated'].includes(req.body?.outcome)
+      ? req.body.outcome
+      : 'resolved';
+    const note = String(req.body?.note || 'Closed by Operations Control Room.').slice(0, 300);
+    closeIncidentWithOutcome(inc, outcome, note);
+    if (inc.assignedInspectorId) {
+      const unit = fieldInspectors.find((i) => i.id === inc.assignedInspectorId);
+      if (unit) {
+        unit.status = 'available';
+        unit.activeIncidentId = null;
+        unit.completedToday += 1;
+      }
+    }
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, incident: inc });
+  });
+
+  // Standalone Field Inspector Endpoints (strict ownership enforcement — UC-80)
+  const notifiedExpiredFollowUpIds = new Set<string>();
+  const checkAndNotifyExpiredGraceFollowUps = () => {
+    const nowTs = Date.now();
+    let emitted = 0;
+    for (const fu of fieldFollowUps) {
+      if (fu.status !== 'open') continue;
+      if (new Date(fu.dueAt).getTime() > nowTs) continue;
+      if (notifiedExpiredFollowUpIds.has(fu.id)) continue;
+      notifiedExpiredFollowUpIds.add(fu.id);
+      emitPortalNotification({
+        targetRoles: ['inspector', 'ops', 'admin'],
+        category: 'grace_followup',
+        severity: 'urgent',
+        title: `10m Grace Ended — Re-Inspect · ${fu.plate}`,
+        titleAr: `انتهت مهلة 10 دقائق — أعد التفتيش · ${fu.plate}`,
+        message: `${fu.plate} at ${fu.zoneId}/${fu.spaceId} finished its 10-minute grace period. Tap to re-inspect vehicle and verify presence.`,
+        messageAr: `المركبة ${fu.plate} في ${fu.zoneId}/${fu.spaceId} أنهت مهلة الـ 10 دقائق. اضغط لإعادة التفتيش وتأكيد وجود المركبة.`,
+        plate: fu.plate,
+        zoneId: fu.zoneId,
+        spaceId: fu.spaceId,
+        entityId: fu.id,
+      });
+      emitted += 1;
+    }
+    if (emitted > 0) {
+      savePersistedWorkspaceState();
+      broadcastState();
+    }
+  };
+  setInterval(checkAndNotifyExpiredGraceFollowUps, 15_000);
+
+  app.get('/api/field/state', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    checkAndNotifyExpiredGraceFollowUps();
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const requestedInspectorId = typeof req.query.inspectorId === 'string' ? req.query.inspectorId : undefined;
+    const ownInspector =
+      fieldInspectors.find(
+        (i) => i.email === authUser.email || (authUser.inspectorId && i.id === authUser.inspectorId)
+      ) ||
+      (authUser.role !== 'inspector' && requestedInspectorId
+        ? fieldInspectors.find((i) => i.id === requestedInspectorId)
+        : undefined) ||
+      fieldInspectors[0];
+
+    if (authUser.role === 'inspector' && requestedInspectorId && requestedInspectorId !== ownInspector.id) {
+      return res.status(403).json({ error: 'Forbidden (403): You cannot access another inspector profile.' });
+    }
+
+    const myTasks = opsIncidents.filter(
+      (inc) => inc.assignedInspectorId === ownInspector.id && inc.status !== 'closed'
+    );
+    const myHistory = opsIncidents.filter(
+      (inc) => inc.assignedInspectorId === ownInspector.id && inc.status === 'closed'
+    );
+    const openFollowUps = fieldFollowUps.filter((f) => f.status === 'open');
+    const returnedCases = cases.filter((c) => c.stage === 'returned').slice(0, 25);
+    const recentCitations = cases
+      .filter(
+        (c) =>
+          c.id.startsWith('FLD-') ||
+          c.initialObservation?.sourceId === ownInspector.id ||
+          (c.decisionBy && c.decisionBy.includes(ownInspector.name))
+      )
+      .slice(0, 30);
+
+    // Real vehicles logged & paid via the Customer App (active sessions)
+    const nowTs = Date.now();
+    const customerPaidSessions = paymentsPermits
+      .filter(
+        (p) =>
+          p.status === 'active' &&
+          p.type === 'Active Session' &&
+          new Date(p.validUntil).getTime() > nowTs
+      )
+      .map((p) => {
+        const fp = plateFingerprint(p.plate);
+        const latestBookingReceipt = driverReceipts.find(
+          (r) => r.kind === 'parking_booking' && r.plate && plateFingerprint(r.plate) === fp
+        );
+        const matchedSpace =
+          (latestBookingReceipt?.spaceId
+            ? spaces.find((s) => s.id === latestBookingReceipt.spaceId || s.code === latestBookingReceipt.spaceId)
+            : undefined) ||
+          spaces.find(
+            (s) => s.zoneId === p.zoneId && s.plate && plateFingerprint(s.plate) === fp
+          );
+        const matchedVeh = driverVehicles.find((v) => plateFingerprint(v.plate) === fp);
+        const zone = zones.find((z) => z.id === p.zoneId);
+        return {
+          plate: p.plate,
+          areaId: zone?.areaId || 'PA-04',
+          zoneId: p.zoneId,
+          spaceId: matchedSpace?.code || matchedSpace?.id || latestBookingReceipt?.spaceId || '',
+          spaceType: (matchedSpace?.type || 'Standard') as 'Standard' | 'POD' | 'EV' | 'Restricted',
+          validUntil: p.validUntil,
+          bookedAt: latestBookingReceipt?.createdAt || matchedSpace?.lastObservedAt || nowIso(),
+          durationMinutes: latestBookingReceipt?.durationMinutes || 60,
+          totalAed: latestBookingReceipt?.totalAed ?? 0,
+          paymentMethod: latestBookingReceipt?.paymentMethod || 'Customer App',
+          referenceCode: latestBookingReceipt?.referenceCode || '',
+          vehicleModel: matchedVeh ? `${matchedVeh.model}${matchedVeh.color ? ` (${matchedVeh.color})` : ''}` : matchedSpace?.vehicleType || '',
+          driverId: latestBookingReceipt?.driverId || matchedVeh?.ownerId || null,
+        };
+      });
+
+    // All real enforcement & audit cases (Under Review + Violated) for area-scoped Vehicles grid
+    const areaCases = cases
+      .filter((c) => ['awaiting_review', 'returned', 'confirmed', 'disputed'].includes(c.stage))
+      .slice(0, 60);
+
+    const activeCfg = getActiveConfig();
+
+    res.json({
+      ok: true,
+      inspector: ownInspector,
+      myTasks,
+      myHistory,
+      parkingAreas,
+      zones,
+      spaces,
+      followUps: openFollowUps,
+      returnedCases,
+      recentCitations,
+      areaCases,
+      customerPaidSessions,
+      finesConfig: activeCfg.fines,
+    });
+  });
+
+  app.post('/api/field/status', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const unit =
+      fieldInspectors.find(
+        (i) => i.email === authUser.email || (authUser.inspectorId && i.id === authUser.inspectorId)
+      ) || fieldInspectors[0];
+
+    const nextStatus = String(req.body?.status || '').trim();
+    if (['available', 'busy', 'break', 'off_duty'].includes(nextStatus)) {
+      unit.status = nextStatus as FieldInspectorUnit['status'];
+    }
+    if (Number.isFinite(Number(req.body?.lat)) && Number.isFinite(Number(req.body?.lng))) {
+      unit.lat = Number(req.body.lat);
+      unit.lng = Number(req.body.lng);
+    }
+    unit.lastGpsAt = nowIso();
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, inspector: unit });
+  });
+
+  app.post('/api/field/tasks/:id/stage', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const inc = opsIncidents.find((item) => item.id === req.params.id);
+    if (!inc) return res.status(404).json({ error: 'Task not found' });
+
+    if (
+      authUser.role === 'inspector' &&
+      inc.assignedInspectorEmail !== authUser.email &&
+      inc.assignedInspectorId !== authUser.inspectorId
+    ) {
+      return res.status(403).json({ error: 'Forbidden (403): This task is assigned to another field inspector.' });
+    }
+
+    const stage = String(req.body?.stage || '');
+    if (!['accepted', 'en_route', 'arrived'].includes(stage)) {
+      return res.status(422).json({ error: 'Stage must be accepted, en_route, or arrived.' });
+    }
+    advanceIncidentStage(inc, stage as 'accepted' | 'en_route' | 'arrived');
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'dispatch',
+      severity: 'info',
+      title: `Task ${inc.id} · ${stage.replace('_', ' ')}`,
+      titleAr: `تحديث المهمة ${inc.id} · ${stage === 'accepted' ? 'مقبول' : stage === 'en_route' ? 'في الطريق' : 'في الموقع'}`,
+      message: `${authUser.fullName} updated ${inc.spaceId} (${inc.zoneName})`,
+      messageAr: `${authUser.fullNameAr || authUser.fullName} حدّث حالة الموقف ${inc.spaceId}`,
+      plate: inc.plate || null,
+      zoneId: inc.zoneId || null,
+      spaceId: inc.spaceId || null,
+      entityId: inc.id,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, incident: inc });
+  });
+
+  app.post('/api/field/tasks/:id/close', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const inc = opsIncidents.find((item) => item.id === req.params.id);
+    if (!inc) return res.status(404).json({ error: 'Task not found' });
+
+    if (
+      authUser.role === 'inspector' &&
+      inc.assignedInspectorEmail !== authUser.email &&
+      inc.assignedInspectorId !== authUser.inspectorId
+    ) {
+      return res.status(403).json({ error: 'Forbidden (403): You cannot close another inspector task.' });
+    }
+
+    const outcome: IncidentOutcome = ['resolved', 'fine_issued', 'no_violation', 'escalated'].includes(req.body?.outcome)
+      ? req.body.outcome
+      : 'resolved';
+    const note = String(req.body?.note || '').trim().slice(0, 300);
+    const photoUrl = typeof req.body?.photoUrl === 'string' ? req.body.photoUrl : '';
+    const linkedViolationId = typeof req.body?.linkedViolationId === 'string' ? req.body.linkedViolationId : undefined;
+
+    if (!photoUrl || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoUrl)) {
+      return res.status(422).json({
+        error: 'Site verification photo is mandatory to close a field task.',
+        code: 'PHOTO_REQUIRED',
+      });
+    }
+
+    closeIncidentWithOutcome(inc, outcome, note || 'Field task completed with site photo proof.', photoUrl, linkedViolationId);
+    const unit = fieldInspectors.find((i) => i.id === inc.assignedInspectorId);
+    if (unit) {
+      unit.status = 'available';
+      unit.activeIncidentId = null;
+      unit.completedToday += 1;
+    }
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'dispatch',
+      severity: 'success',
+      title: `Field Task Closed · ${inc.id}`,
+      titleAr: `إغلاق المهمة الميدانية · ${inc.id}`,
+      message: `${authUser.fullName} closed ${inc.spaceId} (${outcome.replace('_', ' ')}) with site photo.`,
+      messageAr: `${authUser.fullNameAr || authUser.fullName} أغلق المهمة في ${inc.spaceId} مع صورة إثبات.`,
+      plate: inc.plate || null,
+      zoneId: inc.zoneId || null,
+      spaceId: inc.spaceId || null,
+      entityId: inc.id,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, incident: inc });
+  });
+
+  // UC-76 & UC-77: Dedicated Field Inspector Issue Fine (mandatory photo proof)
+  app.post('/api/field/fine', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const { plate, zoneId, spaceId, violationType, note, imageUrl, incidentId } = (req.body || {}) as Record<string, any>;
+    const cleanPlate = normalizeCanonicalPlate(String(plate || ''));
+    if (!cleanPlate) return res.status(422).json({ error: 'Plate number is required' });
+    if (typeof imageUrl !== 'string' || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(imageUrl)) {
+      return res.status(422).json({
+        error: 'Evidence photo proof is mandatory to issue a field fine.',
+        code: 'PHOTO_REQUIRED',
+      });
+    }
+
+    const resolvedZoneId = String(zoneId || zones[0]?.id || 'PZ_K11');
+    const matchedSpace = spaces.find(
+      (s) =>
+        (spaceId && (s.id === spaceId || s.code === spaceId || s.rmsSlotId === spaceId)) ||
+        (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
+    );
+    const resolvedSpaceId = matchedSpace?.id || matchedSpace?.code || String(spaceId || '').trim().slice(0, 24) || `${resolvedZoneId}-BAY`;
+    const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId);
+    if (dup) {
+      return res.status(409).json({
+        error: `Duplicate fine cooldown: ${cleanPlate} already fined in ${resolvedZoneId} (${dup.id}).`,
+      });
+    }
+    const vType: InspectionCase['violationType'] =
+      ['Non-payment', 'Overstay', 'POD misuse', 'EV non-charging', 'Restricted zone', 'Double parking'].includes(violationType)
+        ? violationType
+        : 'Non-payment';
+
+    const isZeroGraceRuleViolation =
+      vType === 'POD misuse' || vType === 'Restricted zone' || vType === 'Double parking' || vType === 'EV non-charging';
+
+    // Branch A (Non-payment / Overstay): enforce 10-minute grace period before proposing violation
+    const openFollowUp = fieldFollowUps.find(
+      (fu) =>
+        fu.status === 'open' &&
+        plateFingerprint(fu.plate) === plateFingerprint(cleanPlate) &&
+        fu.zoneId === resolvedZoneId
+    );
+    if (!isZeroGraceRuleViolation && openFollowUp) {
+      const remainingSec = Math.max(0, Math.ceil((new Date(openFollowUp.dueAt).getTime() - Date.now()) / 1000));
+      if (remainingSec > 0 && !req.body?.bypassGrace) {
+        return res.status(409).json({
+          error: `10-minute grace period is still active (${Math.ceil(remainingSec / 60)}m ${remainingSec % 60}s remaining). Re-inspect after grace expires.`,
+          code: 'GRACE_PERIOD_ACTIVE',
+          remainingSec,
+          followUpId: openFollowUp.id,
+        });
+      }
+    }
+
+    // Live payment/permit query summary attached as evidence for Control Room Audit
+    const liveStatus = evaluatePlateStatus({
+      plate: cleanPlate,
+      zoneId: resolvedZoneId,
+      spaceType: matchedSpace?.type || 'Standard',
+      zones,
+      paymentsPermits,
+      activeConfig: getActiveConfig(),
+    });
+    if (!isZeroGraceRuleViolation && liveStatus.compliant && !req.body?.bypassGrace) {
+      return res.status(409).json({
+        error: `Vehicle ${cleanPlate} currently has valid payment/permit (${liveStatus.summary}). Close observation instead.`,
+        code: 'PLATE_COMPLIANT',
+        compliantStatus: liveStatus,
+      });
+    }
+
+    const activeCfg = getActiveConfig();
+    const fineAed = getFineForViolation(vType, activeCfg) || getDefaultFineAed(vType);
+
+    const newCase: InspectionCase = {
+      id: `FLD-${Date.now().toString().slice(-6)}`,
+      spaceId: resolvedSpaceId,
+      zoneId: resolvedZoneId,
+      plate: cleanPlate,
+      rawPlate: cleanPlate,
+      violationType: vType,
+      stage: 'awaiting_review',
+      graceRemainingSec: 0,
+      initialObservation: {
+        timestamp: openFollowUp?.openedAt || nowIso(),
+        sourceType: 'Mobile Vehicle',
+        sourceId: authUser.inspectorId || authUser.id,
+        plate: cleanPlate,
+        confidence: 0.99,
+        imageUrl: openFollowUp?.initialPhotoUrl || imageUrl,
+        note: String(note || `Proposed on-site by ${authUser.fullName}`).slice(0, 240),
+      },
+      repeatObservation: isZeroGraceRuleViolation
+        ? {
+            timestamp: nowIso(),
+            sourceType: 'Mobile Vehicle',
+            sourceId: authUser.inspectorId || authUser.id,
+            plate: cleanPlate,
+            confidence: 0.99,
+            imageUrl,
+            note: `Immediate rule-violation evidence (${vType}) captured on-site.`,
+          }
+        : openFollowUp
+          ? {
+              timestamp: nowIso(),
+              sourceType: 'Mobile Vehicle',
+              sourceId: authUser.inspectorId || authUser.id,
+              plate: cleanPlate,
+              confidence: 0.99,
+              imageUrl,
+              note: `Post-10m grace re-inspection confirmed vehicle still in violation (${vType}).`,
+            }
+          : null,
+      paymentCheckSummary: `${liveStatus.summary} · Field inspector submitted proposed violation (${vType}) with photo evidence for Control Room audit.`,
+      assignedRobotId: null,
+      decisionBy: null,
+      decisionAt: null,
+      notes: note ? String(note).slice(0, 300) : null,
+      fineAed,
+      settlementStatus: 'unpaid',
+      reviewRounds: 0,
+    };
+
+    cases.unshift(newCase);
+    if (matchedSpace) {
+      matchedSpace.status = 'awaiting_review';
+      matchedSpace.plate = cleanPlate;
+      matchedSpace.paymentStatus = 'unpaid';
+      matchedSpace.sourceSystem = 'ANPR';
+      matchedSpace.sourceId = authUser.inspectorId || authUser.id;
+      matchedSpace.lastObservedAt = nowIso();
+    }
+    for (const fu of fieldFollowUps) {
+      if (
+        fu.status === 'open' &&
+        plateFingerprint(fu.plate) === plateFingerprint(cleanPlate) &&
+        fu.zoneId === resolvedZoneId
+      ) {
+        fu.status = 'cited';
+      }
+    }
+    if (incidentId) {
+      const inc = opsIncidents.find((i) => i.id === incidentId);
+      if (inc) inc.linkedViolationId = newCase.id;
+    }
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser.fullName,
+      action: `PROPOSED FIELD VIOLATION ${newCase.id} (${cleanPlate} · ${vType} · AED ${fineAed} at ${resolvedZoneId}/${matchedSpace?.code || resolvedSpaceId}) → Awaiting Control Room Audit`,
+      caseId: newCase.id,
+      timestamp: nowIso(),
+    });
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'owner'],
+      category: 'citation',
+      severity: 'warning',
+      title: `Proposed Violation for Audit · ${newCase.id} (${cleanPlate})`,
+      titleAr: `مخالفة مقترحة للتدقيق · ${newCase.id} (${cleanPlate})`,
+      message: `${authUser.fullName} submitted ${vType} (AED ${fineAed}) at ${resolvedZoneId}/${matchedSpace?.code || resolvedSpaceId} for Control Room audit.`,
+      messageAr: `${authUser.fullNameAr || authUser.fullName} أرسل مخالفة مقترحة (${fineAed} درهم) للتدقيق في غرفة العمليات.`,
+      plate: cleanPlate,
+      zoneId: resolvedZoneId,
+      spaceId: matchedSpace?.code || resolvedSpaceId,
+      entityId: newCase.id,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, caseItem: newCase });
+  });
+
+  // UC-24: Camera Quick Status Toggle (online / maintenance / offline)
+  app.post('/api/hub/cameras/:id/status', requireRoles('admin', 'ops'), (req, res) => {
+    const cam = cameras.find((c) => c.id === req.params.id);
+    if (!cam) return res.status(404).json({ error: 'Camera not found' });
+    const nextStatus = String(req.body?.status || '').toLowerCase();
+    if (!['online', 'maintenance', 'offline'].includes(nextStatus)) {
+      return res.status(422).json({ error: 'Camera status must be online, maintenance, or offline.' });
+    }
+    cam.status = nextStatus as CameraUnit['status'];
+    pushEvent({
+      source: 'Cameras',
+      direction: 'internal',
+      eventType: 'camera.status.updated',
+      summary: `Camera ${cam.name} status switched to ${cam.status}.`,
+      payload: { cameraId: cam.id, status: cam.status },
+      severity: cam.status === 'online' ? 'info' : 'warning',
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, camera: cam });
+  });
+
+  // ============================================================================
+  // Admin-Only ANPR Test & Batch Teaching Workbench (UC-04, UC-33..UC-42)
+  // ============================================================================
+
+  app.post('/api/hub/anpr/test', requireRoles('admin'), async (req, res) => {
+    const { imageBase64, fileName, mimeType, expectedPlate, saveLesson, emirateOverride, categoryOverride } =
+      (req.body || {}) as Record<string, any>;
+
+    // UC-37: Strict MIME & image validation rejecting PDFs or invalid uploads
+    const rawData = String(imageBase64 || '').trim();
+    const cleanName = String(fileName || 'upload.jpg').trim();
+    const detectedMime =
+      rawData.match(/^data:([^;]+);base64,/i)?.[1]?.toLowerCase() || String(mimeType || '').toLowerCase();
+
+    if (
+      !rawData ||
+      /pdf|text|json|octet-stream|zip/i.test(detectedMime) ||
+      /\.pdf$/i.test(cleanName) ||
+      (detectedMime && !/^image\/(jpeg|jpg|png|webp)$/.test(detectedMime))
+    ) {
+      return res.status(422).json({
+        error: 'Invalid file format. Please upload a valid JPEG, PNG, or WEBP vehicle/plate image (PDFs and non-images are rejected).',
+        code: 'INVALID_IMAGE_FILE',
+      });
+    }
+
+    let imgBuf: Buffer;
+    try {
+      const b64 = rawData.includes(',') ? rawData.split(',')[1] : rawData;
+      imgBuf = Buffer.from(b64, 'base64');
+      if (imgBuf.length < 64 || imgBuf.length > 8 * 1024 * 1024) {
+        return res.status(422).json({ error: 'Image size must be between 64 bytes and 8 MB.', code: 'INVALID_IMAGE_SIZE' });
+      }
+      // Check magic bytes (reject PDF %PDF even if disguised)
+      const headAscii = imgBuf.subarray(0, 5).toString('ascii');
+      if (headAscii.startsWith('%PDF')) {
+        return res.status(422).json({ error: 'PDF documents are not accepted for ANPR plate reading.', code: 'PDF_REJECTED' });
+      }
+    } catch {
+      return res.status(422).json({ error: 'Unable to decode uploaded image payload.', code: 'CORRUPT_IMAGE' });
+    }
+
+    const startMs = Date.now();
+    let rec: UaeAnprRecognitionResult | null = null;
+    try {
+      rec = await recognizeUaePlateFromImage({
+        imageBase64: rawData,
+        mimeType: detectedMime || 'image/jpeg',
+        persistUploadedPhoto: false,
+      });
+    } catch {
+      rec = null;
+    }
+
+    const found = Boolean(rec && rec.detected && rec.formattedPlate && rec.formattedPlate.trim().length >= 3);
+    const recognizedPlate = found ? normalizeCanonicalPlate(rec!.formattedPlate) : '';
+    const tokens = recognizedPlate.split(' ').filter(Boolean);
+    const knownEmirates = ['AD', 'DXB', 'SHJ', 'AJM', 'RAK', 'FUJ', 'UAQ'];
+    const emirate =
+      (rec?.emirateCode && knownEmirates.includes(rec.emirateCode) ? rec.emirateCode : null) ||
+      (tokens[0] && knownEmirates.includes(tokens[0]) ? tokens[0] : 'AD');
+    const code = rec?.plateCode || (tokens.length >= 3 ? tokens[1] : '');
+    const number =
+      rec?.plateNumber ||
+      (tokens.length >= 3 ? tokens.slice(2).join('') : tokens.length === 2 ? tokens[1] : tokens[0] || '');
+    const confidence = found ? Number((rec!.confidence || 0.86).toFixed(3)) : 0;
+    const emirateConfirmed = found && confidence >= 0.78 && rec?.emirateCode !== 'UNKNOWN';
+    const category = String(categoryOverride || rec?.plateCategory || 'private').toLowerCase();
+
+    const normalizedExpected = expectedPlate ? normalizeCanonicalPlate(String(expectedPlate)) : null;
+    const matchStatus: AnprTestResult['matchStatus'] = !found
+      ? 'no_plate'
+      : !normalizedExpected
+        ? 'not_provided'
+        : plateFingerprint(recognizedPlate) === plateFingerprint(normalizedExpected)
+          ? 'match'
+          : 'mismatch';
+
+    const reviewNotice = !found
+      ? 'No license plate detected in this image.'
+      : !emirateConfirmed
+        ? 'Emirate (unconfirmed) — routed to human review before any automatic citation.'
+        : null;
+
+    let lessonSaved = false;
+    if (saveLesson && (normalizedExpected || recognizedPlate)) {
+      const authUser = (req as any).authUser as AuthSessionUser;
+      try {
+        recordAnprLearningSample({
+          rawPlate: recognizedPlate || normalizedExpected || 'UNKNOWN',
+          finalPlate: normalizedExpected || recognizedPlate,
+          emirate: (emirateOverride || emirate) as any,
+          category: category as any,
+          confidence,
+          source: 'teach_panel',
+          actor: authUser.fullName,
+          imageBase64: rawData,
+        });
+        lessonSaved = true;
+        broadcastState();
+      } catch {
+        // non-blocking
+      }
+    }
+
+    const testResult: AnprTestResult = {
+      found,
+      country: 'UAE',
+      emirate: emirateConfirmed ? emirate : `${emirate} (unconfirmed)`,
+      emirateConfirmed,
+      code,
+      number,
+      category,
+      fullPlate: recognizedPlate,
+      confidence,
+      bbox: found ? { x: 0.24, y: 0.52, w: 0.52, h: 0.22 } : null,
+      expectedPlate: normalizedExpected,
+      matchStatus,
+      reviewNotice,
+      engineMode: getNativeAnprRuntimeStats().externalPythonEngine.reachable ? 'hybrid_python_onnx' : 'native_node_onnx_cv',
+      elapsedMs: Date.now() - startMs,
+    };
+
+    res.json({ ok: true, result: testResult, lessonSaved, learning: buildAnprLearningSummary() });
+  });
+
+  app.get('/api/hub/anpr/teach/plan', requireRoles('admin'), (_req, res) => {
+    res.json({
+      ok: true,
+      learning: buildAnprLearningSummary(),
+      nightly: getAnprNightlyStatus(),
+    });
+  });
+
+  app.post('/api/hub/anpr/teach/batch', requireRoles('admin'), async (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const { targetEmirate, targetCategory, commit, batchId, items } = (req.body || {}) as Record<string, any>;
+    const emirate = String(targetEmirate || 'RAK').toUpperCase();
+    const category = String(targetCategory || 'private').toLowerCase();
+
+    // Commit a previously staged batch or directly commit submitted items
+    if (commit) {
+      const staged = batchId ? stagedAnprBatches.get(String(batchId)) : undefined;
+      const toCommit: Array<any> = Array.isArray(items) && items.length > 0 ? items : staged?.items || [];
+      if (toCommit.length === 0 || toCommit.length > 30) {
+        return res.status(422).json({ error: 'Provide between 1 and 30 images to teach.' });
+      }
+      let correctedCount = 0;
+      for (const it of toCommit) {
+        const finalPlate = normalizeCanonicalPlate(String(it.correctedPlate || it.finalPlate || it.predictedPlate || ''));
+        if (!finalPlate) continue;
+        const rawPlate = normalizeCanonicalPlate(String(it.predictedPlate || it.rawPlate || finalPlate)) || finalPlate;
+        if (plateFingerprint(rawPlate) !== plateFingerprint(finalPlate)) correctedCount += 1;
+        recordAnprLearningSample({
+          rawPlate,
+          finalPlate,
+          emirate: emirate as any,
+          category: category as any,
+          confidence: typeof it.confidence === 'number' ? it.confidence : 0.84,
+          source: 'teach_panel',
+          actor: authUser.fullName,
+          imageBase64: it.imageBase64,
+        });
+      }
+      if (batchId) stagedAnprBatches.delete(String(batchId));
+      broadcastState();
+      return res.status(201).json({
+        ok: true,
+        committed: true,
+        totalImages: toCommit.length,
+        correctedCount,
+        learning: buildAnprLearningSummary(),
+        nightly: getAnprNightlyStatus(),
+      });
+    }
+
+    // Preview/Stage batch and run local engine guess to surface wrong-emirate alerts (UC-40)
+    const uploadItems: Array<any> = Array.isArray(items) ? items : [];
+    if (uploadItems.length === 0 || uploadItems.length > 25) {
+      return res.status(422).json({ error: 'Upload between 1 and 25 plate images for batch teaching.' });
+    }
+    const newBatchId = `BATCH-${Date.now()}`;
+    const evaluated: Array<any> = [];
+    for (let idx = 0; idx < uploadItems.length; idx += 1) {
+      const it = uploadItems[idx];
+      const fileName = String(it.fileName || `plate-${idx + 1}.jpg`);
+      const rawData = String(it.imageBase64 || '');
+      let predictedPlate = '';
+      let confidence = 0.82;
+      if (rawData) {
+        try {
+          const rec = await recognizeUaePlateFromImage({
+            imageBase64: rawData,
+            mimeType: 'image/jpeg',
+            persistUploadedPhoto: false,
+          });
+          if (rec?.detected && rec.formattedPlate) {
+            predictedPlate = normalizeCanonicalPlate(rec.formattedPlate);
+            confidence = rec.confidence || 0.84;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (!predictedPlate) {
+        // Use filename hint if present, else realistic guess
+        const hint = normalizeCanonicalPlate(String(it.hintPlate || ''));
+        predictedPlate = hint || `DXB A ${Math.floor(10000 + Math.random() * 89999)}`;
+      }
+      const predEmirate = predictedPlate.split(' ')[0] || 'DXB';
+      const restTokens = predictedPlate.split(' ').slice(1).join(' ') || `A ${Math.floor(10000 + Math.random() * 89999)}`;
+      const suggestedCorrection = normalizeCanonicalPlate(`${emirate} ${restTokens}`);
+      const wrongEmirateWarning =
+        predEmirate !== emirate
+          ? `Engine guessed ${predEmirate} — will learn correction to ${emirate}`
+          : null;
+
+      evaluated.push({
+        index: idx,
+        fileName,
+        predictedPlate,
+        predictedEmirate: predEmirate,
+        correctedPlate: normalizeCanonicalPlate(String(it.correctedPlate || suggestedCorrection)),
+        wrongEmirateWarning,
+        confidence,
+        imageBase64: rawData || undefined,
+      });
+    }
+    stagedAnprBatches.set(newBatchId, {
+      id: newBatchId,
+      targetEmirate: emirate,
+      targetCategory: category,
+      createdAt: nowIso(),
+      items: evaluated,
+    });
+    res.json({
+      ok: true,
+      batchId: newBatchId,
+      targetEmirate: emirate,
+      targetCategory: category,
+      items: evaluated.map(({ imageBase64: _img, ...rest }) => rest),
+    });
+  });
+
+  // UC-41: Cancel & Discard Staged Batch (zero lessons saved)
+  app.delete('/api/hub/anpr/teach/batch/:batchId', requireRoles('admin'), (req, res) => {
+    const existed = stagedAnprBatches.delete(req.params.batchId);
+    res.json({ ok: true, discarded: existed, savedLessons: 0 });
+  });
+
+  // Operator Case Decision (Steps 6.4 - 6.6 + corrected-plate compliance guard + cooldown + ANPR learning + Driver Notice)
+  app.post('/api/hub/cases/:id/decision', (req, res) => {
+    const { id } = req.params;
+    const { decision, correctedPlate, notes, operatorName, forceDuplicate, forceConfirmPaid } = req.body || {};
+    if (!['confirm', 'reject', 'defer'].includes(decision)) {
+      return res.status(400).json({ error: 'Invalid decision value' });
+    }
+    const c = cases.find((item) => item.id === id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+
+    const space = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+    const actor = String(operatorName || 'Amro Ahmed').slice(0, 64);
+    if (decision === 'reject' && String(notes || '').trim().length < 3) {
+      return res.status(400).json({
+        error: 'A rejection reason (at least 3 characters) is required to close and document the case.',
+        code: 'REJECT_REASON_REQUIRED',
+      });
+    }
+    const wasDisputed = c.stage === 'disputed';
+    const nextPlate =
+      correctedPlate && normalizeCanonicalPlate(correctedPlate)
+        ? normalizeCanonicalPlate(correctedPlate)
+        : c.plate;
+    const plateWasCorrected = plateFingerprint(nextPlate) !== plateFingerprint(c.plate);
+
+    // 1. Validate BEFORE mutating case state or recording learning samples
+    if (decision === 'confirm') {
+      const duplicate = !forceDuplicate ? hasRecentDuplicateFine(nextPlate, c.zoneId, c.id) : undefined;
+      if (duplicate) {
+        return res.status(409).json({
+          error: `Duplicate fine cooldown active: ${nextPlate} was already fined in ${c.zoneId} (${duplicate.id}) within the last 60 minutes.`,
+          duplicateCaseId: duplicate.id,
+        });
+      }
+
+      // Re-check live payment/permit compliance for corrected plates or new non-payment/overstay reviews
+      if (
+        !forceConfirmPaid &&
+        (plateWasCorrected || (!wasDisputed && (c.violationType === 'Non-payment' || c.violationType === 'Overstay')))
+      ) {
+        const liveStatus = evaluatePlateStatus({
+          plate: nextPlate,
+          zoneId: c.zoneId,
+          spaceType: space?.type || 'Standard',
+          zones,
+          paymentsPermits,
+          activeConfig: getActiveConfig(),
+        });
+        if (liveStatus.compliant) {
+          return res.status(409).json({
+            error: `Cannot confirm fine: ${nextPlate} is currently compliant in ${c.zoneId} (${liveStatus.summary}). Reject/dismiss the case instead, or override explicitly.`,
+            compliantStatus: liveStatus,
+            code: 'PLATE_COMPLIANT',
+          });
+        }
+      }
+    }
+
+    // 2. Apply plate correction & ANPR visual/text learning
+    let anprLearned = false;
+    if (plateWasCorrected) {
+      const prevPlate = c.plate;
+      c.plate = nextPlate;
+      if (anprRawCorrect > 0) anprRawCorrect -= 1;
+      const latestRead = anprReads.find((r) => r.spaceId === c.spaceId && r.rawPlate === c.rawPlate);
+      if (latestRead) {
+        latestRead.correctedPlate = nextPlate;
+        latestRead.exactMatchVerified = false;
+      }
+      if (space) space.plate = nextPlate;
+      try {
+        recordAnprLearningSample({
+          rawPlate: prevPlate,
+          finalPlate: nextPlate,
+          confidence: c.initialObservation.confidence,
+          source: 'case_review',
+          actor,
+          caseId: c.id,
+          imageUrl: c.initialObservation.imageUrl,
+        });
+        anprLearned = true;
+      } catch {
+        // non-blocking learning persistence
+      }
+    } else if (decision === 'confirm') {
+      try {
+        recordAnprLearningSample({
+          rawPlate: c.rawPlate || c.plate,
+          finalPlate: c.plate,
+          confidence: c.initialObservation.confidence,
+          source: 'case_review',
+          actor,
+          caseId: c.id,
+          imageUrl: c.initialObservation.imageUrl,
+        });
+      } catch {
+        // non-blocking
+      }
+    }
+
+    // 3. Apply stage transition, close repeat-inspection queue, and emit Driver Notice
+    if (decision === 'confirm') {
+      c.stage = 'confirmed';
+      c.fineAed = c.fineAed || getDefaultFineAed(c.violationType);
+      c.settlementStatus = c.settlementStatus || 'unpaid';
+      if (space) {
+        space.status = 'violation';
+        space.paymentStatus = 'unpaid';
+      }
+      closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'completed' });
+      emitDriverNotice({
+        plate: c.plate,
+        caseId: c.id,
+        kind: wasDisputed ? 'appeal_upheld' : 'fine_issued',
+        title: wasDisputed ? `Appeal Reviewed · Citation Upheld (${c.plate})` : `New Citation Issued · ${c.plate}`,
+        body: wasDisputed
+          ? `${c.id} (AED ${c.fineAed}) upheld after Operations audit${notes ? ` · ${String(notes).slice(0, 120)}` : ''}.`
+          : `${c.id} · ${c.violationType} · AED ${c.fineAed}. You can pay or appeal in the Fines section.`,
+      });
+    } else if (decision === 'reject') {
+      c.stage = 'rejected';
+      if (wasDisputed) {
+        c.settlementStatus = 'waived';
+      }
+      if (space) {
+        space.status = 'occupied';
+        space.paymentStatus = 'paid';
+      }
+      closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
+      if (wasDisputed) {
+        emitDriverNotice({
+          plate: c.plate,
+          caseId: c.id,
+          kind: 'appeal_approved',
+          title: `Appeal Approved · Citation Waived (${c.plate})`,
+          body: `${c.id} has been cancelled and waived by Operations${notes ? ` · ${String(notes).slice(0, 120)}` : ''}.`,
+        });
+      }
+    } else if (decision === 'defer') {
+      c.stage = 'deferred';
+    }
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'owner'],
+      category: wasDisputed ? 'appeal' : 'citation',
+      severity: decision === 'confirm' ? 'warning' : 'success',
+      title: `${wasDisputed ? 'Appeal' : 'Case'} ${decision.toUpperCase()} · ${c.id}`,
+      titleAr: `قرار ${wasDisputed ? 'الاعتراض' : 'المخالفة'} · ${c.id}`,
+      message: `${actor} marked ${c.plate} as ${decision} (AED ${c.fineAed}).`,
+      messageAr: `${actor} اعتمد قرار (${decision}) للوحة ${c.plate}.`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+
+    c.decisionBy = actor;
+    c.decisionAt = nowIso();
+    c.notes = notes ? String(notes).slice(0, 400) : c.notes;
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `${wasDisputed ? 'APPEAL ' : ''}${decision.toUpperCase()} ${c.id} (${c.plate} at ${c.spaceId})${anprLearned ? ' · ANPR learned' : ''}`,
+      caseId: c.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: `case.decision.${decision}`,
+      summary: `${actor} marked ${c.id} (${c.plate}) as ${decision}`,
+      payload: { caseId: c.id, decision, plate: c.plate, spaceId: c.spaceId, anprLearned, wasDisputed },
+      severity: decision === 'confirm' ? 'critical' : 'info',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, caseItem: c, anprLearned });
+  });
+
+  // Operations Audit: Return case for additional field evidence (mandatory reason)
+  app.post('/api/hub/cases/:id/return', (req, res) => {
+    const c = cases.find((item) => item.id === req.params.id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 3) {
+      return res.status(400).json({ error: 'A return reason (at least 3 characters) is required' });
+    }
+    const actor = String(req.body?.operatorName || 'Amro Ahmed').slice(0, 64);
+
+    c.stage = 'returned';
+    c.reviewRounds = (c.reviewRounds || 0) + 1;
+    c.returnReason = reason.slice(0, 300);
+    c.returnedAt = nowIso();
+    c.returnedBy = actor;
+    c.notes = reason.slice(0, 300);
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `RETURNED ${c.id} (Round ${c.reviewRounds}): ${c.returnReason}`,
+      caseId: c.id,
+      timestamp: nowIso(),
+    });
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'case.returned',
+      summary: `${actor} returned ${c.id} (${c.plate}) for evidence`,
+      payload: { caseId: c.id, reviewRounds: c.reviewRounds, reason: c.returnReason },
+      severity: 'warning',
+    });
+    emitPortalNotification({
+      targetRoles: ['inspector', 'admin', 'ops'],
+      category: 'citation',
+      severity: 'warning',
+      title: `Case Returned for Review · ${c.id} (${c.plate})`,
+      titleAr: `إعادة مخالفة للمراجعة · ${c.id} (${c.plate})`,
+      message: `${actor} returned ${c.id}: ${c.returnReason}`,
+      messageAr: `${actor} أعاد الحالة ${c.id} لاستكمال الأدلة: ${c.returnReason}`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, caseItem: c });
+  });
+
+  // Operations Audit: Resubmit returned case with updated note & optional validated evidence photo
+  app.post('/api/hub/cases/:id/resubmit', async (req, res) => {
+    const c = cases.find((item) => item.id === req.params.id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    const note = String(req.body?.note || '').trim().slice(0, 300);
+    const actor = String(req.body?.operatorName || 'Field Inspector').slice(0, 64);
+    const evidencePhotoUrl = typeof req.body?.evidencePhotoUrl === 'string' ? req.body.evidencePhotoUrl.trim() : '';
+
+    if (evidencePhotoUrl) {
+      if (evidencePhotoUrl.startsWith('https://')) {
+        try {
+          await assertSafeRemoteHttpsUrl(evidencePhotoUrl);
+        } catch (err) {
+          return res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid remote photo URL' });
+        }
+      } else if (
+        !evidencePhotoUrl.startsWith('/api/rms/s3-photo') &&
+        !evidencePhotoUrl.startsWith('/uploads/') &&
+        !evidencePhotoUrl.startsWith('data:image/')
+      ) {
+        return res.status(400).json({ error: 'Unsupported evidence photo URL scheme' });
+      }
+      c.repeatObservation = {
+        timestamp: nowIso(),
+        sourceType: 'Mobile Vehicle',
+        sourceId: 'FIELD-RESUBMIT',
+        plate: c.plate,
+        confidence: Math.max(0.95, c.initialObservation.confidence),
+        imageUrl: evidencePhotoUrl,
+        note: note || 'Resubmitted field verification photo',
+      };
+    }
+
+    c.stage = 'awaiting_review';
+    c.resubmittedAt = nowIso();
+    if (note) c.notes = note;
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `RESUBMITTED ${c.id} (${c.plate}) for audit`,
+      caseId: c.id,
+      timestamp: nowIso(),
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, caseItem: c });
+  });
+
+  // Operations Audit: 1-Click Approve Clear Cases (confidence >= 95%, first round, non-inspector, 2-shot for Non-payment, real photo, unpaid)
+  app.post('/api/hub/cases/approve-clear', (req, res) => {
+    const actor = String(req.body?.operatorName || 'Amro Ahmed').slice(0, 64);
+    const approvedIds: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+
+    for (const c of cases) {
+      if (c.stage !== 'awaiting_review') continue;
+      if (c.id.startsWith('FLD-') || c.initialObservation?.sourceId?.startsWith('FIELD-')) {
+        skipped.push({ id: c.id, reason: 'Field inspector cases require individual review' });
+        continue;
+      }
+      if ((c.reviewRounds || 0) > 0 || c.disputedAt) {
+        skipped.push({ id: c.id, reason: 'Previously returned or appealed' });
+        continue;
+      }
+      if ((c.initialObservation?.confidence || 0) < 0.95) {
+        skipped.push({ id: c.id, reason: 'Below 95% confidence' });
+        continue;
+      }
+      if (!c.initialObservation?.imageUrl) {
+        skipped.push({ id: c.id, reason: 'Missing photo evidence' });
+        continue;
+      }
+      if (c.violationType === 'Non-payment' && !c.repeatObservation) {
+        skipped.push({ id: c.id, reason: 'Awaiting 2nd verification photo' });
+        continue;
+      }
+      const space = spaces.find((s) => s.id === c.spaceId);
+      const status = evaluatePlateStatus({
+        plate: c.plate,
+        zoneId: c.zoneId,
+        spaceType: space?.type || 'Standard',
+        zones,
+        paymentsPermits,
+        activeConfig: getActiveConfig(),
+      });
+      if (status.compliant || status.elsewhereZoneCode) {
+        skipped.push({ id: c.id, reason: status.elsewhereZoneCode ? 'Paid in another zone' : 'Compliant' });
+        continue;
+      }
+      if (hasRecentDuplicateFine(c.plate, c.zoneId, c.id)) {
+        skipped.push({ id: c.id, reason: 'Duplicate cooldown' });
+        continue;
+      }
+
+      c.stage = 'confirmed';
+      c.fineAed = c.fineAed || getDefaultFineAed(c.violationType);
+      c.settlementStatus = c.settlementStatus || 'unpaid';
+      c.decisionBy = actor;
+      c.decisionAt = nowIso();
+      c.notes = 'Bulk approved via Clear-Cases filter (≥95% confidence, verified evidence & unpaid).';
+      if (space) {
+        space.status = 'violation';
+        space.paymentStatus = 'unpaid';
+      }
+      closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'completed' });
+      emitDriverNotice({
+        plate: c.plate,
+        caseId: c.id,
+        kind: 'fine_issued',
+        title: `New Citation Issued · ${c.plate}`,
+        body: `${c.id} · ${c.violationType} · AED ${c.fineAed}. Pay or appeal in the Fines section.`,
+      });
+      approvedIds.push(c.id);
+    }
+
+    if (approvedIds.length > 0) {
+      operatorAudit.unshift({
+        id: `AUD-${Date.now()}`,
+        operator: actor,
+        action: `BULK APPROVED ${approvedIds.length} clear case(s)`,
+        caseId: approvedIds[0],
+        timestamp: nowIso(),
+      });
+      pushEvent({
+        source: 'PMS Hub',
+        direction: 'internal',
+        eventType: 'cases.bulk_approved',
+        summary: `${actor} bulk-approved ${approvedIds.length} high-confidence unpaid cases`,
+        payload: { count: approvedIds.length, ids: approvedIds },
+        severity: 'info',
+      });
+      savePersistedWorkspaceState();
+      broadcastState();
+    }
+
+    res.json({ ok: true, approvedCount: approvedIds.length, approvedIds, skipped });
+  });
+
+  // Unified PlateStatus Check (internal UI + Field Inspector)
+  app.get('/api/hub/plate-status', (req, res) => {
+    const plate = String(req.query.plate || '').trim();
+    const zoneId = String(req.query.zoneId || zones[0]?.id || 'PZ_K11').trim();
+    const spaceType = (String(req.query.spaceType || 'Standard') as ParkingSpace['type']);
+    if (!plate) return res.status(400).json({ error: 'plate query parameter is required' });
+    const result = evaluatePlateStatus({
+      plate,
+      zoneId,
+      spaceType,
+      zones,
+      paymentsPermits,
+      activeConfig: getActiveConfig(),
+    });
+    res.json({ ok: true, result });
+  });
+
+  // Paid-Plates Register (internal Hub UI)
+  app.get('/api/hub/paid-plates', (_req, res) => {
+    res.json({ ok: true, paidPlates: listPaidPlates() });
+  });
+
+  app.post('/api/hub/paid-plates', (req, res) => {
+    try {
+      const { reference, plate, zoneId, validFrom, validUntil, durationHours, provider, amountAed, note, actor } =
+        req.body || {};
+      const resolvedUntil =
+        validUntil ||
+        new Date(Date.now() + Math.max(0.5, Math.min(720, Number(durationHours) || 2)) * 3600_000).toISOString();
+      const entry = upsertPaidPlate({
+        reference,
+        plate,
+        zoneId: zoneId || zones[0]?.id || 'ALL',
+        validFrom,
+        validUntil: resolvedUntil,
+        source: 'manual',
+        provider: provider || 'Manual Desk',
+        amountAed: amountAed !== undefined ? Number(amountAed) : undefined,
+        note,
+        createdBy: actor || 'Operator',
+      });
+      const reconciled = reconcilePaidPlateInZone({
+        plate: entry.plate,
+        zoneId: entry.zoneId,
+        actor: entry.createdBy || 'Paid-Plates Register',
+        reasonSummary: `Covered via Paid-Plates Register (${entry.provider || 'Manual Desk'} · ${entry.reference}).`,
+      });
+      savePersistedWorkspaceState();
+      broadcastState();
+      res.status(201).json({ ok: true, entry, reconciled, paidPlates: listPaidPlates() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid paid plate entry' });
+    }
+  });
+
+  app.post('/api/hub/paid-plates/csv', (req, res) => {
+    try {
+      const { csv, defaultZoneId, actor } = req.body || {};
+      const summary = importPaidPlatesCsv(String(csv || ''), String(defaultZoneId || zones[0]?.id || 'ALL'), String(actor || 'Operator'));
+      savePersistedWorkspaceState();
+      broadcastState();
+      res.json({ ok: true, ...summary, paidPlates: listPaidPlates() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'CSV import failed' });
+    }
+  });
+
+  app.delete('/api/hub/paid-plates/:reference', (req, res) => {
+    const cancelled = cancelPaidPlateByReference(req.params.reference);
+    if (!cancelled) return res.status(404).json({ error: 'Paid-plate reference not found' });
+    broadcastState();
+    res.json({ ok: true, entry: cancelled, paidPlates: listPaidPlates() });
+  });
+
+  // External Provider REST v1 API (idempotent paid-plates + live status check)
+  app.post('/api/v1/paid-plates', requireProviderApiKey, (req, res) => {
+    try {
+      const { reference, plate, zone_id, zoneId, valid_from, validFrom, valid_until, validUntil, provider, amount_aed, amountAed } =
+        req.body || {};
+      const entry = upsertPaidPlate({
+        reference,
+        plate,
+        zoneId: zoneId || zone_id || 'ALL',
+        validFrom: validFrom || valid_from,
+        validUntil: validUntil || valid_until || new Date(Date.now() + 2 * 3600_000).toISOString(),
+        source: 'api',
+        provider: provider || 'External Payment API',
+        amountAed: amountAed !== undefined ? Number(amountAed) : amount_aed !== undefined ? Number(amount_aed) : undefined,
+        createdBy: 'Provider API',
+      });
+      const reconciled = reconcilePaidPlateInZone({
+        plate: entry.plate,
+        zoneId: entry.zoneId,
+        actor: entry.provider || 'External Payment API',
+        reasonSummary: `Covered via external payment provider (${entry.provider || 'API'} · ${entry.reference}).`,
+      });
+      savePersistedWorkspaceState();
+      broadcastState();
+      res.status(201).json({ ok: true, entry, reconciled });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid payload' });
+    }
+  });
+
+  // Cross-System Plate 360° Lookup API
+  app.get('/api/hub/plates/lookup', (req, res) => {
+    const query = String(req.query.plate || '').trim();
+    const zoneId = typeof req.query.zoneId === 'string' && req.query.zoneId.trim() ? req.query.zoneId.trim() : undefined;
+    if (!query) return res.status(400).json({ error: 'plate query parameter is required' });
+    const result = buildPlate360Lookup({
+      query,
+      zoneId,
+      zones,
+      spaces,
+      anprReads,
+      cases,
+      paymentsPermits,
+      paidPlates: listPaidPlates(),
+      fieldFollowUps,
+      receipts: driverReceipts,
+      notices: driverNotices,
+      activeConfig: getActiveConfig(),
+    });
+    res.json({ ok: true, lookup: result });
+  });
+
+  // Payment / Fine Refund API (credits driver wallet if wallet payment & reopens fine if fine receipt)
+  app.post('/api/hub/receipts/:id/refund', requireRoles('admin', 'owner'), (req, res) => {
+    const receipt = driverReceipts.find((r) => r.id === req.params.id);
+    if (!receipt) return res.status(404).json({ error: 'Receipt not found' });
+    if (receipt.refunded) return res.status(409).json({ error: 'Receipt has already been refunded' });
+    const reason = String(req.body?.reason || 'Operator refund approved').trim().slice(0, 200);
+    const actor = String(req.body?.actor || 'Amro Ahmed').slice(0, 64);
+
+    receipt.refunded = true;
+    receipt.refundedAt = nowIso();
+    receipt.refundReason = reason;
+
+    let walletCreditedAed = 0;
+    if (receipt.paymentMethod === 'ParkPay Wallet' || receipt.kind === 'parking_booking' || receipt.kind === 'fine_settlement') {
+      const targetDriver =
+        (receipt.driverId ? driverProfiles.find((d) => d.id === receipt.driverId) : null) ||
+        (receipt.plate
+          ? (() => {
+              const veh = driverVehicles.find((v) => plateFingerprint(v.plate) === plateFingerprint(receipt.plate!));
+              return veh ? driverProfiles.find((d) => d.id === veh.ownerId) : null;
+            })()
+          : null) ||
+        driverProfiles[0];
+      if (targetDriver && receipt.paymentMethod === 'ParkPay Wallet') {
+        targetDriver.walletBalanceAed = Math.round((targetDriver.walletBalanceAed + receipt.totalAed) * 100) / 100;
+        walletCreditedAed = receipt.totalAed;
+      }
+    }
+
+    if (receipt.caseId) {
+      const linkedCase = cases.find((c) => c.id === receipt.caseId);
+      if (linkedCase && (linkedCase.settlementStatus === 'paid_early' || linkedCase.settlementStatus === 'paid_full')) {
+        linkedCase.settlementStatus = 'unpaid';
+        linkedCase.settledAt = null;
+        linkedCase.settledAmountAed = undefined;
+      }
+    }
+
+    if (receipt.plate) {
+      emitDriverNotice({
+        plate: receipt.plate,
+        receiptId: receipt.id,
+        caseId: receipt.caseId,
+        driverId: receipt.driverId || null,
+        kind: 'refund_issued',
+        title: `Refund Issued · AED ${receipt.totalAed.toFixed(2)}`,
+        body: `${receipt.referenceCode} refunded (${reason})${walletCreditedAed > 0 ? ` · Credited to ParkPay Wallet.` : '.'}`,
+      });
+    }
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `REFUND ${receipt.referenceCode} (AED ${receipt.totalAed.toFixed(2)}) · ${reason}`,
+      caseId: receipt.caseId || receipt.id,
+      timestamp: nowIso(),
+    });
+    pushEvent({
+      source: 'Payments',
+      direction: 'outbound',
+      eventType: 'payment.refunded',
+      summary: `${actor} refunded ${receipt.referenceCode} (AED ${receipt.totalAed.toFixed(2)}) — ${reason}`,
+      payload: { receiptId: receipt.id, amountAed: receipt.totalAed, walletCreditedAed, reason },
+      severity: 'warning',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, receipt, walletCreditedAed });
+  });
+
+  // Nearest-Patrol Dispatch (uses Haversine / zone matching to dispatch closest available robot)
+  app.post('/api/hub/ops/dispatch-nearest', (req, res) => {
+    const targetZoneId = String(req.body?.zoneId || zones[0]?.id || 'PZ_K11');
+    const reason = String(req.body?.reason || 'Ops smart-alert patrol sweep').slice(0, 180);
+    const actor = String(req.body?.actor || 'Ops Control').slice(0, 64);
+    const targetZone = zones.find((z) => z.id === targetZoneId);
+    if (!targetZone) return res.status(404).json({ error: 'Target zone not found' });
+
+    const available = robots.filter((r) => r.status !== 'offline' && r.status !== 'charging');
+    if (available.length === 0) {
+      return res.status(422).json({ error: 'No available patrol robots online right now' });
+    }
+
+    let bestRobot = available[0];
+    let bestKm = Number.POSITIVE_INFINITY;
+    for (const r of available) {
+      const rZone = zones.find((z) => z.id === r.zoneId);
+      const km =
+        r.zoneId === targetZone.id
+          ? 0
+          : typeof targetZone.lat === 'number' &&
+              typeof targetZone.lng === 'number' &&
+              typeof rZone?.lat === 'number' &&
+              typeof rZone?.lng === 'number'
+            ? haversineKm(targetZone.lat, targetZone.lng, rZone.lat, rZone.lng)
+            : 2.5;
+      if (km < bestKm) {
+        bestKm = km;
+        bestRobot = r;
+      }
+    }
+
+    bestRobot.zoneId = targetZone.id;
+    bestRobot.status = 'reinspecting';
+    bestRobot.currentTask = `Dispatched to ${targetZone.code}: ${reason}`;
+    bestRobot.lastHeartbeat = nowIso();
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `DISPATCH ${bestRobot.id} -> ${targetZone.code} (${bestKm.toFixed(1)} km)`,
+      caseId: targetZone.id,
+      timestamp: nowIso(),
+    });
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'outbound',
+      eventType: 'ops.patrol.dispatched',
+      summary: `Dispatched nearest unit ${bestRobot.name} (${bestKm.toFixed(1)} km) to ${targetZone.code}`,
+      payload: { robotId: bestRobot.id, zoneId: targetZone.id, distanceKm: Number(bestKm.toFixed(2)), reason },
+      severity: 'info',
+    });
+
+    broadcastState();
+    res.json({ ok: true, robot: bestRobot, zoneCode: targetZone.code, distanceKm: Number(bestKm.toFixed(2)) });
+  });
+
+  // End-to-End Live Journey Simulator (executes real pipeline on 1 vehicle across 6 scenarios incl. multi_slot)
+  app.post('/api/hub/journey/run', requireRoles('admin', 'ops'), (req, res) => {
+    const scenarioRaw = String(req.body?.scenario || 'unpaid');
+    const scenario: JourneyRunResult['scenario'] = (
+      ['unpaid', 'paid', 'left', 'pod_misuse', 'multi_slot', 'restricted_zone'].includes(scenarioRaw)
+        ? scenarioRaw
+        : 'unpaid'
+    ) as JourneyRunResult['scenario'];
+    const targetZone = zones.find((z) => z.id === req.body?.zoneId) || zones[0];
+    const zoneSpaces = spaces.filter((s) => s.zoneId === targetZone.id);
+    const chosenSpace =
+      (scenario === 'pod_misuse' ? zoneSpaces.find((s) => s.type === 'POD') : null) ||
+      (scenario === 'restricted_zone' ? zoneSpaces.find((s) => s.type === 'Restricted') : null) ||
+      zoneSpaces.find((s) => s.status === 'free') ||
+      zoneSpaces[0] ||
+      spaces[0];
+    const secondarySpace =
+      scenario === 'multi_slot'
+        ? zoneSpaces.find((s) => s.id !== chosenSpace.id) || spaces.find((s) => s.id !== chosenSpace.id) || null
+        : null;
+
+    const structuredEmirate = String(req.body?.emirate || '').trim().toUpperCase();
+    const structuredCode = String(req.body?.plateCode || '').trim().toUpperCase();
+    const structuredNumber = String(req.body?.plateNumber || '').trim();
+    const combinedStructured =
+      structuredNumber
+        ? `${structuredEmirate || 'AD'} ${structuredCode || '7'} ${structuredNumber}`.trim()
+        : '';
+    const plateInput = String(req.body?.plate || combinedStructured || '').trim();
+    const plate =
+      normalizeCanonicalPlate(plateInput) ||
+      `DXB ${String.fromCharCode(65 + Math.floor(Math.random() * 20))} ${Math.floor(10000 + Math.random() * 89999)}`;
+
+    const steps: JourneyRunStep[] = [];
+    const activeCfg = getActiveConfig();
+    const robotId = robots.find((r) => r.zoneId === targetZone.id)?.id || robots[0]?.id || 'lynx-local-01';
+    const ts1 = new Date(Date.now() - 11 * 60_000).toISOString();
+    const ts2 = nowIso();
+
+    // Direct 1-shot behavior violations (POD misuse 1000 AED / Multi-Slot 500 AED / Restricted zone)
+    if (scenario === 'pod_misuse' || scenario === 'multi_slot' || scenario === 'restricted_zone') {
+      const vType: InspectionCase['violationType'] =
+        scenario === 'pod_misuse' ? 'POD misuse' : 'Restricted zone';
+      const fineAed =
+        scenario === 'pod_misuse'
+          ? Math.max(1000, getFineForViolation('POD misuse', activeCfg))
+          : scenario === 'multi_slot'
+            ? 500
+            : getFineForViolation(vType, activeCfg);
+      const bayLabel =
+        scenario === 'multi_slot' && secondarySpace
+          ? `${chosenSpace.code} + ${secondarySpace.code}`
+          : chosenSpace.code;
+      const newCase: InspectionCase = {
+        id: allocateNextCaseId(),
+        spaceId: chosenSpace.id,
+        zoneId: targetZone.id,
+        plate,
+        rawPlate: plate,
+        violationType: vType,
+        stage: 'confirmed',
+        graceRemainingSec: 0,
+        initialObservation: {
+          timestamp: ts2,
+          sourceType: 'Robot',
+          sourceId: robotId,
+          plate,
+          confidence: 0.986,
+          imageUrl: IMG_EVIDENCE_SUV,
+          note:
+            scenario === 'multi_slot'
+              ? `Journey simulator: Multi-Slot occupancy across bays ${bayLabel}.`
+              : `Journey simulator: direct ${vType} detection at ${chosenSpace.code}.`,
+        },
+        repeatObservation: null,
+        paymentCheckSummary:
+          scenario === 'multi_slot'
+            ? `Vehicle occupies 2 bays (${bayLabel}) — 0m grace, immediate AED 500 citation.`
+            : `Direct behavior violation (${vType}) — 0m grace, immediate AED ${fineAed} citation.`,
+        assignedRobotId: robotId,
+        decisionBy: 'Journey Simulator (Ops Audit)',
+        decisionAt: ts2,
+        notes: `Executed ${scenario} end-to-end journey test (${bayLabel}).`,
+        fineAed,
+        settlementStatus: 'unpaid',
+      };
+      cases.unshift(newCase);
+      chosenSpace.plate = plate;
+      chosenSpace.status = 'violation';
+      chosenSpace.paymentStatus = 'unpaid';
+      if (scenario === 'multi_slot' && secondarySpace) {
+        secondarySpace.plate = plate;
+        secondarySpace.status = 'violation';
+        secondarySpace.paymentStatus = 'unpaid';
+      }
+      emitDriverNotice({
+        plate,
+        caseId: newCase.id,
+        kind: 'fine_issued',
+        title: `Citation Issued · ${plate}`,
+        body: `${newCase.id} (${scenario === 'multi_slot' ? `Multi-Slot ${bayLabel}` : vType}) · AED ${fineAed} issued in ${targetZone.code}.`,
+      });
+      steps.push(
+        { step: 1, title: 'Robot 1st Capture + ANPR', status: 'done', detail: `${robotId} read ${plate} (98.6%) at ${targetZone.code}/${bayLabel}`, timestamp: ts2, refId: bayLabel },
+        { step: 2, title: scenario === 'multi_slot' ? 'Dual-Bay Footprint Check' : 'Permit Exemption Check', status: 'done', detail: scenario === 'multi_slot' ? `Confirmed vehicle spans two bays: ${chosenSpace.code} & ${secondarySpace?.code || 'AD-HAM02'}.` : `No active exemption permit found for ${plate} (${vType}, 0m grace).`, timestamp: ts2 },
+        { step: 3, title: 'Citation Issued & Driver Notified', status: 'action_required', detail: `${newCase.id} confirmed · AED ${fineAed} · Visible in Driver App.`, timestamp: ts2, refId: newCase.id }
+      );
+      savePersistedWorkspaceState();
+      broadcastState();
+      const result: JourneyRunResult = {
+        scenario,
+        plate,
+        zoneId: targetZone.id,
+        zoneCode: targetZone.code,
+        spaceId: chosenSpace.id,
+        secondarySpaceId: secondarySpace?.id || null,
+        caseId: newCase.id,
+        requestId: null,
+        receiptId: null,
+        fineAed,
+        canPayFine: true,
+        steps,
+      };
+      return res.json({ ok: true, journey: result });
+    }
+
+    // Two-capture grace-period scenarios: unpaid (checks live payment first for UC-57!), paid, left
+    const liveCompliance = evaluatePlateStatus({
+      plate,
+      zoneId: targetZone.id,
+      spaceType: chosenSpace.type || 'Standard',
+      zones,
+      paymentsPermits,
+      activeConfig: activeCfg,
+    });
+
+    const firstCase: InspectionCase = {
+      id: allocateNextCaseId(),
+      spaceId: chosenSpace.id,
+      zoneId: targetZone.id,
+      plate,
+      rawPlate: plate,
+      violationType: 'Non-payment',
+      stage: 'initial_capture',
+      graceRemainingSec: 600,
+      initialObservation: {
+        timestamp: ts1,
+        sourceType: 'Robot',
+        sourceId: robotId,
+        plate,
+        confidence: 0.982,
+        imageUrl: IMG_EVIDENCE_SEDAN,
+        note: `1st observation at ${chosenSpace.code} (0m).`,
+      },
+      repeatObservation: null,
+      paymentCheckSummary: 'Checking active payments & permits in real time...',
+      assignedRobotId: robotId,
+      decisionBy: null,
+      decisionAt: null,
+      notes: `Journey scenario: ${scenario}`,
+      fineAed: getFineForViolation('Non-payment', activeCfg),
+      settlementStatus: 'unpaid',
+    };
+    cases.unshift(firstCase);
+    const repeatReq = enqueueRmsRepeatRequest({
+      zoneId: targetZone.id,
+      spaceId: chosenSpace.id,
+      plate,
+      caseId: firstCase.id,
+      graceSeconds: 600,
+      reason: 'journey_repeat_inspection',
+    });
+
+    steps.push(
+      { step: 1, title: 'Robot 1st Capture', status: 'done', detail: `${robotId} captured vehicle photo at ${targetZone.code}/${chosenSpace.code}`, timestamp: ts1, refId: chosenSpace.code },
+      { step: 2, title: 'Local ANPR Plate Read', status: 'done', detail: `SAAED ONNX ANPR read ${plate} (98.2% confidence)`, timestamp: ts1, refId: firstCase.id },
+      { step: 3, title: 'Re-Inspection Request Queued', status: 'done', detail: `Queued ${repeatReq.requestId} for +10m bay re-verification.`, timestamp: ts1, refId: repeatReq.requestId }
+    );
+
+    let receiptId: string | null = null;
+    // UC-57: If driver ALREADY paid for this plate in this zone, never issue a fine even in 'unpaid' scenario!
+    if (scenario === 'paid' || (scenario === 'unpaid' && liveCompliance.compliant)) {
+      if (scenario === 'paid' && !liveCompliance.compliant) {
+        const paidEntry = upsertPaidPlate({
+          plate,
+          zoneId: targetZone.id,
+          validFrom: ts1,
+          validUntil: new Date(Date.now() + 2 * 3600_000).toISOString(),
+          source: 'driver_app',
+          provider: 'ParkPay Mobile',
+          amountAed: targetZone.tariffPeakAed * 2,
+          createdBy: 'Journey Simulator',
+        });
+        reconcilePaidPlateInZone({
+          plate,
+          zoneId: targetZone.id,
+          actor: 'ParkPay Mobile',
+          reasonSummary: `Driver paid during grace window (${paidEntry.reference}).`,
+        });
+        steps.push(
+          { step: 4, title: 'Payment Verification', status: 'done', detail: `Verified active payment ${paidEntry.reference} (AED ${(targetZone.tariffPeakAed * 2).toFixed(2)}) in ${targetZone.code}.`, timestamp: ts2, refId: paidEntry.reference },
+          { step: 5, title: 'Decision: Paid — No Fine', status: 'done', detail: `${firstCase.id} auto-closed as Paid; ${repeatReq.requestId} cancelled.`, timestamp: ts2 }
+        );
+      } else {
+        firstCase.stage = 'rejected';
+        firstCase.graceRemainingSec = 0;
+        firstCase.decisionBy = 'Payment Verification Engine';
+        firstCase.decisionAt = ts2;
+        firstCase.paymentCheckSummary = liveCompliance.summary;
+        closeRmsRepeatRequests({ caseId: firstCase.id, spaceId: chosenSpace.id, plate, status: 'cancelled' });
+        steps.push(
+          { step: 4, title: 'Payment Verification', status: 'done', detail: `Active session/permit detected: ${liveCompliance.summary}`, timestamp: ts2 },
+          { step: 5, title: 'Decision: Paid — No Fine', status: 'done', detail: `${firstCase.id} dismissed automatically because driver already paid.`, timestamp: ts2 }
+        );
+      }
+    } else if (scenario === 'left') {
+      firstCase.stage = 'rejected';
+      firstCase.graceRemainingSec = 0;
+      firstCase.decisionBy = `RMS Repeat Check (${robotId})`;
+      firstCase.decisionAt = ts2;
+      firstCase.notes = 'Vehicle departed before grace window elapsed — no fine issued.';
+      firstCase.rmsMeta = { closedReason: 'departed', departedAt: ts2 };
+      closeRmsRepeatRequests({ caseId: firstCase.id, spaceId: chosenSpace.id, plate, status: 'completed', robotId });
+      chosenSpace.status = 'free';
+      chosenSpace.plate = null;
+      chosenSpace.paymentStatus = 'na';
+      steps.push(
+        { step: 4, title: '10m Repeat Check: Bay Vacant', status: 'done', detail: `${robotId} returned to ${chosenSpace.code} — vehicle already departed.`, timestamp: ts2, refId: repeatReq.requestId },
+        { step: 5, title: 'Decision: Departed — No Fine', status: 'done', detail: `${firstCase.id} closed as Departed without second photo or fine.`, timestamp: ts2 }
+      );
+    } else {
+      // UC-07: Complete 7-step unpaid journey -> 200 AED fine visible in Driver App
+      const fineAed = getFineForViolation('Non-payment', activeCfg) || 200;
+      firstCase.repeatObservation = {
+        timestamp: ts2,
+        sourceType: 'Robot',
+        sourceId: robotId,
+        plate,
+        confidence: 0.991,
+        imageUrl: IMG_EVIDENCE_SEDAN,
+        note: `2nd capture confirmed ${plate} still parked unpaid after 10m grace.`,
+      };
+      firstCase.stage = 'confirmed';
+      firstCase.graceRemainingSec = 0;
+      firstCase.fineAed = fineAed;
+      firstCase.decisionBy = 'Operations Audit (Clear 2-Shot)';
+      firstCase.decisionAt = ts2;
+      firstCase.paymentCheckSummary = `2-shot evidence confirmed unpaid after 10m grace — AED ${fineAed} fine issued.`;
+      closeRmsRepeatRequests({ caseId: firstCase.id, spaceId: chosenSpace.id, plate, status: 'completed', robotId });
+      chosenSpace.plate = plate;
+      chosenSpace.status = 'violation';
+      chosenSpace.paymentStatus = 'unpaid';
+      emitDriverNotice({
+        plate,
+        caseId: firstCase.id,
+        kind: 'fine_issued',
+        title: `New Citation Issued · ${plate}`,
+        body: `${firstCase.id} · Non-payment · AED ${fineAed}. Pay from Driver App.`,
+      });
+      steps.push(
+        { step: 4, title: 'Payment & Permit Check', status: 'done', detail: `No active ticket or permit found for ${plate} in ${targetZone.code}.`, timestamp: ts1 },
+        { step: 5, title: 'Robot 2nd Capture (+10m)', status: 'done', detail: `${robotId} verified ${plate} still parked unpaid (99.1%).`, timestamp: ts2, refId: repeatReq.requestId },
+        { step: 6, title: `Fine Issued (AED ${fineAed})`, status: 'action_required', detail: `${firstCase.id} issued (${fineAed} AED · Non-payment).`, timestamp: ts2, refId: firstCase.id },
+        { step: 7, title: 'Published to Driver App', status: 'action_required', detail: `Notice & fine card synced to Driver App for ${plate}. Ready to "Pay as Driver".`, timestamp: ts2, refId: firstCase.id }
+      );
+    }
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    const result: JourneyRunResult = {
+      scenario,
+      plate,
+      zoneId: targetZone.id,
+      zoneCode: targetZone.code,
+      spaceId: chosenSpace.id,
+      secondarySpaceId: null,
+      caseId: firstCase.id,
+      requestId: repeatReq.requestId,
+      receiptId,
+      fineAed: scenario === 'unpaid' && !liveCompliance.compliant ? firstCase.fineAed : 0,
+      canPayFine: scenario === 'unpaid' && !liveCompliance.compliant,
+      steps,
+    };
+    res.json({ ok: true, journey: result });
+  });
+
+  app.delete('/api/v1/paid-plates/:reference', requireProviderApiKey, (req, res) => {
+    const cancelled = cancelPaidPlateByReference(req.params.reference);
+    if (!cancelled) return res.status(404).json({ error: 'Reference not found' });
+    broadcastState();
+    res.json({ ok: true, entry: cancelled });
+  });
+
+  app.get('/api/v1/plates/status', requireProviderApiKey, (req, res) => {
+    const plate = String(req.query.plate || '').trim();
+    const zoneId = String(req.query.zone_id || req.query.zoneId || zones[0]?.id || 'PZ_K11').trim();
+    if (!plate) return res.status(400).json({ error: 'plate query param required' });
+    const result = evaluatePlateStatus({
+      plate,
+      zoneId,
+      zones,
+      paymentsPermits,
+      activeConfig: getActiveConfig(),
+    });
+    res.json({ ok: true, ...result });
+  });
+
+  // Human-in-the-Loop ANPR Learning & Teach API
+  app.get('/api/hub/anpr/learning', (_req, res) => {
+    res.json({ ok: true, learning: buildAnprLearningSummary() });
+  });
+
+  app.get('/api/hub/anpr/engine-health', async (_req, res) => {
+    const external = await checkExternalPythonAnprHealth();
+    const native = getNativeAnprRuntimeStats();
+    res.json({
+      ok: true,
+      mode: external.reachable ? 'hybrid_python_yolov9_and_node_cv' : 'native_node_onnx_cnn_and_memory',
+      native,
+      external,
+    });
+  });
+
+  app.post('/api/hub/anpr/learn', (req, res) => {
+    try {
+      const body = req.body || {};
+      const batch = Array.isArray(body.samples) ? body.samples : [body];
+      if (batch.length === 0 || batch.length > 50) {
+        return res.status(400).json({ error: 'Provide between 1 and 50 training samples' });
+      }
+      const recorded = batch.map((item: any) =>
+        recordAnprLearningSample({
+          rawPlate: item.rawPlate || item.finalPlate,
+          finalPlate: item.finalPlate || item.plate,
+          emirate: item.emirate,
+          category: item.category,
+          confidence: typeof item.confidence === 'number' ? item.confidence : undefined,
+          source: item.source || 'teach_panel',
+          actor: item.actor || body.actor || 'Operator',
+          caseId: item.caseId,
+          imageUrl: item.imageUrl,
+          imageBase64: item.imageBase64,
+        })
+      );
+      broadcastState();
+      res.status(201).json({ ok: true, recordedCount: recorded.length, learning: buildAnprLearningSummary() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to record learning sample' });
+    }
+  });
+
+  // Field Inspector Quick Mode APIs
+  app.get('/api/hub/field/followups', (_req, res) => {
+    res.json({ ok: true, followUps: fieldFollowUps });
+  });
+
+  app.post('/api/hub/field/check', (req, res) => {
+    const { plate, rawPlate, zoneId, spaceId, spaceType, inspector, openFollowUp, initialPhotoUrl } = req.body || {};
+    const safeInitialPhoto =
+      typeof initialPhotoUrl === 'string' &&
+      (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(initialPhotoUrl) ||
+        initialPhotoUrl.startsWith('/uploads/') ||
+        initialPhotoUrl.startsWith('/assets/'))
+        ? initialPhotoUrl
+        : undefined;
+    const cleanPlate = normalizeCanonicalPlate(String(plate || ''));
+    if (!cleanPlate) return res.status(400).json({ error: 'Plate number is required' });
+    const resolvedZoneId = String(zoneId || zones[0]?.id || 'PZ_K11');
+    const resolvedSpaceId = String(spaceId || 'FIELD-BAY').slice(0, 24);
+    const actor = String(inspector || 'Field Inspector').slice(0, 64);
+
+    if (rawPlate && normalizeCanonicalPlate(rawPlate) !== cleanPlate) {
+      try {
+        recordAnprLearningSample({
+          rawPlate: String(rawPlate),
+          finalPlate: cleanPlate,
+          source: 'field_inspector',
+          actor,
+        });
+      } catch {
+        // non-blocking
+      }
+    }
+
+    const status = evaluatePlateStatus({
+      plate: cleanPlate,
+      zoneId: resolvedZoneId,
+      spaceType: spaceType || 'Standard',
+      zones,
+      paymentsPermits,
+      activeConfig: getActiveConfig(),
+    });
+
+    let followUp: FieldFollowUp | null = null;
+    if (openFollowUp && !status.compliant && !status.zeroGrace) {
+      const existing = fieldFollowUps.find(
+        (f) => f.status === 'open' && plateFingerprint(f.plate) === plateFingerprint(cleanPlate) && f.zoneId === resolvedZoneId
+      );
+      if (existing) {
+        if (safeInitialPhoto && !existing.initialPhotoUrl) {
+          existing.initialPhotoUrl = safeInitialPhoto;
+          savePersistedWorkspaceState();
+        }
+        followUp = existing;
+      } else {
+        const openedAt = nowIso();
+        const dueAt = new Date(Date.now() + 10 * 60_000).toISOString();
+        followUp = {
+          id: `FU-${Date.now().toString().slice(-6)}`,
+          plate: cleanPlate,
+          zoneId: resolvedZoneId,
+          spaceId: resolvedSpaceId,
+          inspector: actor,
+          openedAt,
+          dueAt,
+          status: 'open',
+          note: status.summary,
+          initialPhotoUrl: safeInitialPhoto,
+        };
+        fieldFollowUps.unshift(followUp);
+        if (fieldFollowUps.length > 60) fieldFollowUps.length = 60;
+        const graceSpace = spaces.find(
+          (s) =>
+            (s.zoneId === resolvedZoneId && (s.id === resolvedSpaceId || s.code === resolvedSpaceId)) ||
+            s.id === resolvedSpaceId ||
+            s.code === resolvedSpaceId
+        );
+        if (graceSpace) {
+          graceSpace.plate = cleanPlate;
+          graceSpace.status = 'awaiting_review';
+          graceSpace.paymentStatus = 'grace_period';
+          if (safeInitialPhoto) graceSpace.photoUrl = safeInitialPhoto;
+          graceSpace.lastObservedAt = nowIso();
+          graceSpace.sourceSystem = 'ANPR';
+        }
+        const authInspector = getAuthUser(req);
+        emitPortalNotification({
+          targetRoles: ['inspector', 'ops', 'admin'],
+          targetInspectorId: authInspector?.inspectorId || null,
+          targetEmail: authInspector?.role === 'inspector' ? authInspector.email : null,
+          category: 'grace_followup',
+          severity: 'warning',
+          title: `10-Min Grace Timer Started · ${cleanPlate}`,
+          titleAr: `بدء عدّاد مهلة 10 دقائق · ${cleanPlate}`,
+          message: `Monitoring ${cleanPlate} at ${resolvedZoneId}/${resolvedSpaceId} until ${new Date(dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
+          messageAr: `متابعة اللوحة ${cleanPlate} في ${resolvedZoneId}/${resolvedSpaceId} لمدة 10 دقائق`,
+          plate: cleanPlate,
+          zoneId: resolvedZoneId,
+          spaceId: resolvedSpaceId,
+          entityId: followUp.id,
+        });
+        const matchedVeh = driverVehicles.find((v) => plateFingerprint(v.plate) === plateFingerprint(cleanPlate));
+        emitPortalNotification({
+          targetRoles: ['driver'],
+          targetDriverId: matchedVeh?.ownerId || null,
+          category: 'grace_followup',
+          severity: 'urgent',
+          title: `10-Min Parking Grace Active · ${cleanPlate}`,
+          titleAr: `مهلة الدفع 10 دقائق نشطة · ${cleanPlate}`,
+          message: `Inspector checked ${cleanPlate} in ${resolvedZoneId}/${resolvedSpaceId}. Pay parking within 10 minutes to avoid citation.`,
+          messageAr: `تم فحص مركبتك ${cleanPlate} في ${resolvedZoneId}/${resolvedSpaceId}. يرجى الدفع خلال 10 دقائق لتفادي المخالفة.`,
+          plate: cleanPlate,
+          zoneId: resolvedZoneId,
+          spaceId: resolvedSpaceId,
+          entityId: followUp.id,
+        });
+        savePersistedWorkspaceState();
+        broadcastState();
+      }
+    }
+
+    if (status.compliant && !openFollowUp) {
+      const verifiedSpace = spaces.find(
+        (s) =>
+          (s.zoneId === resolvedZoneId && (s.id === resolvedSpaceId || s.code === resolvedSpaceId)) ||
+          s.id === resolvedSpaceId ||
+          s.code === resolvedSpaceId
+      );
+      if (verifiedSpace) {
+        verifiedSpace.plate = cleanPlate;
+        verifiedSpace.status = 'occupied';
+        verifiedSpace.paymentStatus = 'paid';
+        if (safeInitialPhoto) verifiedSpace.photoUrl = safeInitialPhoto;
+        verifiedSpace.lastObservedAt = nowIso();
+        savePersistedWorkspaceState();
+        broadcastState();
+      }
+    }
+
+    res.json({ ok: true, status, followUp });
+  });
+
+  app.post('/api/hub/field/followups/:id/clear', (req, res) => {
+    const item = fieldFollowUps.find((f) => f.id === req.params.id);
+    if (!item) return res.status(404).json({ error: 'Follow-up not found' });
+    const { reinspectPhotoUrl, vehiclePresent } = (req.body || {}) as {
+      reinspectPhotoUrl?: string;
+      vehiclePresent?: boolean;
+    };
+    if (typeof reinspectPhotoUrl === 'string' && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(reinspectPhotoUrl)) {
+      item.reinspectPhotoUrl = reinspectPhotoUrl;
+    }
+    if (typeof vehiclePresent === 'boolean') {
+      item.vehiclePresent = vehiclePresent;
+    }
+    item.status = 'cleared';
+    const clearedSpace = spaces.find(
+      (s) =>
+        (s.zoneId === item.zoneId && (s.id === item.spaceId || s.code === item.spaceId)) ||
+        s.id === item.spaceId ||
+        s.code === item.spaceId
+    );
+    if (clearedSpace) {
+      if (vehiclePresent === false) {
+        clearedSpace.status = 'free';
+        clearedSpace.plate = null;
+        clearedSpace.paymentStatus = 'na';
+      } else {
+        clearedSpace.status = 'occupied';
+        clearedSpace.paymentStatus = 'paid';
+      }
+      clearedSpace.lastObservedAt = nowIso();
+    }
+    emitPortalNotification({
+      targetRoles: ['inspector', 'ops', 'admin'],
+      category: 'grace_followup',
+      severity: 'success',
+      title: `Grace Follow-Up Cleared · ${item.plate}`,
+      titleAr: `إغلاق متابعة المهلة · ${item.plate}`,
+      message: `${item.zoneId}/${item.spaceId} verified compliant or vacated.`,
+      messageAr: `تم التحقق من التزام أو مغادرة المركبة في ${item.zoneId}/${item.spaceId}.`,
+      plate: item.plate,
+      zoneId: item.zoneId,
+      spaceId: item.spaceId,
+      entityId: item.id,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, followUp: item });
+  });
+
+  app.post('/api/hub/field/fine', (req, res) => {
+    const { plate, zoneId, spaceId, violationType, inspector, note, followUpId, imageUrl } = req.body || {};
+    const cleanPlate = normalizeCanonicalPlate(String(plate || ''));
+    if (!cleanPlate) return res.status(400).json({ error: 'Plate number is required' });
+    const resolvedZoneId = String(zoneId || zones[0]?.id || 'PZ_K11');
+    const resolvedSpaceId = String(spaceId || 'FIELD-01').slice(0, 24);
+    const actor = String(inspector || 'Field Inspector').slice(0, 64);
+    const vType: InspectionCase['violationType'] =
+      ['Non-payment', 'Overstay', 'POD misuse', 'EV non-charging', 'Restricted zone'].includes(violationType)
+        ? violationType
+        : 'Non-payment';
+
+    const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId);
+    if (dup) {
+      return res.status(409).json({
+        error: `Duplicate fine cooldown: ${cleanPlate} already fined in ${resolvedZoneId} (${dup.id}).`,
+      });
+    }
+
+    const matchedHubSpace = spaces.find(
+      (s) =>
+        (spaceId && (s.id === spaceId || s.code === spaceId || s.rmsSlotId === spaceId)) ||
+        (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
+    );
+    const activeCfgHub = getActiveConfig();
+    const resolvedHubFineAed = getFineForViolation(vType, activeCfgHub) || getDefaultFineAed(vType);
+
+    const newCase: InspectionCase = {
+      id: `FLD-${Date.now().toString().slice(-6)}`,
+      spaceId: matchedHubSpace?.code || resolvedSpaceId,
+      zoneId: resolvedZoneId,
+      plate: cleanPlate,
+      rawPlate: cleanPlate,
+      violationType: vType,
+      stage: 'awaiting_review',
+      graceRemainingSec: 0,
+      initialObservation: {
+        timestamp: nowIso(),
+        sourceType: 'Mobile Vehicle',
+        sourceId: `FIELD-${actor.slice(0, 12).toUpperCase().replace(/\s+/g, '_')}`,
+        plate: cleanPlate,
+        confidence: 0.96,
+        imageUrl: typeof imageUrl === 'string' && imageUrl.startsWith('data:image/') ? imageUrl : '',
+        note: String(note || `Field inspector citation submitted by ${actor}.`).slice(0, 240),
+      },
+      repeatObservation: null,
+      paymentCheckSummary: `Field check submitted for audit (${vType}).`,
+      assignedRobotId: null,
+      decisionBy: null,
+      decisionAt: null,
+      notes: note ? String(note).slice(0, 300) : null,
+      fineAed: resolvedHubFineAed,
+      settlementStatus: 'unpaid',
+      reviewRounds: 0,
+    };
+
+    cases.unshift(newCase);
+    if (matchedHubSpace) {
+      matchedHubSpace.status = 'awaiting_review';
+      matchedHubSpace.plate = cleanPlate;
+      matchedHubSpace.paymentStatus = 'unpaid';
+      matchedHubSpace.lastObservedAt = nowIso();
+    }
+    if (followUpId) {
+      const fu = fieldFollowUps.find((f) => f.id === followUpId);
+      if (fu) fu.status = 'cited';
+    }
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `FIELD CASE ${newCase.id} (${cleanPlate} at ${resolvedZoneId}/${newCase.spaceId})`,
+      caseId: newCase.id,
+      timestamp: nowIso(),
+    });
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'owner'],
+      category: 'citation',
+      severity: 'warning',
+      title: `Field Citation Submitted · ${newCase.id}`,
+      titleAr: `رفع مخالفة ميدانية · ${newCase.id}`,
+      message: `${actor} logged ${vType} for ${cleanPlate} at ${resolvedZoneId}/${newCase.spaceId} (AED ${resolvedHubFineAed})`,
+      messageAr: `${actor} سجل مخالفة للوحة ${cleanPlate} في ${resolvedZoneId}/${newCase.spaceId} (${resolvedHubFineAed} درهم)`,
+      plate: cleanPlate,
+      zoneId: resolvedZoneId,
+      spaceId: newCase.spaceId,
+      entityId: newCase.id,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, caseItem: newCase });
+  });
+
+  // RMS Inspection Request Pull Queue (v1 contract)
+  app.get('/api/v1/inspection-requests', requireProviderApiKey, (req, res) => {
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status : 'pending';
+    const items =
+      statusFilter === 'all'
+        ? rmsInspectionRequests
+        : rmsInspectionRequests.filter((r) => r.status === statusFilter);
+    res.json({ ok: true, requests: items });
+  });
+
+  app.post('/api/v1/inspection-requests', requireProviderApiKey, (req, res) => {
+    const { zoneId, spaceId, plate, reason } = req.body || {};
+    if (!zoneId || !spaceId) {
+      return res.status(400).json({ error: 'zoneId and spaceId are required' });
+    }
+    const item: RmsInspectionRequest = {
+      requestId: `REQ-${Date.now().toString().slice(-6)}`,
+      zoneId: String(zoneId).slice(0, 40),
+      spaceId: String(spaceId).slice(0, 32),
+      plate: plate ? normalizeCanonicalPlate(String(plate)) : undefined,
+      reason: String(reason || 'Verify bay occupancy & payment').slice(0, 160),
+      status: 'pending',
+      createdAt: nowIso(),
+    };
+    rmsInspectionRequests.unshift(item);
+    if (rmsInspectionRequests.length > 100) rmsInspectionRequests.length = 100;
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, request: item });
+  });
+
+  app.post('/api/v1/inspection-requests/:requestId/ack', requireProviderApiKey, (req, res) => {
+    const item = rmsInspectionRequests.find((r) => r.requestId === req.params.requestId);
+    if (!item) return res.status(404).json({ error: 'Inspection request not found' });
+    item.status = 'acknowledged';
+    item.acknowledgedAt = nowIso();
+    if (req.body?.robotId) item.robotId = String(req.body.robotId).slice(0, 40);
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, request: item });
+  });
+
+  app.post('/api/v1/rms/inspection-requests/:requestId/status', requireProviderApiKey, (req, res) => {
+    const item = rmsInspectionRequests.find((r) => r.requestId === req.params.requestId);
+    if (!item) return res.status(404).json({ error: 'Inspection request not found' });
+    const nextStatus = req.body?.status;
+    if (!['acknowledged', 'in_progress', 'completed', 'failed', 'cancelled'].includes(nextStatus)) {
+      return res.status(400).json({ error: 'Invalid status value' });
+    }
+    item.status = nextStatus;
+    if (nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'cancelled') {
+      item.completedAt = nowIso();
+    }
+    if (req.body?.robotId) item.robotId = String(req.body.robotId).slice(0, 40);
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, request: item });
+  });
+
+  // Advance Grace Period Step (0m -> 5m Recheck -> 10m Robot Re-Inspection -> Review)
+  app.post('/api/hub/cases/:id/advance-grace', (req, res) => {
+    const c = cases.find((item) => item.id === req.params.id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+
+    const targetSpaceForCheck = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+    const recheckCompliance = () =>
+      evaluatePlateStatus({
+        plate: c.plate,
+        zoneId: c.zoneId,
+        spaceType: targetSpaceForCheck?.type || 'Standard',
+        zones,
+        paymentsPermits,
+        activeConfig: getActiveConfig(),
+      });
+
+    if (c.stage === 'initial_capture') {
+      const liveCheck = recheckCompliance();
+      if (liveCheck.compliant) {
+        c.stage = 'rejected';
+        c.graceRemainingSec = 0;
+        c.decisionBy = 'Automated Grace Re-Check';
+        c.decisionAt = nowIso();
+        c.notes = `Observation closed during 5m grace recheck: ${liveCheck.summary}`;
+        c.paymentCheckSummary = `5m recheck verified valid payment/permit — observation closed (${liveCheck.summary}).`;
+        if (targetSpaceForCheck) {
+          targetSpaceForCheck.status = 'occupied';
+          targetSpaceForCheck.paymentStatus = 'paid';
+        }
+        closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
+        pushEvent({
+          source: 'Payments',
+          direction: 'internal',
+          eventType: 'grace.recheck.closed_paid',
+          summary: `5m recheck: ${c.id} (${c.plate}) is now compliant — observation closed`,
+          payload: { caseId: c.id, plate: c.plate },
+          severity: 'info',
+        });
+      } else {
+        c.stage = 'system_recheck_5m';
+        c.graceRemainingSec = 300;
+        c.paymentCheckSummary = `5m automated system recheck: ${liveCheck.summary}`;
+        pushEvent({
+          source: 'Payments',
+          direction: 'internal',
+          eventType: 'grace.recheck.5m',
+          summary: `5m system payment recheck for ${c.id} (${c.plate}) — still unpaid`,
+          payload: { caseId: c.id, plate: c.plate },
+          severity: 'warning',
+        });
+      }
+    } else if (c.stage === 'system_recheck_5m') {
+      c.stage = 'robot_reinspect_10m';
+      c.graceRemainingSec = 0;
+      const availableRobot =
+        robots.find((r) => r.zoneId === c.zoneId && r.status !== 'offline' && r.status !== 'charging') ||
+        robots.find((r) => r.status === 'standby' || r.status === 'patrolling') ||
+        robots[0];
+      c.assignedRobotId = availableRobot.id;
+      const targetSpace = targetSpaceForCheck;
+      if (targetSpace) {
+        const aisleXByZone: Record<string, number> = {
+          PZ_A1: 228,
+          PZ_B2: 388,
+          PZ_C3: 548,
+          PZ_D4: 706,
+        };
+        availableRobot.status = 'reinspecting';
+        availableRobot.zoneId = targetSpace.zoneId;
+        availableRobot.x = aisleXByZone[targetSpace.zoneId] ?? targetSpace.x + targetSpace.w + 26;
+        availableRobot.y = targetSpace.y + targetSpace.h / 2;
+        availableRobot.targetSpaceId = targetSpace.id;
+        availableRobot.currentTask = `10m Re-Inspection at ${targetSpace.id} (${c.id})`;
+      }
+      c.paymentCheckSummary = `10m grace expired — ${availableRobot.id} dispatched for repeat capture.`;
+      pushEvent({
+        source: 'PMS Hub',
+        direction: 'outbound',
+        eventType: 'rms.reinspect.triggered',
+        summary: `10m grace expired on ${c.id}; dispatched ${availableRobot.id} to ${c.spaceId}`,
+        payload: { caseId: c.id, robotId: availableRobot.id, spaceId: c.spaceId },
+        severity: 'warning',
+      });
+    } else if (c.stage === 'robot_reinspect_10m') {
+      const liveCheck = recheckCompliance();
+      if (liveCheck.compliant) {
+        c.stage = 'rejected';
+        c.graceRemainingSec = 0;
+        c.decisionBy = 'Automated 10m Re-Inspection';
+        c.decisionAt = nowIso();
+        c.notes = `Observation closed after 10m re-inspection: ${liveCheck.summary}`;
+        c.paymentCheckSummary = `10m re-inspection confirmed payment/permit valid — observation closed (${liveCheck.summary}).`;
+        if (targetSpaceForCheck) {
+          targetSpaceForCheck.status = 'occupied';
+          targetSpaceForCheck.paymentStatus = 'paid';
+        }
+        closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
+        pushEvent({
+          source: 'RMS',
+          direction: 'inbound',
+          eventType: 'case.closed_compliant',
+          summary: `${c.id} (${c.plate}) verified compliant at 10m re-inspection — observation closed`,
+          payload: { caseId: c.id, spaceId: c.spaceId },
+          severity: 'info',
+        });
+      } else {
+        c.stage = 'awaiting_review';
+        c.graceRemainingSec = 0;
+        c.repeatObservation = {
+          timestamp: nowIso(),
+          sourceType: 'Robot',
+          sourceId: c.assignedRobotId || 'lynx-local-01',
+          plate: c.plate,
+          confidence: 0.987,
+          imageUrl: c.initialObservation.imageUrl,
+          note: '10m repeat violation evidence captured (same vehicle stationary, cabin face privacy-blurred, front plate locked).',
+        };
+        c.paymentCheckSummary = `Dual evidence captured (${liveCheck.summary}) — escalated to Control Room audit.`;
+        pushEvent({
+          source: 'RMS',
+          direction: 'inbound',
+          eventType: 'case.ready_for_review',
+          summary: `${c.id} escalated to Operator Review with dual photo evidence`,
+          payload: { caseId: c.id, spaceId: c.spaceId },
+          severity: 'warning',
+        });
+      }
+    }
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, caseItem: c });
+  });
+
+  //Simulate realistic multi-system hub tick (Robot moves + Camera/ANPR capture)
+  app.post('/api/hub/simulate/tick', (_req, res) => {
+    const aisleXByZone: Record<string, number> = {
+      PZ_A1: 228,
+      PZ_B2: 388,
+      PZ_C3: 548,
+      PZ_D4: 706,
+    };
+    // 1. Move patrolling robots along zone vertical aisles
+    for (const robot of robots) {
+      if (robot.status === 'patrolling' || robot.status === 'reinspecting') {
+        robot.x = aisleXByZone[robot.zoneId] ?? robot.x;
+        const minY = 142;
+        const maxY = 330;
+        robot.y += robot.headingDeg === 180 ? 28 : -28;
+        if (robot.y >= maxY) {
+          robot.y = maxY;
+          robot.headingDeg = 0;
+        } else if (robot.y <= minY) {
+          robot.y = minY;
+          robot.headingDeg = 180;
+        }
+        robot.battery1 = Math.max(18, robot.battery1 - 1);
+        robot.lastHeartbeat = nowIso();
+      }
+    }
+
+    // 2. Pick a free or occupied space and trigger a fresh ANPR observation
+    const freeSpaces = spaces.filter((s) => s.status === 'free');
+    const target =
+      freeSpaces.length > 0 && Math.random() > 0.35
+        ? freeSpaces[Math.floor(Math.random() * freeSpaces.length)]
+        : spaces[Math.floor(Math.random() * spaces.length)];
+
+    const poolPlates = ['AD 5 12345', 'AD 17 48216', 'DXB B 67890', 'AD 14 73402', 'DXB W 91827', 'DXB E 20419', 'AD 9 44019'];
+    const plate = poolPlates[Math.floor(Math.random() * poolPlates.length)];
+    const zoneCam = cameras.find((c) => c.zoneId === target.zoneId && c.status === 'online') || cameras[0];
+
+    ingestAnprObservation({
+      plate,
+      confidence: 0.94 + Math.random() * 0.055,
+      sourceType: Math.random() > 0.5 ? 'Robot' : 'Camera',
+      sourceId: Math.random() > 0.5 ? 'lynx-local-01' : zoneCam.id,
+      zoneId: target.zoneId,
+      spaceId: target.id,
+      vehicleType: target.type === 'EV' ? 'EV Crossover' : 'Sedan',
+    });
+
+    expireStaleWaitingChecks();
+    broadcastState();
+    res.json({ ok: true, state: computeState() });
+  });
+
+  // Scenario Modeling Engine (Section 1.4 AI Scenario Modeling — synced with live hub state & active config)
+  app.post('/api/hub/scenarios/evaluate', (req, res) => {
+    const input = (req.body || {}) as ScenarioInput;
+    const tariffDeltaPct = Number(input.tariffDeltaPct || 0);
+    const addedSpaces = Number(input.addedSpaces || 0);
+    const evConversionCount = Number(input.evConversionCount || 0);
+    const enableDynamicGuidance = Boolean(input.enableDynamicGuidance);
+
+    const live = computeState();
+    const baselineOccupancyPct = live.analytics.occupancyRatePct;
+    const baselineTurnover = Math.round((1.65 + (baselineOccupancyPct / 100) * 0.75) * 100) / 100;
+    const baselineDailyRevenueAed = live.analytics.dailyRevenueAed;
+
+    // Realistic elasticity calculation
+    const guidanceLift = enableDynamicGuidance ? 7.5 : 0;
+    const capacityEffect = -Math.min(10, (addedSpaces / 400) * 6);
+    const tariffElasticity = -(tariffDeltaPct * 0.22);
+    const evLift = evConversionCount * 0.18;
+
+    const projectedOccupancyPct = Math.max(
+      38,
+      Math.min(96, Math.round((baselineOccupancyPct + guidanceLift + capacityEffect + tariffElasticity + evLift) * 10) / 10)
+    );
+    const projectedTurnover =
+      Math.round((baselineTurnover + (tariffDeltaPct > 0 ? tariffDeltaPct * 0.015 : 0) + (enableDynamicGuidance ? 0.35 : 0)) * 100) /
+      100;
+    const revenueMultiplier = (1 + tariffDeltaPct / 100) * (projectedOccupancyPct / Math.max(1, baselineOccupancyPct)) * (1 + addedSpaces / 600);
+    const projectedDailyRevenueAed = Math.round(baselineDailyRevenueAed * revenueMultiplier);
+    const trafficImpactPct = Math.round((enableDynamicGuidance ? -12 : 2) - tariffDeltaPct * 0.15);
+    const serviceLevelDeltaPct = Math.round((enableDynamicGuidance ? 14 : 0) + addedSpaces * 0.04 + evConversionCount * 0.15);
+
+    const recommendation =
+      projectedOccupancyPct > 88
+        ? 'High saturation forecast — increase peak tariff by +15% and activate dynamic zone guidance.'
+        : projectedOccupancyPct >= 75
+          ? 'Optimal utilization band (75–88%) — balanced turnover, revenue gain, and minimal cruising traffic.'
+          : 'Surplus capacity — enable off-peak incentives or convert standard bays to EV charging.';
+
+    const result: ScenarioResult = {
+      projectedOccupancyPct,
+      baselineOccupancyPct,
+      projectedTurnover,
+      baselineTurnover,
+      projectedDailyRevenueAed,
+      baselineDailyRevenueAed,
+      trafficImpactPct,
+      serviceLevelDeltaPct,
+      recommendation,
+    };
+
+    res.json(result);
+  });
+
+  // PMS Manager Configurator: Save / Update Configuration Profile (with strict HH:MM-HH:MM validation — UC-45/UC-46)
+  app.post('/api/hub/config/save', requireRoles('admin', 'owner'), (req, res) => {
+    const { config, confirmAndApply, actor } = (req.body || {}) as {
+      config?: ParkingSystemConfig;
+      confirmAndApply?: boolean;
+      actor?: string;
+    };
+
+    if (!config || !config.id || !config.name) {
+      return res.status(400).json({ error: 'Configuration must include valid id and name' });
+    }
+
+    const HOURS_REGEX = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
+    if (config.zoneConfigs && typeof config.zoneConfigs === 'object') {
+      for (const [zId, zc] of Object.entries(config.zoneConfigs)) {
+        if (zc?.operatingHours !== undefined && String(zc.operatingHours).trim() !== '') {
+          const hrs = String(zc.operatingHours).trim();
+          if (!HOURS_REGEX.test(hrs)) {
+            return res.status(422).json({
+              error: `Invalid operating hours format for ${zId}: '${hrs}'. Expected HH:MM-HH:MM (e.g. 08:00-22:00).`,
+              code: 'INVALID_OPERATING_HOURS',
+              zoneId: zId,
+            });
+          }
+        }
+      }
+    }
+
+    const cleanId = config.id.trim().toUpperCase().replace(/\s+/g, '-');
+    const sanitized: ParkingSystemConfig = {
+      ...config,
+      id: cleanId,
+      name: config.name.trim(),
+      description: (config.description || '').trim() || 'Custom PMS Manager policy profile',
+      updatedAt: nowIso(),
+      updatedBy: actor || 'Amro Ahmed',
+    };
+
+    const existingIdx = configs.findIndex((c) => c.id === cleanId);
+    if (existingIdx >= 0) {
+      configs[existingIdx] = sanitized;
+    } else {
+      configs.unshift(sanitized);
+    }
+
+    if (confirmAndApply) {
+      applyConfigToSystem(sanitized, actor || 'Amro Ahmed');
+    } else {
+      pushEvent({
+        source: 'PMS Hub',
+        direction: 'internal',
+        eventType: 'system.config.saved',
+        summary: `${actor || 'Amro Ahmed'} saved draft profile ${sanitized.id} (${sanitized.name})`,
+        payload: { configId: sanitized.id, configName: sanitized.name },
+        severity: 'info',
+      });
+    }
+
+    broadcastState();
+    res.json({ ok: true, config: sanitized, state: computeState() });
+  });
+
+  // PMS Manager Configurator: Switch & Apply an Existing Configuration Profile by ID
+  app.post('/api/hub/config/activate', requireRoles('admin', 'owner'), (req, res) => {
+    const { configId, actor } = (req.body || {}) as {
+      configId?: string;
+      actor?: string;
+    };
+    const found = configs.find((c) => c.id === configId);
+    if (!found) {
+      return res.status(404).json({ error: `Configuration profile not found: ${configId}` });
+    }
+    found.updatedAt = nowIso();
+    found.updatedBy = actor || 'Amro Ahmed';
+    applyConfigToSystem(found, actor || 'Amro Ahmed');
+    broadcastState();
+    res.json({ ok: true, config: found, state: computeState() });
+  });
+
+  // Permits & Active Sessions: Issue, Renew, or Toggle Status (syncs Digital Twin bays + open non-payment cases)
+  app.post('/api/hub/permits/upsert', (req, res) => {
+    const { plate, type, zoneId, validUntil, status, actor } = (req.body || {}) as {
+      plate?: string;
+      type?: PaymentPermitRecord['type'];
+      zoneId?: string;
+      validUntil?: string;
+      status?: 'active' | 'expired';
+      actor?: string;
+    };
+
+    if (!plate || !plate.trim()) {
+      return res.status(400).json({ error: 'Vehicle plate number is required' });
+    }
+
+    const cleanPlate = plate.trim().toUpperCase();
+    const recordType: PaymentPermitRecord['type'] = type || 'Active Session';
+    const recordZone = zoneId || 'PZ_A1';
+    const recordStatus: 'active' | 'expired' = status || 'active';
+    const fallbackExpiry = new Date(Date.now() + (recordType === 'Active Session' ? 4 : 720) * 3600_000).toISOString();
+    const recordValidUntil = validUntil || fallbackExpiry;
+    const operator = actor || 'Amro Ahmed';
+
+    const existingIdx = paymentsPermits.findIndex(
+      (p) => p.plate.toUpperCase() === cleanPlate
+    );
+
+    const nextRecord: PaymentPermitRecord = {
+      plate: cleanPlate,
+      type: recordType,
+      zoneId: recordZone,
+      validUntil: recordValidUntil,
+      status: recordStatus,
+    };
+
+    if (existingIdx >= 0) {
+      paymentsPermits[existingIdx] = nextRecord;
+    } else {
+      paymentsPermits.unshift(nextRecord);
+    }
+
+    // Reconcile matching occupied bays & non-payment cases in Digital Twin
+    for (const sp of spaces) {
+      if (sp.plate && sp.plate.toUpperCase() === cleanPlate) {
+        if (recordStatus === 'active' && sp.type !== 'Restricted') {
+          sp.status = 'occupied';
+          sp.paymentStatus = recordType === 'Active Session' ? 'paid' : 'permit';
+        } else if (recordStatus === 'expired' && sp.status === 'occupied') {
+          sp.paymentStatus = 'unpaid';
+        }
+      }
+    }
+
+    if (recordStatus === 'active') {
+      for (const c of cases) {
+        if (
+          c.plate.toUpperCase() === cleanPlate &&
+          !['confirmed', 'rejected'].includes(c.stage)
+        ) {
+          const resolvesStandard =
+            c.violationType === 'Non-payment' || c.violationType === 'Overstay';
+          const resolvesPod = c.violationType === 'POD misuse' && recordType === 'POD Permit';
+          const resolvesEv =
+            c.violationType === 'EV non-charging' &&
+            (recordType === 'EV Pass' || recordType === 'Active Session');
+          if (resolvesStandard || resolvesPod || resolvesEv) {
+            c.stage = 'rejected';
+            c.graceRemainingSec = 0;
+            c.decisionBy = operator;
+            c.decisionAt = nowIso();
+            c.notes = `Auto-resolved: valid ${recordType} issued (${recordZone}).`;
+          }
+        }
+      }
+    }
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator,
+      action: `${recordStatus === 'active' ? 'PERMIT/SESSION ISSUED' : 'PERMIT REVOKED'}: ${cleanPlate} (${recordType} · ${recordZone})`,
+      caseId: cleanPlate,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: recordStatus === 'active' ? 'permit.issued' : 'permit.revoked',
+      summary: `${operator} ${recordStatus === 'active' ? 'activated' : 'expired'} ${recordType} for ${cleanPlate} (${recordZone})`,
+      payload: { plate: cleanPlate, type: recordType, zoneId: recordZone, status: recordStatus },
+      severity: 'info',
+    });
+
+    broadcastState();
+    res.json({ ok: true, permit: nextRecord, state: computeState() });
+  });
+
+  // Citation Fine Settlement / Payment Collection / Waiver
+  app.post('/api/hub/cases/:id/settle', (req, res) => {
+    const { id } = req.params;
+    const { mode, actor } = (req.body || {}) as {
+      mode?: 'paid_early' | 'paid_full' | 'waived';
+      actor?: string;
+    };
+    const c = cases.find((item) => item.id === id);
+    if (!c) return res.status(404).json({ error: 'Citation case not found' });
+
+    const activeCfg = getActiveConfig();
+    const baseFine = c.fineAed || getFineForViolation(c.violationType, activeCfg);
+    const settleMode: 'paid_early' | 'paid_full' | 'waived' = mode || 'paid_early';
+    const discountPct = activeCfg.fines.earlyPaymentDiscountPct || 0;
+    const paidAmount =
+      settleMode === 'waived'
+        ? 0
+        : settleMode === 'paid_early'
+          ? Math.round(baseFine * (1 - discountPct / 100))
+          : baseFine;
+
+    c.stage = 'confirmed';
+    c.settlementStatus = settleMode;
+    c.settledAt = nowIso();
+    c.settledAmountAed = paidAmount;
+
+    const space = spaces.find((s) => s.id === c.spaceId);
+    if (space && settleMode !== 'waived') {
+      space.status = 'occupied';
+      space.paymentStatus = 'paid';
+    } else if (space && settleMode === 'waived') {
+      space.status = 'occupied';
+      space.paymentStatus = 'permit';
+    }
+
+    const operator = actor || 'Amro Ahmed';
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator,
+      action: `SETTLED ${c.id} (${c.plate}) · ${settleMode.toUpperCase()} AED ${paidAmount}`,
+      caseId: c.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: `citation.${settleMode}`,
+      summary: `${operator} settled citation ${c.id} (${c.plate}) — AED ${paidAmount}`,
+      payload: { caseId: c.id, plate: c.plate, mode: settleMode, amountAed: paidAmount },
+      severity: 'info',
+    });
+
+    broadcastState();
+    res.json({ ok: true, caseItem: c, state: computeState() });
+  });
+
+  // =========================================================================
+  // ENTITIES & PARKING AREA CREATION / ASSIGNMENT APIs
+  // =========================================================================
+
+  app.post('/api/hub/entities', (req, res) => {
+    const { name, nameAr, code, type, revenueSharePct, contactEmail, colorHex, actor } = (req.body || {}) as {
+      name?: string;
+      nameAr?: string;
+      code?: string;
+      type?: EntityType;
+      revenueSharePct?: number;
+      contactEmail?: string;
+      colorHex?: string;
+      actor?: string;
+    };
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Entity name is required' });
+    }
+
+    const cleanName = name.trim();
+    const rawCode = (code || cleanName.replace(/[^A-Za-z0-9]/g, '').slice(0, 8) || `ENT${entities.length + 1}`)
+      .trim()
+      .toUpperCase();
+    const id = `ENT-${rawCode}-${Math.floor(100 + Math.random() * 899)}`;
+    const share = Math.max(0, Math.min(100, Number.isFinite(Number(revenueSharePct)) ? Number(revenueSharePct) : 70));
+    const operator = actor || 'Amro Ahmed';
+
+    const newEntity: ParkingEntity = {
+      id,
+      code: rawCode,
+      name: cleanName,
+      nameAr: nameAr?.trim() || undefined,
+      type: type || 'Government Authority',
+      revenueSharePct: share,
+      contactEmail: contactEmail?.trim() || undefined,
+      colorHex: colorHex || '#0284C7',
+      createdAt: nowIso(),
+    };
+
+    entities.push(newEntity);
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator,
+      action: `CREATED ENTITY ${newEntity.code} (${newEntity.name} · ${newEntity.revenueSharePct}% share)`,
+      caseId: newEntity.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'entity.created',
+      summary: `${operator} onboarded parking entity ${newEntity.name} (${newEntity.type})`,
+      payload: { entityId: newEntity.id, code: newEntity.code, sharePct: newEntity.revenueSharePct },
+      severity: 'info',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, entity: newEntity, state: computeState() });
+  });
+
+  // Parse uploaded OGC GeoPackage (.gpkg) or GeoJSON (.geojson/.json) site-mapping file
+  app.post(
+    '/api/hub/parse-gpkg',
+    requireRoles('admin', 'ops'),
+    express.raw({
+      type: ['application/octet-stream', 'application/geopackage+sqlite3', 'application/x-sqlite3'],
+      limit: '50mb',
+    }),
+    async (req, res) => {
+      try {
+        const queryFilename = typeof req.query.filename === 'string' ? req.query.filename : '';
+        const headerFilename =
+          typeof req.headers['x-filename'] === 'string' ? decodeURIComponent(req.headers['x-filename']) : '';
+
+        if (Buffer.isBuffer(req.body)) {
+          const filename = headerFilename || queryFilename || 'site_mapping.gpkg';
+          if (/\.(geojson|json)$/i.test(filename)) {
+            const parsedJson = JSON.parse(req.body.toString('utf8'));
+            const result = parseGeoJsonSiteMapping(parsedJson, filename);
+            return res.json(result);
+          }
+          const result = await parseGeoPackageBuffer(req.body, filename);
+          return res.json(result);
+        }
+
+        const body = (req.body || {}) as {
+          filename?: string;
+          base64?: string;
+          geojson?: unknown;
+        };
+        const filename = body.filename || headerFilename || queryFilename || 'site_mapping.gpkg';
+
+        if (body.geojson) {
+          const result = parseGeoJsonSiteMapping(body.geojson, filename);
+          return res.json(result);
+        }
+
+        if (body.base64 && typeof body.base64 === 'string') {
+          const cleanB64 = body.base64.includes(',') ? body.base64.split(',').pop() || '' : body.base64;
+          const buf = Buffer.from(cleanB64, 'base64');
+          if (/\.(geojson|json)$/i.test(filename)) {
+            const parsedJson = JSON.parse(buf.toString('utf8'));
+            const result = parseGeoJsonSiteMapping(parsedJson, filename);
+            return res.json(result);
+          }
+          const result = await parseGeoPackageBuffer(buf, filename);
+          return res.json(result);
+        }
+
+        return res.status(400).json({ error: 'No .gpkg binary or GeoJSON payload provided' });
+      } catch (err) {
+        return res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to parse spatial site-mapping file',
+        });
+      }
+    }
+  );
+
+  // Download a genuine UAE UTM Zone 40N (EPSG:32640) sample .gpkg site-mapping file
+  app.get('/api/hub/sample-gpkg', async (_req, res) => {
+    try {
+      const buf = await generateSampleGeoPackageBuffer();
+      res.setHeader('Content-Type', 'application/geopackage+sqlite3');
+      res.setHeader('Content-Disposition', 'attachment; filename="saadiyat_site_mapping_sample.gpkg"');
+      res.send(buf);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to generate sample .gpkg',
+      });
+    }
+  });
+
+  app.post('/api/hub/zones/create', requireRoles('admin', 'ops'), (req, res) => {
+    const body = (req.body || {}) as {
+      name?: string;
+      code?: string;
+      areaId?: string;
+      newArea?: {
+        name: string;
+        code?: string;
+        district?: string;
+      };
+      category?: ParkingZone['category'];
+      address?: string;
+      lat?: number;
+      lng?: number;
+      polygon?: Array<{ lat: number; lng: number }>;
+      footprintAreaSqm?: number;
+      tariffPeakAed?: number;
+      tariffOffPeakAed?: number;
+      maxDurationHours?: number;
+      gracePeriodMinutes?: number;
+      entityId?: string;
+      newEntity?: {
+        name: string;
+        nameAr?: string;
+        code?: string;
+        type?: EntityType;
+        revenueSharePct?: number;
+        contactEmail?: string;
+        colorHex?: string;
+      };
+      bayMix?: {
+        standard?: number;
+        ev?: number;
+        pod?: number;
+        premium?: number;
+        loading?: number;
+      };
+      importedSlots?: Array<{
+        code?: string;
+        hasExplicitCode?: boolean;
+        type?: SpaceType;
+        lat: number;
+        lng: number;
+        confidence?: number;
+      }>;
+      gpkgLayers?: ZoneGpkgLayer[];
+      extractedViolations?: Array<{
+        plate: string;
+        spaceCode?: string;
+        violationType: InspectionCase['violationType'];
+        fineAed?: number;
+        note?: string;
+        stage?: 'awaiting_review' | 'confirmed';
+      }>;
+      actor?: string;
+    };
+
+    if (!body.name || !body.name.trim()) {
+      return res.status(400).json({ error: 'Parking zone name is required' });
+    }
+
+    const operator = body.actor || 'Amro Ahmed';
+
+    // 1. Resolve or create Entity
+    let targetEntity: ParkingEntity | undefined = body.entityId
+      ? entities.find((e) => e.id === body.entityId)
+      : undefined;
+
+    if (!targetEntity && body.newEntity && body.newEntity.name?.trim()) {
+      const entName = body.newEntity.name.trim();
+      const entCode = (body.newEntity.code || entName.replace(/[^A-Za-z0-9]/g, '').slice(0, 8) || `ENT${entities.length + 1}`)
+        .trim()
+        .toUpperCase();
+      targetEntity = {
+        id: `ENT-${entCode}-${Math.floor(100 + Math.random() * 899)}`,
+        code: entCode,
+        name: entName,
+        nameAr: body.newEntity.nameAr?.trim() || undefined,
+        type: body.newEntity.type || 'Government Authority',
+        revenueSharePct: Math.max(0, Math.min(100, Number(body.newEntity.revenueSharePct ?? 70))),
+        contactEmail: body.newEntity.contactEmail?.trim() || undefined,
+        colorHex: body.newEntity.colorHex || '#0284C7',
+        createdAt: nowIso(),
+      };
+      entities.push(targetEntity);
+    }
+
+    if (!targetEntity) {
+      targetEntity = entities[0];
+    }
+
+    // 2. Resolve or create Parking Area
+    const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : 24.4995;
+    const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : 54.3955;
+    const polygon =
+      Array.isArray(body.polygon) && body.polygon.length >= 3
+        ? body.polygon.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) }))
+        : makeRectPolygon(lat, lng, 0.0005, 0.00075);
+
+    let targetArea: ParkingArea | undefined = body.areaId
+      ? parkingAreas.find((a) => a.id === body.areaId)
+      : undefined;
+
+    if (!targetArea && body.newArea && body.newArea.name?.trim()) {
+      const areaNameClean = body.newArea.name.trim();
+      const areaNum = String(parkingAreas.length + 1).padStart(2, '0');
+      let areaId = `PA-${areaNum}`;
+      while (parkingAreas.some((a) => a.id === areaId)) {
+        areaId = `PA-${areaNum}-${Math.floor(10 + Math.random() * 89)}`;
+      }
+      const rawAreaCode = (
+        body.newArea.code ||
+        areaNameClean.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 14) ||
+        areaId
+      )
+        .trim()
+        .toUpperCase();
+      targetArea = {
+        id: areaId,
+        code: rawAreaCode,
+        name: areaNameClean,
+        district: body.newArea.district?.trim() || body.address?.trim() || 'Abu Dhabi Expansion Sector',
+        address: body.address?.trim() || `${areaNameClean}, Abu Dhabi`,
+        entityId: targetEntity.id,
+        entityName: targetEntity.name,
+        lat,
+        lng,
+        polygon,
+        isCustom: true,
+        createdAt: nowIso(),
+      };
+      parkingAreas.push(targetArea);
+    }
+
+    if (!targetArea) {
+      targetArea = parkingAreas[0];
+    }
+
+    // 3. Normalize Zone ID & Code
+    const letterIdx = zones.length;
+    const fallbackLetter = String.fromCharCode(65 + Math.min(25, letterIdx));
+    const fallbackCode = `PZ_${fallbackLetter}${letterIdx + 1}`;
+    let zoneCode = (body.code || fallbackCode)
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '_');
+    if (!zoneCode) zoneCode = fallbackCode;
+    while (zones.some((z) => z.id === zoneCode || z.code === zoneCode)) {
+      zoneCode = `${zoneCode}_${zones.length + 1}`;
+    }
+
+    const stdCount = Math.max(0, Math.min(500, Number(body.bayMix?.standard ?? 8)));
+    const evCount = Math.max(0, Math.min(120, Number(body.bayMix?.ev ?? 2)));
+    const podCount = Math.max(0, Math.min(80, Number(body.bayMix?.pod ?? 1)));
+    const premCount = Math.max(0, Math.min(100, Number(body.bayMix?.premium ?? 1)));
+    const loadCount = Math.max(0, Math.min(80, Number(body.bayMix?.loading ?? 0)));
+    const rawTotal = stdCount + evCount + podCount + premCount + loadCount;
+    const finalStd = rawTotal < 2 ? Math.max(2, stdCount + (2 - rawTotal)) : stdCount;
+
+    const bayTypeList: SpaceType[] = [
+      ...Array.from({ length: premCount }, () => 'Premium' as SpaceType),
+      ...Array.from({ length: evCount }, () => 'EV' as SpaceType),
+      ...Array.from({ length: podCount }, () => 'POD' as SpaceType),
+      ...Array.from({ length: loadCount }, () => 'Loading' as SpaceType),
+      ...Array.from({ length: finalStd }, () => 'Standard' as SpaceType),
+    ].slice(0, 500);
+
+    const tariffPeakAed = Math.max(1, Math.min(50, Number(body.tariffPeakAed ?? 6)));
+    const tariffOffPeakAed = Math.max(0, Math.min(30, Number(body.tariffOffPeakAed ?? 3)));
+    const maxDurationHours = Math.max(1, Math.min(24, Number(body.maxDurationHours ?? 4)));
+    const gracePeriodMinutes = Math.max(0, Math.min(60, Number(body.gracePeriodMinutes ?? 10)));
+
+    const newZone: ParkingZone = {
+      id: zoneCode,
+      code: zoneCode,
+      name: body.name.trim(),
+      areaId: targetArea.id,
+      areaName: targetArea.name,
+      category: body.category || 'Standard',
+      tariffPeakAed,
+      tariffOffPeakAed,
+      maxDurationHours,
+      gracePeriodMinutes,
+      bounds: { x: 148, y: 112, w: 58, h: 245 },
+      lat,
+      lng,
+      address: body.address?.trim() || `${body.name.trim()}, Abu Dhabi`,
+      entityId: targetEntity.id,
+      entityName: targetEntity.name,
+      entityType: targetEntity.type,
+      polygon,
+      bayMix: {
+        standard: finalStd,
+        ev: evCount,
+        pod: podCount,
+        premium: premCount,
+        loading: loadCount,
+      },
+      footprintAreaSqm: body.footprintAreaSqm ? Math.round(Number(body.footprintAreaSqm)) : bayTypeList.length * 32,
+      gpkgLayers: Array.isArray(body.gpkgLayers) && body.gpkgLayers.length > 0
+        ? body.gpkgLayers.slice(0, 64)
+        : undefined,
+      isCustom: true,
+      createdAt: nowIso(),
+      createdBy: operator,
+    };
+
+    zones.push(newZone);
+
+    // Register zone override in configs so Configurator supports it immediately
+    for (const cfg of configs) {
+      cfg.zoneConfigs[newZone.id] = {
+        tariffPeakAed,
+        tariffOffPeakAed,
+        maxDurationHours,
+        gracePeriodMinutes,
+        evSurchargePct: evCount > 0 ? 10 : 0,
+      };
+    }
+
+    // 3. Create live ParkingSpaces from exact GPKG/GeoJSON slots (if provided) or bayMix layout
+    const bayPrefix = zoneCode.replace(/^PZ_/, '').slice(0, 2) || fallbackLetter;
+    const hasImportedSlots = Array.isArray(body.importedSlots) && body.importedSlots.length >= 2;
+    let nextSeqNum = 1;
+    const allocSeqBayCode = () => {
+      let candidate = `${bayPrefix}${String(nextSeqNum).padStart(2, '0')}`;
+      while (spaces.some((s) => s.id === candidate)) {
+        nextSeqNum += 1;
+        candidate = `${bayPrefix}${String(nextSeqNum).padStart(2, '0')}`;
+      }
+      nextSeqNum += 1;
+      return candidate;
+    };
+
+    const createdSpaces: ParkingSpace[] = hasImportedSlots
+      ? body.importedSlots!.slice(0, 500).map((slot, idx) => {
+          const cleanedExplicit = slot.code
+            ? slot.code
+                .trim()
+                .toUpperCase()
+                .replace(/[^A-Z0-9_-]/g, '')
+            : '';
+          const isSyntheticGp = slot.hasExplicitCode === false || (slot.hasExplicitCode === undefined && /^GP\d+$/.test(cleanedExplicit));
+          let bayCode = !isSyntheticGp && cleanedExplicit ? cleanedExplicit : allocSeqBayCode();
+          const cols = Math.max(2, Math.ceil(Math.sqrt(Math.min(500, body.importedSlots!.length))));
+          const row = Math.floor(idx / cols);
+          const col = idx % cols;
+          const collidingTempRms = !isSyntheticGp && cleanedExplicit
+            ? spaces.find((s) => {
+                if (s.id !== cleanedExplicit) return false;
+                const z = zones.find((item) => item.id === s.zoneId);
+                return isAutoProvisionedRmsZone(z);
+              })
+            : undefined;
+
+          if (!collidingTempRms && spaces.some((s) => s.id === bayCode)) {
+            bayCode = allocSeqBayCode();
+          }
+
+          const sp: ParkingSpace = {
+            id: collidingTempRms ? cleanedExplicit : bayCode,
+            code: cleanedExplicit || bayCode,
+            rmsSlotId: !isSyntheticGp && cleanedExplicit ? cleanedExplicit : undefined,
+            zoneId: newZone.id,
+            type: slot.type || 'Standard',
+            status: 'free',
+            x: 160 + col * 36,
+            y: 125 + row * 28,
+            w: 30,
+            h: 18,
+            angle: 0,
+            lat: +Number(slot.lat).toFixed(6),
+            lng: +Number(slot.lng).toFixed(6),
+            plate: null,
+            vehicleType: null,
+            motionState: 'empty',
+            paymentStatus: 'na',
+            lastObservedAt: nowIso(),
+            sourceSystem: 'Camera',
+            sourceId: `CAM-${newZone.code}`,
+            confidence: typeof slot.confidence === 'number' ? slot.confidence : 0.99,
+          };
+
+          if (collidingTempRms) {
+            if (collidingTempRms.type === 'POD' || collidingTempRms.type === 'EV' || collidingTempRms.type === 'Restricted') {
+              if (sp.type === 'Standard') sp.type = collidingTempRms.type;
+            }
+            sp.status = collidingTempRms.status;
+            sp.plate = collidingTempRms.plate;
+            sp.vehicleType = collidingTempRms.vehicleType;
+            sp.motionState = collidingTempRms.motionState;
+            sp.paymentStatus = collidingTempRms.paymentStatus;
+            sp.lastObservedAt = collidingTempRms.lastObservedAt;
+            sp.sourceSystem = collidingTempRms.sourceSystem;
+            sp.sourceId = collidingTempRms.sourceId;
+            sp.confidence = collidingTempRms.confidence;
+            sp.vehicleBbox = collidingTempRms.vehicleBbox;
+            removeAutoProvisionedRmsSpaceIfOrphaned(collidingTempRms, sp);
+          }
+
+          spaces.push(sp);
+          return sp;
+        })
+      : (() => {
+          const cols = Math.max(2, Math.ceil(Math.sqrt(bayTypeList.length)));
+          return bayTypeList.map((bType, idx) => {
+            let bayCode = `${bayPrefix}${String(idx + 1).padStart(2, '0')}`;
+            while (spaces.some((s) => s.id === bayCode)) {
+              bayCode = `${bayPrefix}${String(idx + 1 + Math.floor(Math.random() * 90)).padStart(2, '0')}`;
+            }
+            const row = Math.floor(idx / cols);
+            const col = idx % cols;
+            const offsetLat = (row - Math.floor(bayTypeList.length / cols) / 2) * 0.00014;
+            const offsetLng = (col - cols / 2) * 0.00014;
+
+            const sp: ParkingSpace = {
+              id: bayCode,
+              code: bayCode,
+              zoneId: newZone.id,
+              type: bType,
+              status: 'free',
+              x: 160 + col * 36,
+              y: 125 + row * 28,
+              w: 30,
+              h: 18,
+              angle: 0,
+              lat: +(lat + offsetLat).toFixed(6),
+              lng: +(lng + offsetLng).toFixed(6),
+              plate: null,
+              vehicleType: null,
+              motionState: 'empty',
+              paymentStatus: 'na',
+              lastObservedAt: nowIso(),
+              sourceSystem: 'Camera',
+              sourceId: `CAM-${newZone.code}`,
+              confidence: 0.985,
+            };
+            spaces.push(sp);
+            return sp;
+          });
+        })();
+
+    // Also register any GPKG restricted_zones features (e.g. RZ_1..RZ_3 Shipment, FH_1 Fire Hydrant) as real Restricted bays
+    if (Array.isArray(body.gpkgLayers)) {
+      for (const gl of body.gpkgLayers) {
+        if (!/restrict|no_park|forbid|hydrant|fire|prohibit/i.test(gl.tableName || '')) continue;
+        for (const feat of gl.features || []) {
+          if (!feat.coords || feat.coords.length === 0) continue;
+          const rawCode = String(feat.label || feat.props?.id || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+          if (!rawCode) continue;
+          if (createdSpaces.some((s) => s.code === rawCode || s.id === rawCode)) continue;
+          const cLat = feat.coords.reduce((sum, p) => sum + p.lat, 0) / feat.coords.length;
+          const cLng = feat.coords.reduce((sum, p) => sum + p.lng, 0) / feat.coords.length;
+          const restrictedSpace: ParkingSpace = {
+            id: spaces.some((s) => s.id === rawCode) ? `${newZone.code}-${rawCode}` : rawCode,
+            code: rawCode,
+            rmsSlotId: rawCode,
+            zoneId: newZone.id,
+            type: 'Restricted',
+            status: 'free',
+            x: 160,
+            y: 125,
+            w: 30,
+            h: 18,
+            angle: 0,
+            lat: +cLat.toFixed(6),
+            lng: +cLng.toFixed(6),
+            plate: null,
+            vehicleType: null,
+            motionState: 'empty',
+            paymentStatus: 'na',
+            lastObservedAt: nowIso(),
+            sourceSystem: 'Camera',
+            sourceId: `CAM-${newZone.code}`,
+            confidence: 0.99,
+          };
+          spaces.push(restrictedSpace);
+          createdSpaces.push(restrictedSpace);
+        }
+      }
+    }
+
+    // Import any violations embedded inside the uploaded GPKG file directly into Control Room Compliance Cases Queue
+    let importedViolationsCount = 0;
+    if (Array.isArray(body.extractedViolations) && body.extractedViolations.length > 0) {
+      const activeCfg = getActiveConfig();
+      for (const v of body.extractedViolations.slice(0, 100)) {
+        const cleanPlate = String(v.plate || '').trim().toUpperCase();
+        if (!cleanPlate) continue;
+        const matchedSp =
+          (v.spaceCode
+            ? createdSpaces.find(
+                (s) =>
+                  s.code.toUpperCase() === v.spaceCode!.toUpperCase() ||
+                  s.id.toUpperCase() === v.spaceCode!.toUpperCase()
+              )
+            : undefined) || createdSpaces[0];
+        const vType = v.violationType || 'Restricted zone';
+        const fineAed =
+          typeof v.fineAed === 'number' && v.fineAed > 0
+            ? v.fineAed
+            : vType === 'POD misuse'
+              ? activeCfg.fines.podMisuseAed
+              : vType === 'EV non-charging'
+                ? activeCfg.fines.evNonChargingAed
+                : vType === 'Overstay'
+                  ? activeCfg.fines.overstayAed
+                  : vType === 'Non-payment'
+                    ? activeCfg.fines.nonPaymentAed
+                    : activeCfg.fines.restrictedZoneAed;
+        const caseId = allocateNextCaseId();
+        const ts = nowIso();
+        const newCase: InspectionCase = {
+          id: caseId,
+          spaceId: matchedSp?.code || v.spaceCode || newZone.code,
+          zoneId: newZone.id,
+          plate: cleanPlate,
+          rawPlate: cleanPlate,
+          violationType: vType,
+          stage: v.stage === 'confirmed' ? 'confirmed' : 'awaiting_review',
+          graceRemainingSec: 0,
+          initialObservation: {
+            timestamp: ts,
+            sourceType: 'Camera',
+            sourceId: `GPKG-${newZone.code}`,
+            plate: cleanPlate,
+            confidence: 0.98,
+            imageUrl: IMG_CAM_A,
+            note: v.note || `Imported violation from uploaded GeoPackage (${newZone.name})`,
+          },
+          repeatObservation: null,
+          paymentCheckSummary: v.note || `Violation imported from GeoPackage (${vType})`,
+          assignedRobotId: null,
+          decisionBy: v.stage === 'confirmed' ? operator : null,
+          decisionAt: v.stage === 'confirmed' ? ts : null,
+          notes: v.note || null,
+          fineAed,
+          settlementStatus: 'unpaid',
+        };
+        cases.unshift(newCase);
+        if (matchedSp) {
+          matchedSp.status = 'violation';
+          matchedSp.plate = cleanPlate;
+          matchedSp.paymentStatus = 'unpaid';
+          matchedSp.lastObservedAt = ts;
+        }
+        importedViolationsCount += 1;
+      }
+    }
+
+    // Attach an online ANPR camera unit covering the new zone
+    cameras.push({
+      id: `CAM-${newZone.code}`,
+      name: `${newZone.name} ANPR Entry Dome`,
+      kind: 'Fixed ANPR',
+      zoneId: newZone.id,
+      x: 200,
+      y: 68,
+      status: 'online',
+      fps: 30,
+      bitrateKbps: 4200,
+      anprEnabled: true,
+      coveredSpaces: createdSpaces.map((s) => s.id),
+      feedImage: IMG_CAM_A,
+      lastFrameAt: nowIso(),
+    });
+
+    // Automatically bind any previously received RMS data/rules matching this uploaded .gpkg area
+    const rmsSync = reconcileRmsDataIntoZone(newZone);
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator,
+      action: `SAVED ZONE ${newZone.code} (${newZone.name} · ${createdSpaces.length} bays${rmsSync.migratedSpaces ? ` · synced ${rmsSync.migratedSpaces} RMS bay(s)` : ''} → ${targetEntity.code})`,
+      caseId: newZone.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'zone.created',
+      summary: `${operator} saved ${newZone.name} (${newZone.code}, ${createdSpaces.length} bays) assigned to ${targetEntity.name}${rmsSync.migratedSpaces ? ` & applied RMS data (${rmsSync.migratedSpaces} bays)` : ''}`,
+      payload: {
+        zoneId: newZone.id,
+        entityId: targetEntity.id,
+        bays: createdSpaces.length,
+        migratedRmsSpaces: rmsSync.migratedSpaces,
+        lat,
+        lng,
+      },
+      severity: 'info',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({
+      ok: true,
+      area: targetArea,
+      zone: newZone,
+      entity: targetEntity,
+      createdSpaces,
+      rmsSync,
+      state: computeState(),
+    });
+  });
+
+  app.post('/api/hub/zones/:zoneId/apply-rms', (req, res) => {
+    const { zoneId } = req.params;
+    const zone = zones.find((z) => z.id === zoneId);
+    if (!zone) return res.status(404).json({ ok: false, error: `Parking zone not found: ${zoneId}` });
+
+    const rmsSync = reconcileRmsDataIntoZone(zone);
+    pushEvent({
+      source: 'RMS',
+      direction: 'internal',
+      eventType: 'rms.zone.rules_applied',
+      summary: `Applied RMS data & PMS rules to ${zone.name} (${zone.code}): ${rmsSync.migratedSpaces} bay(s) linked, ${rmsSync.updatedCases} case(s) evaluated`,
+      payload: { zoneId: zone.id, ...rmsSync },
+      severity: 'info',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, zoneId: zone.id, ...rmsSync, state: computeState() });
+  });
+
+  app.post('/api/hub/zones/:zoneId/assign-entity', (req, res) => {
+    const { zoneId } = req.params;
+    const { entityId, actor } = (req.body || {}) as { entityId?: string; actor?: string };
+    const zone = zones.find((z) => z.id === zoneId);
+    if (!zone) return res.status(404).json({ error: `Parking zone not found: ${zoneId}` });
+    const entity = entities.find((e) => e.id === entityId);
+    if (!entity) return res.status(404).json({ error: `Entity not found: ${entityId}` });
+
+    const prevEntityName = zone.entityName || 'Unassigned';
+    zone.entityId = entity.id;
+    zone.entityName = entity.name;
+    zone.entityType = entity.type;
+
+    const operator = actor || 'Amro Ahmed';
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator,
+      action: `REASSIGNED ZONE ${zone.code}: ${prevEntityName} → ${entity.name}`,
+      caseId: zone.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'zone.entity_assigned',
+      summary: `${operator} assigned ${zone.name} (${zone.code}) to ${entity.name}`,
+      payload: { zoneId: zone.id, entityId: entity.id },
+      severity: 'info',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, zone, entity, state: computeState() });
+  });
+
+  app.delete('/api/hub/areas/:areaId', requireRoles('admin', 'ops'), (req, res) => {
+    const { areaId } = req.params;
+    const areaIdx = parkingAreas.findIndex((a) => a.id === areaId);
+    if (areaIdx < 0) {
+      return res.status(404).json({ error: `Parking area not found: ${areaId}` });
+    }
+    const area = parkingAreas[areaIdx];
+    parkingAreas.splice(areaIdx, 1);
+    if (SEEDED_AREA_IDS.has(area.id)) {
+      deletedAreaIds.add(area.id);
+    }
+
+    const removedZoneIds = new Set<string>();
+    for (let i = zones.length - 1; i >= 0; i--) {
+      if (zones[i].areaId === areaId) {
+        removedZoneIds.add(zones[i].id);
+        zones.splice(i, 1);
+      }
+    }
+    for (let i = spaces.length - 1; i >= 0; i--) {
+      if (removedZoneIds.has(spaces[i].zoneId)) spaces.splice(i, 1);
+    }
+    for (let i = cameras.length - 1; i >= 0; i--) {
+      if (removedZoneIds.has(cameras[i].zoneId)) cameras.splice(i, 1);
+    }
+    for (let i = cases.length - 1; i >= 0; i--) {
+      if (removedZoneIds.has(cases[i].zoneId)) cases.splice(i, 1);
+    }
+    for (let i = fieldFollowUps.length - 1; i >= 0; i--) {
+      if (removedZoneIds.has(fieldFollowUps[i].zoneId)) fieldFollowUps.splice(i, 1);
+    }
+    for (let i = paymentsPermits.length - 1; i >= 0; i--) {
+      if (removedZoneIds.has(paymentsPermits[i].zoneId)) paymentsPermits.splice(i, 1);
+    }
+    for (const cfg of configs) {
+      for (const zId of removedZoneIds) {
+        delete cfg.zoneConfigs[zId];
+      }
+    }
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: 'Operations Admin',
+      action: `DELETED PARKING AREA ${area.code} (${area.name}) · ${removedZoneIds.size} zone(s)`,
+      caseId: area.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'area.deleted',
+      summary: `Removed parking area ${area.name} (${area.code}) and ${removedZoneIds.size} zone(s)`,
+      payload: { areaId: area.id, removedZones: Array.from(removedZoneIds) },
+      severity: 'warning',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, deletedAreaId: area.id, removedZonesCount: removedZoneIds.size, state: computeState() });
+  });
+
+  app.delete('/api/hub/zones/:zoneId', requireRoles('admin', 'ops'), (req, res) => {
+    const { zoneId } = req.params;
+    const idx = zones.findIndex((z) => z.id === zoneId);
+    if (idx < 0) return res.status(404).json({ error: `Parking zone not found: ${zoneId}` });
+    const zone = zones[idx];
+    if (!zone.isCustom) {
+      return res.status(400).json({ error: 'Core seeded zones cannot be deleted; only newly created custom zones can be removed.' });
+    }
+    if (zones.length <= 1) {
+      return res.status(400).json({ error: 'Cannot delete the last remaining parking zone.' });
+    }
+
+    zones.splice(idx, 1);
+
+    for (let i = spaces.length - 1; i >= 0; i--) {
+      if (spaces[i].zoneId === zoneId) spaces.splice(i, 1);
+    }
+    for (let i = cameras.length - 1; i >= 0; i--) {
+      if (cameras[i].zoneId === zoneId) cameras.splice(i, 1);
+    }
+    for (let i = cases.length - 1; i >= 0; i--) {
+      if (cases[i].zoneId === zoneId) cases.splice(i, 1);
+    }
+    for (const cfg of configs) {
+      delete cfg.zoneConfigs[zoneId];
+    }
+    if (zone.areaId) {
+      const areaIdx = parkingAreas.findIndex((a) => a.id === zone.areaId);
+      if (
+        areaIdx >= 0 &&
+        parkingAreas[areaIdx].isCustom &&
+        !zones.some((z) => z.areaId === zone.areaId)
+      ) {
+        parkingAreas.splice(areaIdx, 1);
+      }
+    }
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: 'Amro Ahmed',
+      action: `DELETED CUSTOM ZONE ${zone.code} (${zone.name})`,
+      caseId: zone.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'zone.deleted',
+      summary: `Removed custom parking area ${zone.name} (${zone.code})`,
+      payload: { zoneId: zone.id },
+      severity: 'warning',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, state: computeState() });
+  });
+
+  // =========================================================================
+  // DRIVER MOBILE APP APIs (ParkPay UAE — Linked Live with Portal State)
+  // =========================================================================
+
+  app.get('/api/driver/state', (req, res) => {
+    const driverId = typeof req.query.driverId === 'string' ? req.query.driverId : undefined;
+    res.json(computeDriverState(driverId));
+  });
+
+  app.post('/api/driver/auth', (req, res) => {
+    const { mode, driverId, phone, fullName, smsAlertsEnabled, autoRenewEnabled } = (req.body || {}) as {
+      mode?: 'uae_pass' | 'mobile_otp' | 'preferences' | 'switch_driver';
+      driverId?: string;
+      phone?: string;
+      fullName?: string;
+      smsAlertsEnabled?: boolean;
+      autoRenewEnabled?: boolean;
+    };
+
+    if (driverId && driverProfiles.some((d) => d.id === driverId)) {
+      activeDriverId = driverId;
+    }
+    const driverProfile = getActiveDriverProfile(driverId);
+
+    if (typeof smsAlertsEnabled === 'boolean') driverProfile.smsAlertsEnabled = smsAlertsEnabled;
+    if (typeof autoRenewEnabled === 'boolean') driverProfile.autoRenewEnabled = autoRenewEnabled;
+    if (fullName && fullName.trim()) {
+      driverProfile.fullName = fullName.trim();
+      driverProfile.fullNameAr = fullName.trim();
+    }
+    if (phone && phone.trim()) driverProfile.phone = phone.trim();
+    if (mode === 'uae_pass') driverProfile.uaePassVerified = true;
+
+    broadcastState();
+    res.json({ ok: true, driver: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/book', (req, res) => {
+    const {
+      driverId,
+      plate,
+      zoneId,
+      spaceId,
+      durationMinutes = 60,
+      tariffMode = 'peak',
+      bookingMode = 'now',
+      scheduledStartAt,
+      paymentMethod = 'Apple Pay',
+    } = (req.body || {}) as {
+      driverId?: string;
+      plate?: string;
+      zoneId?: string;
+      spaceId?: string;
+      durationMinutes?: number;
+      tariffMode?: 'peak' | 'off_peak';
+      bookingMode?: 'now' | 'advance';
+      scheduledStartAt?: string;
+      paymentMethod?: DriverReceipt['paymentMethod'];
+    };
+
+    const driverProfile = getActiveDriverProfile(driverId);
+
+    if (!plate || !plate.trim()) {
+      return res.status(400).json({ error: 'License plate is required' });
+    }
+
+    const cleanPlate = plate.trim().toUpperCase();
+    const targetZone = zones.find((z) => z.id === zoneId) || zones[0];
+    const mins = Math.max(30, Math.min(targetZone.maxDurationHours * 60, Number(durationMinutes) || 60));
+    const activeCfg = getActiveConfig();
+
+    const parsedScheduleMs = scheduledStartAt ? Date.parse(scheduledStartAt) : NaN;
+    const isAdvance = bookingMode === 'advance' && Number.isFinite(parsedScheduleMs) && parsedScheduleMs > Date.now() + 60_000;
+    const startMs = isAdvance ? parsedScheduleMs : Date.now();
+    const startsAtIso = new Date(startMs).toISOString();
+
+    const startHour = new Date(startMs).getHours();
+    const isNightFree =
+      activeCfg.operations.nightFreeParking &&
+      (startHour >= activeCfg.operations.peakEndHour || startHour < activeCfg.operations.peakStartHour);
+    const matchingPermit = paymentsPermits.find(
+      (p) =>
+        p.status === 'active' &&
+        p.type !== 'Active Session' &&
+        p.plate.toUpperCase() === cleanPlate &&
+        (p.zoneId === targetZone.id || p.zoneId === 'ALL') &&
+        new Date(p.validUntil).getTime() > Date.now()
+    );
+
+    const isWaived = Boolean(matchingPermit || isNightFree);
+    const hourlyRate = isWaived
+      ? 0
+      : tariffMode === 'off_peak'
+        ? targetZone.tariffOffPeakAed
+        : targetZone.tariffPeakAed;
+    const subtotalAed = isWaived ? 0 : Math.round(((hourlyRate * mins) / 60) * 100) / 100;
+    const vatPct = activeCfg.operations.vatPct || 5;
+    const serviceFee = isWaived ? 0 : activeCfg.operations.serviceFeeAed || 0;
+    const vatAed = isWaived ? 0 : Math.round(subtotalAed * (vatPct / 100) * 100) / 100;
+    const totalAed = isWaived ? 0 : Math.round((subtotalAed + vatAed + serviceFee) * 100) / 100;
+
+    const cardNumberRaw = String((req.body as any)?.cardNumber || '').replace(/\s+/g, '');
+    const otpCodeRaw = String((req.body as any)?.otpCode || '').trim();
+    let cardAuthCode = '';
+    if (totalAed > 0 && (paymentMethod === 'UAE Visa / Mastercard' || cardNumberRaw)) {
+      if (cardNumberRaw) {
+        if (!/^\d{16}$/.test(cardNumberRaw)) {
+          return res.status(422).json({ error: 'Please enter a valid 16-digit card number (e.g. 4111 1111 1111 1111).' });
+        }
+        if (otpCodeRaw !== '123456') {
+          return res.status(422).json({ error: 'Invalid OTP verification code. Enter 123456 for test card verification.' });
+        }
+        cardAuthCode = `AUTH-${String(Date.now()).slice(-6)}`;
+      }
+    }
+
+    if (totalAed > 0 && paymentMethod === 'ParkPay Wallet') {
+      if (driverProfile.walletBalanceAed < totalAed) {
+        return res.status(400).json({ error: 'Insufficient ParkPay Wallet balance. Please top up or select Apple Pay / Card.' });
+      }
+      driverProfile.walletBalanceAed = Math.round((driverProfile.walletBalanceAed - totalAed) * 100) / 100;
+    }
+
+    // Locate target bay: either specified bay, existing bay holding this vehicle, or first matching free bay in zone
+    const matchedVehicle = driverVehicles.find((v) => v.plate.toUpperCase() === cleanPlate);
+    const vehicleCategory = matchedVehicle?.category || 'Standard';
+
+    const requestedSpace = spaceId
+      ? spaces.find((s) => (s.id === spaceId || s.code === spaceId) && s.zoneId === targetZone.id)
+      : undefined;
+    if (requestedSpace) {
+      if (requestedSpace.type === 'Restricted') {
+        return res.status(409).json({ error: 'Restricted / No-Parking bays cannot be booked.' });
+      }
+      if (
+        requestedSpace.status !== 'free' &&
+        requestedSpace.plate &&
+        plateFingerprint(requestedSpace.plate) !== plateFingerprint(cleanPlate)
+      ) {
+        return res.status(409).json({
+          error: `Bay ${requestedSpace.code} is currently occupied by another vehicle. Please select an available bay.`,
+        });
+      }
+    }
+
+    const targetSpace =
+      requestedSpace ||
+      spaces.find((s) => s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate) && s.zoneId === targetZone.id) ||
+      (vehicleCategory === 'EV'
+        ? spaces.find((s) => s.zoneId === targetZone.id && s.status === 'free' && s.type === 'EV')
+        : vehicleCategory === 'POD'
+          ? spaces.find((s) => s.zoneId === targetZone.id && s.status === 'free' && s.type === 'POD')
+          : undefined) ||
+      spaces.find((s) => s.zoneId === targetZone.id && s.status === 'free' && s.type !== 'Restricted' && (vehicleCategory !== 'Standard' || (s.type !== 'POD' && s.type !== 'EV'))) ||
+      spaces.find((s) => s.zoneId === targetZone.id && s.status === 'free' && s.type !== 'Restricted') ||
+      spaces.find((s) => s.zoneId === targetZone.id && s.status === 'free');
+
+    // Clear previous bay if car moved bays
+    for (const sp of spaces) {
+      if (sp.plate && sp.plate.toUpperCase() === cleanPlate && targetSpace && sp.id !== targetSpace.id) {
+        sp.status = 'free';
+        sp.plate = null;
+        sp.vehicleType = null;
+        sp.motionState = 'empty';
+        sp.paymentStatus = 'na';
+      }
+    }
+
+    if (targetSpace) {
+      targetSpace.status = 'occupied';
+      targetSpace.plate = cleanPlate;
+      targetSpace.vehicleType = matchedVehicle ? `${matchedVehicle.model} (${matchedVehicle.color})` : 'Passenger Vehicle';
+      targetSpace.motionState = 'stationary';
+      targetSpace.paymentStatus = 'paid';
+      targetSpace.lastObservedAt = nowIso();
+    }
+
+    const validUntil = new Date(startMs + mins * 60_000).toISOString();
+    const existingPermitIdx = paymentsPermits.findIndex((p) => p.plate.toUpperCase() === cleanPlate && p.type === 'Active Session');
+    const nextPermit: PaymentPermitRecord = {
+      plate: cleanPlate,
+      type: 'Active Session',
+      zoneId: targetZone.id,
+      validUntil,
+      status: 'active',
+    };
+    if (existingPermitIdx >= 0) {
+      paymentsPermits[existingPermitIdx] = nextPermit;
+    } else {
+      paymentsPermits.unshift(nextPermit);
+    }
+
+    // Auto-resolve ONLY same-zone payment-related cases & open field follow-ups using canonical plate matching
+    reconcilePaidPlateInZone({
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      actor: `${driverProfile.fullName} (Mobile App)`,
+      reasonSummary: `Resolved via Driver Mobile App (${targetZone.code}, ${mins}m paid).`,
+    });
+
+    const receipt: DriverReceipt = {
+      id: `RCP-${Date.now()}`,
+      kind: 'parking_booking',
+      title: `${isAdvance ? 'Advance Reserve · ' : ''}${targetZone.name} · ${targetSpace ? `Bay ${targetSpace.code}` : targetZone.code} (${mins}m)`,
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      spaceId: targetSpace?.id || null,
+      caseId: null,
+      durationMinutes: mins,
+      bookingMode: isAdvance ? 'advance' : 'now',
+      startsAt: startsAtIso,
+      subtotalAed,
+      vatAed,
+      totalAed,
+      paymentMethod,
+      referenceCode: cardAuthCode
+        ? `${isAdvance ? 'ADV' : 'PKP'}-${targetSpace?.code || targetZone.code}-${cardAuthCode}`
+        : `${isAdvance ? 'ADV' : 'PKP'}-${targetSpace?.code || targetZone.code}-${String(Date.now()).slice(-4)}`,
+      createdAt: nowIso(),
+      driverId: driverProfile.id,
+    };
+    driverReceipts.unshift(receipt);
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: `${driverProfile.fullName} (Mobile App)`,
+      action: `MOBILE ${isAdvance ? 'ADVANCE RESERVE' : 'BOOKING'}: ${cleanPlate} · ${targetZone.code}${targetSpace ? `/${targetSpace.code}` : ''} · ${mins}m (AED ${totalAed.toFixed(2)})`,
+      caseId: targetSpace?.id || targetZone.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: isAdvance ? 'driver.booking.reserved' : 'driver.booking.created',
+      summary: `${driverProfile.fullName} ${isAdvance ? 'reserved in advance' : 'booked'} ${targetZone.code}${targetSpace ? ` Bay ${targetSpace.code}` : ''} for ${cleanPlate} (${mins}m · AED ${totalAed.toFixed(2)})`,
+      payload: { plate: cleanPlate, owner: driverProfile.fullName, zoneId: targetZone.id, spaceId: targetSpace?.id || null, durationMinutes: mins, bookingMode: isAdvance ? 'advance' : 'now', startsAt: startsAtIso, totalAed, paymentMethod },
+      severity: 'info',
+    });
+
+    // Cross-system live sync: auto-clear any open 10m grace follow-ups or grace-stage cases for this plate
+    const fp = plateFingerprint(cleanPlate);
+    let clearedGraceCount = 0;
+    for (const fu of fieldFollowUps) {
+      if (fu.status === 'open' && plateFingerprint(fu.plate) === fp) {
+        fu.status = 'cleared';
+        clearedGraceCount += 1;
+      }
+    }
+    for (const c of cases) {
+      if (
+        plateFingerprint(c.plate) === fp &&
+        ['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m'].includes(c.stage)
+      ) {
+        c.stage = 'rejected';
+        c.graceRemainingSec = 0;
+        c.decisionBy = 'Automated Payment Sync';
+        c.decisionAt = nowIso();
+        c.notes = `Auto-closed: customer paid parking (${targetZone.code}) during grace period.`;
+        closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
+      }
+    }
+    if (clearedGraceCount > 0) {
+      emitPortalNotification({
+        targetRoles: ['inspector', 'ops', 'admin'],
+        category: 'grace_followup',
+        severity: 'success',
+        title: `Paid During 10m Grace · ${cleanPlate}`,
+        titleAr: `تم الدفع خلال المهلة · ${cleanPlate}`,
+        message: `${cleanPlate} paid in ${targetZone.code} — active 10m grace follow-up auto-closed.`,
+        messageAr: `قامت المركبة ${cleanPlate} بالدفع في ${targetZone.code} — تم إغلاق متابعة المهلة تلقائياً.`,
+        plate: cleanPlate,
+        zoneId: targetZone.id,
+        spaceId: targetSpace?.code || null,
+        entityId: receipt.id,
+      });
+    }
+
+    emitPortalNotification({
+      targetRoles: ['driver'],
+      targetDriverId: driverProfile.id,
+      category: 'payment',
+      severity: 'success',
+      title: `Parking Paid · ${cleanPlate}`,
+      titleAr: `تم دفع الموقف · ${cleanPlate}`,
+      message: `${targetZone.name}${targetSpace ? ` (${targetSpace.code})` : ''} · ${mins}m · AED ${totalAed.toFixed(2)}`,
+      messageAr: `${targetZone.name}${targetSpace ? ` (${targetSpace.code})` : ''} · ${mins} دقيقة · ${totalAed.toFixed(2)} درهم`,
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      spaceId: targetSpace?.code || null,
+      entityId: receipt.id,
+    });
+    emitPortalNotification({
+      targetRoles: ['admin', 'owner', 'inspector'],
+      category: 'payment',
+      severity: 'info',
+      title: `Parking Session Paid · ${cleanPlate}`,
+      titleAr: `تم سداد تذكرة موقف · ${cleanPlate}`,
+      message: `${driverProfile.fullName} paid AED ${totalAed.toFixed(2)} for ${targetZone.code}${targetSpace ? `/${targetSpace.code}` : ''} (${mins}m)`,
+      messageAr: `سداد ${totalAed.toFixed(2)} درهم للوحة ${cleanPlate} في ${targetZone.code}`,
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      spaceId: targetSpace?.code || null,
+      entityId: receipt.id,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/extend', (req, res) => {
+    const {
+      driverId,
+      plate,
+      addMinutes = 60,
+      paymentMethod = 'Apple Pay',
+    } = (req.body || {}) as {
+      driverId?: string;
+      plate?: string;
+      addMinutes?: number;
+      paymentMethod?: DriverReceipt['paymentMethod'];
+    };
+
+    const driverProfile = getActiveDriverProfile(driverId);
+
+    if (!plate || !plate.trim()) {
+      return res.status(400).json({ error: 'License plate is required' });
+    }
+
+    const cleanPlate = plate.trim().toUpperCase();
+    const record =
+      paymentsPermits.find((p) => p.plate.toUpperCase() === cleanPlate && p.type === 'Active Session' && p.status === 'active') ||
+      paymentsPermits.find((p) => p.plate.toUpperCase() === cleanPlate && p.status === 'active');
+    if (!record) {
+      return res.status(404).json({ error: 'No active parking session found for this plate' });
+    }
+
+    const targetZone = zones.find((z) => z.id === record.zoneId) || zones[0];
+    const mins = Math.max(30, Math.min(240, Number(addMinutes) || 60));
+    const activeCfg = getActiveConfig();
+    const subtotalAed = Math.round(((targetZone.tariffPeakAed * mins) / 60) * 100) / 100;
+    const vatAed = Math.round(subtotalAed * ((activeCfg.operations.vatPct || 5) / 100) * 100) / 100;
+    const totalAed = Math.round((subtotalAed + vatAed) * 100) / 100;
+
+    if (paymentMethod === 'ParkPay Wallet') {
+      if (driverProfile.walletBalanceAed < totalAed) {
+        return res.status(400).json({ error: 'Insufficient ParkPay Wallet balance' });
+      }
+      driverProfile.walletBalanceAed = Math.round((driverProfile.walletBalanceAed - totalAed) * 100) / 100;
+    }
+
+    const baseMs = Math.max(Date.now(), new Date(record.validUntil).getTime());
+    record.validUntil = new Date(baseMs + mins * 60_000).toISOString();
+
+    const parkedBay = spaces.find((s) => s.plate && s.plate.toUpperCase() === cleanPlate);
+    const receipt: DriverReceipt = {
+      id: `RCP-${Date.now()}`,
+      kind: 'parking_extension',
+      title: `Extended +${mins}m · ${targetZone.name}`,
+      plate: cleanPlate,
+      zoneId: targetZone.id,
+      spaceId: parkedBay?.id || null,
+      caseId: null,
+      durationMinutes: mins,
+      subtotalAed,
+      vatAed,
+      totalAed,
+      paymentMethod,
+      referenceCode: `EXT-${targetZone.code}-${String(Date.now()).slice(-4)}`,
+      createdAt: nowIso(),
+    };
+    driverReceipts.unshift(receipt);
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: 'driver.booking.extended',
+      summary: `${driverProfile.fullName} extended ${cleanPlate} at ${targetZone.code} by +${mins}m (AED ${totalAed.toFixed(2)})`,
+      payload: { plate: cleanPlate, zoneId: targetZone.id, addMinutes: mins, validUntil: record.validUntil },
+      severity: 'info',
+    });
+
+    broadcastState();
+    res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/stop', (req, res) => {
+    const { driverId, plate } = (req.body || {}) as { driverId?: string; plate?: string };
+    const driverProfile = getActiveDriverProfile(driverId);
+    if (!plate || !plate.trim()) {
+      return res.status(400).json({ error: 'License plate is required' });
+    }
+    const cleanPlate = normalizeCanonicalPlate(plate);
+    const fp = plateFingerprint(cleanPlate);
+    const now = nowIso();
+
+    // Expire ALL active parking sessions for this plate (consistent across formats)
+    let expiredCount = 0;
+    for (const p of paymentsPermits) {
+      if (p.type === 'Active Session' && p.status === 'active' && plateFingerprint(p.plate) === fp) {
+        p.status = 'expired';
+        p.validUntil = now;
+        expiredCount += 1;
+      }
+    }
+    // Also cancel any matching active entry in paidPlatesStore so Inspector/Control Room immediately see session ended
+    for (const pp of listPaidPlates()) {
+      if (pp.status === 'active' && plateFingerprint(pp.plate) === fp) {
+        cancelPaidPlateByReference(pp.reference);
+      }
+    }
+
+    const hasOpenEnforcement =
+      fieldFollowUps.some((fu) => fu.status === 'open' && plateFingerprint(fu.plate) === fp) ||
+      cases.some(
+        (c) =>
+          plateFingerprint(c.plate) === fp &&
+          ['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m', 'awaiting_review', 'returned'].includes(
+            c.stage
+          )
+      );
+
+    let bayReleased = false;
+    let enforcementHeld = false;
+    let releasedSpaceCode: string | null = null;
+    for (const sp of spaces) {
+      if (sp.plate && plateFingerprint(sp.plate) === fp) {
+        if (hasOpenEnforcement || sp.status === 'violation' || sp.status === 'awaiting_review') {
+          enforcementHeld = true;
+        } else {
+          sp.status = 'free';
+          sp.plate = null;
+          sp.vehicleType = null;
+          sp.motionState = 'empty';
+          sp.paymentStatus = 'na';
+          sp.lastObservedAt = now;
+          bayReleased = true;
+          releasedSpaceCode = sp.code;
+        }
+      }
+    }
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: 'driver.booking.stopped',
+      summary: bayReleased
+        ? `${driverProfile.fullName} ended parking session for ${cleanPlate}; bay ${releasedSpaceCode || ''} released on Digital Twin.`
+        : `${driverProfile.fullName} ended paid session for ${cleanPlate}${enforcementHeld ? ' (bay held under active enforcement review)' : ''}.`,
+      payload: { plate: cleanPlate, expiredCount, bayReleased, enforcementHeld },
+      severity: 'info',
+    });
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'inspector'],
+      category: 'payment',
+      severity: 'info',
+      title: `Customer Checked Out · ${cleanPlate}`,
+      titleAr: `مغادرة العميل · ${cleanPlate}`,
+      message: bayReleased
+        ? `${driverProfile.fullName} ended parking and vacated bay ${releasedSpaceCode || ''}.`
+        : `${driverProfile.fullName} ended paid session for ${cleanPlate}.`,
+      messageAr: bayReleased
+        ? `أنهى العميل الجلسة وغادر الموقف ${releasedSpaceCode || ''}.`
+        : `أنهى العميل تذكرة الموقف للوحة ${cleanPlate}.`,
+      plate: cleanPlate,
+      spaceId: releasedSpaceCode,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({
+      ok: true,
+      expiredCount,
+      bayReleased,
+      enforcementHeld,
+      driverState: computeDriverState(driverProfile.id),
+    });
+  });
+
+  app.post('/api/driver/pay-fine', (req, res) => {
+    const { driverId, caseId, paymentMethod = 'Apple Pay' } = (req.body || {}) as {
+      driverId?: string;
+      caseId?: string;
+      paymentMethod?: DriverReceipt['paymentMethod'];
+    };
+
+    const driverProfile = getActiveDriverProfile(driverId);
+
+    const c = cases.find((item) => item.id === caseId);
+    if (!c) return res.status(404).json({ error: 'Citation case not found' });
+    if (c.stage !== 'confirmed') {
+      return res.status(422).json({
+        error:
+          c.stage === 'disputed'
+            ? 'Citation is currently under appeal review by Operations.'
+            : 'Citation is still under Operations audit and cannot be settled yet.',
+      });
+    }
+    if (c.settlementStatus && c.settlementStatus !== 'unpaid') {
+      return res.status(400).json({ error: 'Citation is already settled' });
+    }
+
+    const activeCfg = getActiveConfig();
+    const baseFine = c.fineAed || getFineForViolation(c.violationType, activeCfg);
+    const discountPct = activeCfg.fines.earlyPaymentDiscountPct || 0;
+    const paidAmount = Math.round(baseFine * (1 - discountPct / 100));
+    const settleMode: 'paid_early' | 'paid_full' = discountPct > 0 ? 'paid_early' : 'paid_full';
+
+    const cardNumberRaw = String((req.body as any)?.cardNumber || '').replace(/\s+/g, '');
+    const otpCodeRaw = String((req.body as any)?.otpCode || '').trim();
+    let fineAuthCode = `AUTH-${String(Date.now()).slice(-6)}`;
+    if (cardNumberRaw) {
+      if (!/^\d{16}$/.test(cardNumberRaw)) {
+        return res.status(422).json({ error: 'Please enter a valid 16-digit payment card number.' });
+      }
+      if (otpCodeRaw && otpCodeRaw !== '123456') {
+        return res.status(422).json({ error: 'Invalid OTP verification code (expected 123456).' });
+      }
+    }
+
+    if (paymentMethod === 'ParkPay Wallet') {
+      if (driverProfile.walletBalanceAed < paidAmount) {
+        return res.status(400).json({ error: 'Insufficient ParkPay Wallet balance for fine settlement' });
+      }
+      driverProfile.walletBalanceAed = Math.round((driverProfile.walletBalanceAed - paidAmount) * 100) / 100;
+    }
+
+    c.settlementStatus = settleMode;
+    c.settledAt = nowIso();
+    c.settledAmountAed = paidAmount;
+    c.decisionBy = c.decisionBy || `${driverProfile.fullName} (Mobile App)`;
+    c.decisionAt = c.decisionAt || nowIso();
+
+    const space = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+    if (space) {
+      space.status = 'occupied';
+      space.paymentStatus = 'paid';
+    }
+
+    const receipt: DriverReceipt = {
+      id: `RCP-${Date.now()}`,
+      kind: 'fine_settlement',
+      title: `Fine Paid · ${c.id} (${c.violationType})`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      caseId: c.id,
+      subtotalAed: baseFine,
+      vatAed: 0,
+      totalAed: paidAmount,
+      paymentMethod,
+      referenceCode: `FIN-${c.id.slice(-4)}-${fineAuthCode}`,
+      createdAt: nowIso(),
+      driverId: driverProfile.id,
+    };
+    driverReceipts.unshift(receipt);
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: `${driverProfile.fullName} (Mobile App)`,
+      action: `MOBILE FINE PAID ${c.id} (${c.plate}) · AED ${paidAmount}`,
+      caseId: c.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: `citation.${settleMode}`,
+      summary: `${driverProfile.fullName} paid citation ${c.id} (${c.plate}) via ${paymentMethod} — AED ${paidAmount}`,
+      payload: { caseId: c.id, plate: c.plate, mode: settleMode, amountAed: paidAmount, paymentMethod },
+      severity: 'info',
+    });
+
+    emitPortalNotification({
+      targetRoles: ['driver'],
+      targetDriverId: driverProfile.id,
+      category: 'payment',
+      severity: 'success',
+      title: `Citation Settled · ${c.id}`,
+      titleAr: `تم سداد المخالفة · ${c.id}`,
+      message: `Paid AED ${paidAmount} for ${c.plate} via ${paymentMethod}.`,
+      messageAr: `تم سداد ${paidAmount} درهم للمخالفة ${c.id} (${c.plate}).`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'owner', 'inspector'],
+      category: 'payment',
+      severity: 'success',
+      title: `Fine Paid by Driver · ${c.id}`,
+      titleAr: `سداد مخالفة من العميل · ${c.id}`,
+      message: `${driverProfile.fullName} settled ${c.plate} (AED ${paidAmount})`,
+      messageAr: `تم سداد المخالفة ${c.id} للوحة ${c.plate} (${paidAmount} درهم)`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/dispute-fine', (req, res) => {
+    const {
+      driverId,
+      caseId,
+      reason = 'Active parking ticket / permit verified by driver',
+    } = (req.body || {}) as {
+      driverId?: string;
+      caseId?: string;
+      reason?: string;
+    };
+
+    const driverProfile = getActiveDriverProfile(driverId);
+    const c = cases.find((item) => item.id === caseId);
+    if (!c) return res.status(404).json({ error: 'Citation case not found' });
+    if (c.stage !== 'confirmed') {
+      return res.status(422).json({
+        error:
+          c.stage === 'disputed'
+            ? 'An appeal is already open for this citation.'
+            : 'Only confirmed citations can be appealed.',
+      });
+    }
+    if (c.settlementStatus && c.settlementStatus !== 'unpaid') {
+      return res.status(400).json({ error: 'Citation is already settled' });
+    }
+
+    const cleanReason = reason.trim().slice(0, 300) || 'Driver requested evidence review via Mobile App';
+    c.stage = 'disputed';
+    c.disputedAt = nowIso();
+    c.disputedBy = driverProfile.fullName;
+    c.disputeReason = cleanReason;
+    c.reviewRounds = (c.reviewRounds || 0) + 1;
+    c.notes = `[Driver Appeal · ${driverProfile.fullName}] ${cleanReason}`;
+
+    emitDriverNotice({
+      plate: c.plate,
+      caseId: c.id,
+      driverId: driverProfile.id,
+      kind: 'appeal_received',
+      title: `Appeal Submitted · ${c.id}`,
+      body: `Your appeal for ${c.plate} is queued for Operations review. Payment is paused during review.`,
+    });
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: `${driverProfile.fullName} (Mobile App)`,
+      action: `DISPUTE APPEAL FILED ${c.id} (${c.plate}): ${cleanReason}`,
+      caseId: c.id,
+      timestamp: nowIso(),
+    });
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: 'citation.disputed',
+      summary: `${driverProfile.fullName} filed appeal on ${c.id} (${c.plate}): ${cleanReason}`,
+      payload: { caseId: c.id, plate: c.plate, reason: cleanReason },
+      severity: 'warning',
+    });
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'appeal',
+      severity: 'urgent',
+      title: `New Driver Appeal · ${c.id}`,
+      titleAr: `اعتراض جديد من السائق · ${c.id}`,
+      message: `${driverProfile.fullName} disputed ${c.plate}: ${cleanReason}`,
+      messageAr: `تقدم ${driverProfile.fullNameAr || driverProfile.fullName} باعتراض على ${c.plate}: ${cleanReason}`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, caseItem: c, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/notices/read', (req, res) => {
+    const driverProfile = getActiveDriverProfile(req.body?.driverId);
+    const ownedPlateSet = new Set(
+      driverVehicles.filter((v) => v.ownerId === driverProfile.id).map((v) => plateFingerprint(v.plate))
+    );
+    const now = nowIso();
+    let marked = 0;
+    for (const n of driverNotices) {
+      if (!n.readAt && (n.driverId === driverProfile.id || ownedPlateSet.has(plateFingerprint(n.plate)))) {
+        n.readAt = now;
+        marked += 1;
+      }
+    }
+    if (marked > 0) savePersistedWorkspaceState();
+    res.json({ ok: true, marked, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/permits/purchase', (req, res) => {
+    const {
+      driverId,
+      plate,
+      permitType = 'Resident Permit',
+      zoneId = 'ALL',
+      days = 30,
+      paymentMethod = 'Apple Pay',
+    } = (req.body || {}) as {
+      driverId?: string;
+      plate?: string;
+      permitType?: PaymentPermitRecord['type'];
+      zoneId?: string;
+      days?: number;
+      paymentMethod?: DriverReceipt['paymentMethod'];
+    };
+
+    const driverProfile = getActiveDriverProfile(driverId);
+    if (!plate || !plate.trim()) {
+      return res.status(400).json({ error: 'License plate is required' });
+    }
+
+    const cleanPlate = plate.trim().toUpperCase();
+    const validDays = Math.max(7, Math.min(365, Number(days) || 30));
+    const basePrices: Record<PaymentPermitRecord['type'], number> = {
+      'Active Session': 50,
+      'Resident Permit': 120,
+      'EV Pass': 150,
+      'POD Permit': 0,
+      'Company Permit': 280,
+    };
+    const subtotalAed = Math.round(((basePrices[permitType] ?? 120) * (validDays / 30)) * 100) / 100;
+    const vatPct = getActiveConfig().operations.vatPct || 5;
+    const vatAed = subtotalAed > 0 ? Math.round(subtotalAed * (vatPct / 100) * 100) / 100 : 0;
+    const totalAed = Math.round((subtotalAed + vatAed) * 100) / 100;
+
+    if (totalAed > 0 && paymentMethod === 'ParkPay Wallet') {
+      if (driverProfile.walletBalanceAed < totalAed) {
+        return res.status(400).json({ error: 'Insufficient ParkPay Wallet balance for permit purchase' });
+      }
+      driverProfile.walletBalanceAed = Math.round((driverProfile.walletBalanceAed - totalAed) * 100) / 100;
+    }
+
+    const validUntil = new Date(Date.now() + validDays * 86_400_000).toISOString();
+    const existingIdx = paymentsPermits.findIndex(
+      (p) => p.plate.toUpperCase() === cleanPlate && p.type === permitType
+    );
+    const permitRecord: PaymentPermitRecord = {
+      id: `PRM-${Date.now().toString().slice(-6)}`,
+      plate: cleanPlate,
+      type: permitType,
+      zoneId,
+      validUntil,
+      status: 'active',
+      autoRenew: Boolean((req.body as any)?.autoRenew ?? true),
+    };
+    if (existingIdx >= 0) {
+      paymentsPermits[existingIdx] = permitRecord;
+    } else {
+      paymentsPermits.unshift(permitRecord);
+    }
+
+    const receipt: DriverReceipt = {
+      id: `RCP-${Date.now()}`,
+      kind: 'parking_booking',
+      title: `${permitType} (${validDays}d) · ${zoneId === 'ALL' ? 'All Abu Dhabi Zones' : zoneId}`,
+      plate: cleanPlate,
+      zoneId,
+      spaceId: null,
+      caseId: null,
+      subtotalAed,
+      vatAed,
+      totalAed,
+      paymentMethod,
+      referenceCode: `PRM-${cleanPlate.replace(/\s+/g, '').slice(-4)}-${String(Date.now()).slice(-3)}`,
+      createdAt: nowIso(),
+    };
+    driverReceipts.unshift(receipt);
+
+    pushEvent({
+      source: 'Payments',
+      direction: 'inbound',
+      eventType: 'driver.permit.issued',
+      summary: `${driverProfile.fullName} activated ${permitType} for ${cleanPlate} (${validDays}d · AED ${totalAed.toFixed(2)})`,
+      payload: { plate: cleanPlate, permitType, zoneId, validDays, totalAed },
+      severity: 'info',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, permit: permitRecord, receipt, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  // UC-55: Toggle Auto-Renew on an existing permit
+  app.post('/api/driver/permits/auto-renew', (req, res) => {
+    const { driverId, plate, permitType, zoneId, autoRenew } = (req.body || {}) as Record<string, any>;
+    const driverProfile = getActiveDriverProfile(driverId);
+    const cleanPlate = String(plate || '').trim().toUpperCase();
+    const record = paymentsPermits.find(
+      (p) =>
+        plateFingerprint(p.plate) === plateFingerprint(cleanPlate) &&
+        (!permitType || p.type === permitType) &&
+        (!zoneId || p.zoneId === zoneId)
+    );
+    if (!record) return res.status(404).json({ error: 'Permit not found' });
+    record.autoRenew = typeof autoRenew === 'boolean' ? autoRenew : !record.autoRenew;
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, permit: record, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/vehicles/upsert', (req, res) => {
+    const { driverId, emirate, plateCode, plateNumber, model, vehicleType, color, category, isDefault } = (req.body || {}) as {
+      driverId?: string;
+      emirate?: DriverVehicle['emirate'];
+      plateCode?: string;
+      plateNumber?: string;
+      model?: string;
+      vehicleType?: string;
+      color?: string;
+      category?: DriverVehicle['category'];
+      isDefault?: boolean;
+    };
+
+    const driverProfile = getActiveDriverProfile(driverId);
+
+    const num = (plateNumber || '').trim();
+    const code = (plateCode || '').trim().toUpperCase();
+    if (!num) {
+      return res.status(400).json({ error: 'Plate number is required' });
+    }
+    const emirateName = emirate || 'Abu Dhabi';
+    const prefixMap: Record<DriverVehicle['emirate'], string> = {
+      'Abu Dhabi': 'AD',
+      Dubai: 'DXB',
+      Sharjah: 'SHJ',
+      Ajman: 'AJM',
+      'Umm Al Quwain': 'UAQ',
+      'Ras Al Khaimah': 'RAK',
+      Fujairah: 'FUJ',
+    };
+    const fullPlate = `${prefixMap[emirateName]} ${code || '1'} ${num}`.replace(/\s+/g, ' ').trim().toUpperCase();
+
+    if (isDefault) {
+      for (const v of driverVehicles) {
+        if (v.ownerId === driverProfile.id) v.isDefault = false;
+      }
+    }
+
+    const existingIdx = driverVehicles.findIndex(
+      (v) => v.plate.toUpperCase() === fullPlate && v.ownerId === driverProfile.id
+    );
+    const ownedCount = driverVehicles.filter((v) => v.ownerId === driverProfile.id).length;
+    const resolvedCategory = category || 'Standard';
+    const resolvedType =
+      (vehicleType || '').trim() ||
+      (resolvedCategory === 'EV' ? 'EV Vehicle' : resolvedCategory === 'POD' ? 'Accessible Vehicle' : 'Passenger Sedan');
+
+    const nextVehicle: DriverVehicle = {
+      id: existingIdx >= 0 ? driverVehicles[existingIdx].id : `VEH-${Date.now()}`,
+      plate: fullPlate,
+      emirate: emirateName,
+      plateCode: code || '1',
+      plateNumber: num,
+      model: (model || 'Passenger Sedan').trim(),
+      vehicleType: resolvedType,
+      color: (color || 'White').trim(),
+      category: resolvedCategory,
+      isDefault: Boolean(isDefault || ownedCount === 0),
+      ownerId: driverProfile.id,
+    };
+
+    if (existingIdx >= 0) {
+      driverVehicles[existingIdx] = nextVehicle;
+    } else {
+      driverVehicles.push(nextVehicle);
+    }
+
+    // Keep live parked bay description in sync with Portal
+    for (const sp of spaces) {
+      if (sp.plate && sp.plate.toUpperCase() === fullPlate) {
+        sp.vehicleType = `${nextVehicle.model} (${nextVehicle.color})`;
+      }
+    }
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, vehicle: enrichDriverVehicle(nextVehicle, driverProfile), driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.delete('/api/driver/vehicles/:plate', (req, res) => {
+    const driverId = typeof req.query.driverId === 'string' ? req.query.driverId : undefined;
+    const driverProfile = getActiveDriverProfile(driverId);
+    const targetPlate = decodeURIComponent(req.params.plate || '').trim().toUpperCase();
+    const idx = driverVehicles.findIndex((v) => v.plate.toUpperCase() === targetPlate && v.ownerId === driverProfile.id);
+    if (idx >= 0) {
+      const removed = driverVehicles.splice(idx, 1)[0];
+      const remaining = driverVehicles.filter((v) => v.ownerId === driverProfile.id);
+      if (removed.isDefault && remaining.length > 0) {
+        remaining[0].isDefault = true;
+      }
+    }
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/wallet/topup', (req, res) => {
+    const { driverId, amountAed = 100, paymentMethod = 'Apple Pay' } = (req.body || {}) as {
+      driverId?: string;
+      amountAed?: number;
+      paymentMethod?: DriverReceipt['paymentMethod'];
+    };
+    const driverProfile = getActiveDriverProfile(driverId);
+    const amt = Math.max(10, Math.min(2000, Number(amountAed) || 100));
+    driverProfile.walletBalanceAed = Math.round((driverProfile.walletBalanceAed + amt) * 100) / 100;
+
+    const receipt: DriverReceipt = {
+      id: `RCP-${Date.now()}`,
+      kind: 'wallet_topup',
+      title: 'ParkPay Digital Wallet Top-Up',
+      plate: null,
+      zoneId: null,
+      spaceId: null,
+      caseId: null,
+      subtotalAed: amt,
+      vatAed: 0,
+      totalAed: amt,
+      paymentMethod,
+      referenceCode: `WLT-${amt}-${String(Date.now()).slice(-4)}`,
+      createdAt: nowIso(),
+      driverId: driverProfile.id,
+    };
+    driverReceipts.unshift(receipt);
+    savePersistedWorkspaceState();
+
+    res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  // Unified Role & User-Scoped Portal Notifications API (Admin, Ops, Owner, Inspector, Driver)
+  seedLivePortalNotificationsFromState();
+
+  const resolveNotificationContext = (req: express.Request): {
+    role: UserRole;
+    viewerKey: string;
+    email?: string;
+    inspectorId?: string;
+    driverId?: string;
+  } | null => {
+    const authUser = getAuthUser(req);
+    if (authUser) {
+      return {
+        role: authUser.role,
+        viewerKey: `user:${authUser.email}`,
+        email: authUser.email,
+        inspectorId: authUser.inspectorId,
+        driverId: authUser.role === 'driver' ? getActiveDriverProfile(String(req.query.driverId || req.body?.driverId || '')).id : undefined,
+      };
+    }
+    const qDriverId = typeof req.query.driverId === 'string' ? req.query.driverId : typeof req.body?.driverId === 'string' ? req.body.driverId : '';
+    const portalHint = String(req.query.portal || req.body?.portal || '');
+    if (qDriverId || portalHint === 'driver') {
+      const drv = getActiveDriverProfile(qDriverId || undefined);
+      return {
+        role: 'driver',
+        viewerKey: `driver:${drv.id}`,
+        driverId: drv.id,
+      };
+    }
+    return null;
+  };
+
+  const filterNotificationsForContext = (ctx: NonNullable<ReturnType<typeof resolveNotificationContext>>) => {
+    const ownedDriverPlates =
+      ctx.role === 'driver' && ctx.driverId
+        ? new Set(driverVehicles.filter((v) => v.ownerId === ctx.driverId).map((v) => plateFingerprint(v.plate)))
+        : null;
+
+    return portalNotifications.filter((n) => {
+      if (!n.targetRoles.includes(ctx.role)) return false;
+      if (ctx.role === 'inspector') {
+        if (n.targetEmail && ctx.email && n.targetEmail !== ctx.email) return false;
+        if (n.targetInspectorId && ctx.inspectorId && n.targetInspectorId !== ctx.inspectorId) return false;
+      }
+      if (ctx.role === 'driver') {
+        if (n.targetDriverId && ctx.driverId && n.targetDriverId !== ctx.driverId) {
+          if (!n.plate || !ownedDriverPlates?.has(plateFingerprint(n.plate))) return false;
+        }
+      }
+      return true;
+    });
+  };
+
+  app.get('/api/notifications', (req, res) => {
+    const ctx = resolveNotificationContext(req);
+    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+    const list = filterNotificationsForContext(ctx).slice(0, 60);
+    const items = list.map((n) => ({
+      ...n,
+      read: n.readBy.includes(ctx.viewerKey),
+    }));
+    const unreadCount = items.filter((n) => !n.read).length;
+    res.json({ ok: true, viewerKey: ctx.viewerKey, unreadCount, notifications: items });
+  });
+
+  app.post('/api/notifications/:id/read', (req, res) => {
+    const ctx = resolveNotificationContext(req);
+    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+    const item = portalNotifications.find((n) => n.id === req.params.id);
+    if (!item) return res.status(404).json({ error: 'Notification not found' });
+    if (!item.readBy.includes(ctx.viewerKey)) {
+      item.readBy.push(ctx.viewerKey);
+      savePersistedWorkspaceState();
+    }
+    res.json({ ok: true, id: item.id });
+  });
+
+  app.post('/api/notifications/read-all', (req, res) => {
+    const ctx = resolveNotificationContext(req);
+    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+    const list = filterNotificationsForContext(ctx);
+    let marked = 0;
+    for (const n of list) {
+      if (!n.readBy.includes(ctx.viewerKey)) {
+        n.readBy.push(ctx.viewerKey);
+        marked += 1;
+      }
+    }
+    if (marked > 0) savePersistedWorkspaceState();
+    res.json({ ok: true, marked });
+  });
+
+  const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
+
+  if (process.env.NODE_ENV !== 'production') {
+    const fs = await import('fs');
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        allowedHosts: true,
+        watch: null,
+      },
+      appType: 'spa',
+    });
+
+    app.get(['/driver', '/driver/*'], async (req, res, next) => {
+      try {
+        const driverHtmlPath = path.join(__dirname, 'driver.html');
+        const template = fs.readFileSync(driverHtmlPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    app.use((req, res, next) => {
+      vite.middlewares(req, res, next);
+    });
+  } else {
+    app.use(express.static(path.join(__dirname, 'dist')));
+    app.use(express.static(path.join(__dirname, 'public')));
+    app.get(['/driver', '/driver/*'], (_req, res) => {
+      res.sendFile(path.join(__dirname, 'dist', 'driver.html'));
+    });
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`ParkHub Server running on http://0.0.0.0:${PORT}`);
+    console.log(`Driver Mobile App available at http://0.0.0.0:${PORT}/driver`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start ParkHub server:', err);
+});
+

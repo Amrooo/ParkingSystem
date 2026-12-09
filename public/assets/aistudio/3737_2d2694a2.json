@@ -1,0 +1,82 @@
+{
+  "data": {
+    "payload": {
+      "photos": [
+        {
+          "url": "https://s3.ru-6.storage.selcloud.ru/pms-rms-photos/rms-ajman-01/156c9a3f-a892-4e71-a3e0-74f4d01b78aa/photo-1.jpg",
+          "sha256": "3e474bc6bbb38685bbfb81097c6529fb434f21374026c1958f93355cc41a0828",
+          "viewType": "plate",
+          "sizeBytes": 443859,
+          "capturedAt": "2026-11-01T13:47:38.174161165Z",
+          "contentType": "image/jpeg",
+          "facesMasked": true
+        }
+      ],
+      "eventId": "156c9a3f-a892-4e71-a3e0-74f4d01b78aa",
+      "vehicle": {
+        "region": "SH",
+        "country": "AE",
+        "vehicleId": "156c9a3f-a892-4e71-a3e0-74f4d01b78aa",
+        "numberText": "493374",
+        "plateFormat": null,
+        "operatorText": "493374",
+        "vehicle_bbox": {
+          "corners": [
+            {
+              "lat": 55.7803701,
+              "lon": 37.710795
+            },
+            {
+              "lat": 55.7804051,
+              "lon": 37.7108331
+            },
+            {
+              "lat": 55.7804145,
+              "lon": 37.7108057
+            },
+            {
+              "lat": 55.7803796,
+              "lon": 37.7107675
+            }
+          ]
+        },
+        "identityStatus": "reliable"
+      },
+      "eventType": "violation_candidate",
+      "observedAt": "2026-11-01T13:47:38.174161165Z",
+      "provenance": "synthetic",
+      "encounterId": "abf8f9882b94587178e9a624c7e77f95",
+      "mapRevision": 1,
+      "territoryId": "moscow-pilot",
+      "qualityFlags": [],
+      "operatorReview": "confirmed",
+      "violationTypes": [
+        "wrong_parking",
+        "multi_slot_occupation"
+      ],
+      "slotObservations": [
+        {
+          "slotId": "PU_21",
+          "occupancy": "occupied",
+          "parkingState": "parked",
+          "bindingStatus": "reliable"
+        },
+        {
+          "slotId": "PU_20",
+          "occupancy": "occupied",
+          "parkingState": "parked",
+          "bindingStatus": "reliable"
+        }
+      ]
+    },
+    "occurredAt": "2026-11-01T13:49:12.799Z",
+    "messageType": "violation.submitted",
+    "correlationId": "156c9a3f-a892-4e71-a3e0-74f4d01b78aa",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "violation.submitted",
+  "chat_id": "abf8f9882b94587178e9a624c7e77f95",
+  "message_id": "violation.submitted:156c9a3f-a892-4e71-a3e0-74f4d01b78aa",
+  "channel_token": "[redacted]"
+}

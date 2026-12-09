@@ -1,0 +1,74 @@
+{
+  "data": {
+    "payload": {
+      "original": {
+        "photos": [
+          {
+            "url": "https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selstorage.ru/rms-ajman-01/09a02bff-8103-4b6a-acc3-6be2e44a010e/photo-1.jpg",
+            "sha256": "63c7565e0b80ee24c3f7495990715e69e39ec0414d5b87c7d6c23a0d29ff3380",
+            "viewType": "plate",
+            "sizeBytes": 490466,
+            "capturedAt": "2026-11-20T09:32:08.832531032Z",
+            "contentType": "image/jpeg",
+            "facesMasked": true
+          }
+        ],
+        "eventId": "19e3c8b2-4f0e-4bf9-9c29-78049cabea7e",
+        "vehicle": {
+          "region": "FU",
+          "country": "AE",
+          "vehicleId": "19e3c8b2-4f0e-4bf9-9c29-78049cabea7e",
+          "numberText": "F32680",
+          "plateFormat": null,
+          "vehicle_bbox": {
+            "corners": [
+              {
+                "lat": 55.7803265,
+                "lon": 37.7109617
+              },
+              {
+                "lat": 55.7803601,
+                "lon": 37.7109946
+              },
+              {
+                "lat": 55.780368,
+                "lon": 37.710969
+              },
+              {
+                "lat": 55.7803344,
+                "lon": 37.7109361
+              }
+            ]
+          },
+          "identityStatus": "reliable"
+        },
+        "eventType": "observation",
+        "observedAt": "2026-11-20T09:32:08.832531032Z",
+        "provenance": "synthetic",
+        "encounterId": "8a3c787c217841caf58b8745a2e98580",
+        "mapRevision": 1,
+        "territoryId": "moscow-pilot",
+        "qualityFlags": [],
+        "operatorReview": "confirmed",
+        "violationTypes": [],
+        "slotObservations": [
+          {
+            "slotId": "PU_16",
+            "occupancy": "occupied",
+            "parkingState": "parked",
+            "bindingStatus": "reliable"
+          }
+        ]
+      }
+    },
+    "occurredAt": "2026-11-20T09:33:59.261Z",
+    "messageType": "nonpayment.submitted",
+    "correlationId": "19e3c8b2-4f0e-4bf9-9c29-78049cabea7e",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "nonpayment.submitted",
+  "chat_id": "8a3c787c217841caf58b8745a2e98580",
+  "message_id": "nonpayment.submitted:19e3c8b2-4f0e-4bf9-9c29-78049cabea7e",
+  "channel_token": "[redacted]"
+}

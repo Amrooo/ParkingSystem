@@ -1,0 +1,20 @@
+{
+  "data": {
+    "payload": {
+      "errorCode": null,
+      "receivedAt": "2026-10-08T14:07:19.50694845Z",
+      "disposition": "stored",
+      "receivedMessageId": "97124ecf-02e4-4e9c-952c-27a9d322052b"
+    },
+    "occurredAt": "2026-10-08T14:07:19.50694845Z",
+    "causationId": "97124ecf-02e4-4e9c-952c-27a9d322052b",
+    "messageType": "delivery.receipt",
+    "correlationId": "5092aabe-c3cd-429e-a446-2ed0257d84ba",
+    "contractVersion": "1.0.0-draft.6",
+    "integrationClientId": "rms-ajman-01"
+  },
+  "text": "delivery.receipt",
+  "chat_id": "97124ecf-02e4-4e9c-952c-27a9d322052b",
+  "message_id": "delivery.receipt:97124ecf-02e4-4e9c-952c-27a9d322052b",
+  "channel_token": "[redacted]"
+}
