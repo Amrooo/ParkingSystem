@@ -475,27 +475,23 @@ export function DigitalTwinView({
 
   const findMatchingCaseForSpace = (sp?: ParkingSpace | null) => {
     if (!sp) return undefined;
-    const normSpacePlate = (sp.plate || '').replace(/\s+/g, '').toUpperCase();
+    const normSpacePlate = (sp.plate || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
     if (normSpacePlate) {
       const exactOpen = state.cases.find(
         (c) =>
           c.spaceId === sp.id &&
-          c.plate.replace(/\s+/g, '').toUpperCase() === normSpacePlate &&
+          c.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase() === normSpacePlate &&
           !['confirmed', 'rejected'].includes(c.stage)
       );
       if (exactOpen) return exactOpen;
-      const exactAny = state.cases.find(
+      // Never return a different vehicle's case on the same bay
+      return state.cases.find(
         (c) =>
           c.spaceId === sp.id &&
-          c.plate.replace(/\s+/g, '').toUpperCase() === normSpacePlate
+          c.plate.replace(/[^A-Z0-9]/gi, '').toUpperCase() === normSpacePlate
       );
-      if (exactAny) return exactAny;
     }
-    return (
-      state.cases.find(
-        (c) => c.spaceId === sp.id && !['confirmed', 'rejected'].includes(c.stage)
-      ) || state.cases.find((c) => c.spaceId === sp.id)
-    );
+    return undefined;
   };
 
   const linkedCase = findMatchingCaseForSpace(selectedSpace);
@@ -650,7 +646,7 @@ export function DigitalTwinView({
   };
 
   const selectedProfile = selectedSpace
-    ? getVehicleProfileForSpace(selectedSpace, linkedCase)
+    ? getVehicleProfileForSpace(selectedSpace, linkedCase, state.registeredVehicles, state.cases)
     : null;
 
   const is3d = mapLayer === 'twin_3d';
@@ -2835,6 +2831,8 @@ export function DigitalTwinView({
             space={popupSpace}
             zone={popupZone}
             linkedCase={popupCase}
+            registeredVehicles={state.registeredVehicles}
+            allCases={state.cases}
             lang={lang}
             onClose={() => setPopupSpaceId(null)}
             onDispatchRobot={(spaceId) => {

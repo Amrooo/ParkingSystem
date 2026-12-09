@@ -16,7 +16,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import type { InspectionCase, ParkingSpace, ParkingZone } from '../types/parkingHub';
+import type { InspectionCase, ParkingSpace, ParkingZone, RegisteredVehicleRecord } from '../types/parkingHub';
 import { TRANSLATIONS, isRtlLanguage, pickLang, type Language } from '../i18n/translations';
 import { SpaceStatusLabel } from './StatusText';
 
@@ -701,7 +701,9 @@ const KNOWN_PROFILES: Record<
 
 export function getVehicleProfileForSpace(
   space: ParkingSpace,
-  linkedCase?: InspectionCase | null
+  linkedCase?: InspectionCase | null,
+  registeredVehicles?: RegisteredVehicleRecord[],
+  allCases?: InspectionCase[]
 ): VehicleIntelligenceProfile {
   const parsed = parseUaePlate(space.plate);
   const codeSuffixEn = parsed.categoryOrCode ? ` · Code ${parsed.categoryOrCode}` : '';
@@ -730,110 +732,128 @@ export function getVehicleProfileForSpace(
       ? `أبوظبي${catSuffixAr} (اللوحة الحمراء)`
       : `${parsed.emirateNameAr}${codeSuffixAr}`;
 
-  // Only inherit linkedCase's photo if linkedCase matches the same vehicle plate
+  const normPlate = (p: string) => p.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  const spacePlateKey = space.plate ? normPlate(space.plate) : '';
+
   const caseMatchesPlate =
     Boolean(linkedCase) &&
-    Boolean(space.plate) &&
-    linkedCase!.plate.replace(/\s+/g, '').toUpperCase() ===
-      space.plate!.replace(/\s+/g, '').toUpperCase();
-  const matchedCasePhoto = caseMatchesPlate ? linkedCase?.initialObservation?.imageUrl : undefined;
+    Boolean(spacePlateKey) &&
+    normPlate(linkedCase!.plate) === spacePlateKey;
+  const matchedCasePhoto = caseMatchesPlate
+    ? linkedCase?.repeatObservation?.imageUrl || linkedCase?.initialObservation?.imageUrl
+    : undefined;
 
-  const known =
-    (space.plate ? KNOWN_PROFILES[space.plate] : undefined) ||
-    KNOWN_PROFILES[parsed.raw];
-  if (known) {
-    const hasCustomCvVehicle =
-      space.vehicleType && !/^UAE\s*\([A-Z]+\)$/i.test(space.vehicleType.trim());
+  const realPhotoUrl = (() => {
+    const localFirst =
+      space.photoUrl?.startsWith('data:image/')
+        ? space.photoUrl
+        : matchedCasePhoto?.startsWith('data:image/')
+          ? matchedCasePhoto
+          : space.photoUrl || matchedCasePhoto || '';
+    if (
+      !localFirst ||
+      /(violation_evidence_|anpr_camera_feed_|robot_patrol_feed_|mobile_anpr_patrol_)/i.test(localFirst)
+    ) {
+      return '';
+    }
+    return localFirst;
+  })();
+
+  const isViolation = space.status === 'violation';
+  const hasCase = Boolean(linkedCase && caseMatchesPlate) || space.status === 'awaiting_review';
+  const realUnpaidFinesCount =
+    spacePlateKey && Array.isArray(allCases)
+      ? allCases.filter(
+          (c) =>
+            normPlate(c.plate) === spacePlateKey &&
+            c.stage !== 'rejected' &&
+            (!c.settlementStatus || c.settlementStatus === 'unpaid')
+        ).length
+      : linkedCase && caseMatchesPlate && linkedCase.stage !== 'rejected' && (!linkedCase.settlementStatus || linkedCase.settlementStatus === 'unpaid')
+        ? 1
+        : 0;
+
+  // 1. Unified Real Customer Database Match (ALWAYS takes priority — zero fake/hardcoded overrides!)
+  const registered =
+    spacePlateKey && Array.isArray(registeredVehicles)
+      ? registeredVehicles.find((rv) => normPlate(rv.plate) === spacePlateKey)
+      : undefined;
+
+  if (registered) {
     return {
-      ...known,
-      vehicleMakeModel: hasCustomCvVehicle ? space.vehicleType! : known.vehicleMakeModel,
-      photoUrl: space.photoUrl || matchedCasePhoto || known.photoUrl,
+      ownerNameEn: registered.ownerNameEn,
+      ownerNameAr: registered.ownerNameAr,
+      trafficFileNo: registered.ownerId || `CUST-${parsed.shortCode}`,
       emirateLabelEn,
       emirateLabelAr,
-      securityStatus:
-        space.status === 'violation'
-          ? 'WANTED'
-          : linkedCase || space.status === 'awaiting_review'
-          ? known.securityStatus === 'WANTED'
-            ? 'WANTED'
-            : 'ACTIVE_CASE'
-          : known.securityStatus,
+      vehicleMakeModel: registered.model || registered.vehicleType || space.vehicleType || 'Registered Vehicle',
+      vehicleColorEn: registered.color || '—',
+      vehicleColorAr: registered.color || '—',
+      vehicleYear: new Date().getFullYear(),
+      securityStatus: isViolation ? 'WANTED' : hasCase ? 'ACTIVE_CASE' : 'CLEAR',
+      warrantTitleEn: isViolation
+        ? 'ENFORCEMENT ALERT · Active Violation'
+        : hasCase
+          ? 'Compliance Case Under Review'
+          : 'Registered Customer · Record Clear',
+      warrantTitleAr: isViolation
+        ? 'تنبيه مخالفة · مخالفة وقوف نشطة'
+        : hasCase
+          ? 'حالة امتثال قيد المراجعة'
+          : 'عميل مسجل · السجل سليم',
+      warrantDetailEn: isViolation
+        ? `Confirmed non-compliance in Slot ${space.code} (${registered.ownerNameEn}).`
+        : hasCase
+          ? `Observed in Slot ${space.code} (${space.paymentStatus}) · Customer ID ${registered.ownerId}.`
+          : `Verified registered customer vehicle (${registered.category}) in Slot ${space.code}.`,
+      warrantDetailAr: isViolation
+        ? `مخالفة مؤكدة في الموقف ${space.code} (${registered.ownerNameAr}).`
+        : hasCase
+          ? `مرصود في الموقف ${space.code} (${space.paymentStatus}) · رقم العميل ${registered.ownerId}.`
+          : `مركبة عميل مسجل (${registered.category}) في الموقف ${space.code}.`,
+      unpaidFinesCount: Math.max(registered.unpaidFinesCount, realUnpaidFinesCount),
+      blackPoints: 0,
+      photoUrl: realPhotoUrl,
     };
   }
 
-  // Dynamic fallback for simulated or live external arrivals
-  const isViolation = space.status === 'violation';
-  const hasCase = Boolean(linkedCase) || space.status === 'awaiting_review';
-  const digitsOnly = parsed.number.replace(/\s+/g, '');
+  // 2. Unregistered / External Vehicle (show ONLY real observed telemetry — no invented fake names or fake fines!)
+  const hasRealVehicleType =
+    space.vehicleType && !/^UAE\s*\([A-Z]+\)$/i.test(space.vehicleType.trim());
   return {
-    ownerNameEn:
-      parsed.emirate === 'ABU_DHABI'
-        ? 'Sultan Mubarak Al Ameri'
-        : parsed.emirate === 'RAS_AL_KHAIMAH'
-          ? 'Rashid Salem Al Qasimi'
-          : parsed.emirate === 'FUJAIRAH'
-            ? 'Saeed Hamad Al Sharqi'
-            : parsed.emirate === 'AJMAN'
-              ? 'Hamdan Rashid Al Nuaimi'
-              : parsed.emirate === 'SHARJAH'
-                ? 'Khalid Sultan Al Qasimi'
-                : parsed.emirate === 'UMM_AL_QUWAIN'
-                  ? 'Nasser Abdullah Al Mualla'
-                  : 'Marwan Juma Al Maktoum',
-    ownerNameAr:
-      parsed.emirate === 'ABU_DHABI'
-        ? 'سلطان مبارك العامري'
-        : parsed.emirate === 'RAS_AL_KHAIMAH'
-          ? 'راشد سالم القاسمي'
-          : parsed.emirate === 'FUJAIRAH'
-            ? 'سعيد حمد الشرقي'
-            : parsed.emirate === 'AJMAN'
-              ? 'حمدان راشد النعيمي'
-              : parsed.emirate === 'SHARJAH'
-                ? 'خالد سلطان القاسمي'
-                : parsed.emirate === 'UMM_AL_QUWAIN'
-                  ? 'ناصر عبدالله المعلا'
-                  : 'مروان جمعة آل مكتوم',
-    trafficFileNo: `TF-${parsed.shortCode}-55${digitsOnly}`,
+    ownerNameEn: 'Unregistered Customer (Walk-In / External)',
+    ownerNameAr: 'مركبة غير مسجلة في تطبيق العميل',
+    trafficFileNo: space.sourceId ? `SRC-${space.sourceId}` : `UNREG-${parsed.shortCode || 'UAE'}`,
     emirateLabelEn,
     emirateLabelAr,
-    vehicleMakeModel: space.vehicleType || 'Detected UAE Vehicle',
-    vehicleColorEn: 'Pearl White Metallic',
-    vehicleColorAr: 'أبيض لؤلؤي',
-    vehicleYear: 2025,
+    vehicleMakeModel: hasRealVehicleType ? space.vehicleType! : `Observed Vehicle (${emirateLabelEn})`,
+    vehicleColorEn: 'Not recorded',
+    vehicleColorAr: 'غير مسجل',
+    vehicleYear: new Date().getFullYear(),
     securityStatus: isViolation ? 'WANTED' : hasCase ? 'ACTIVE_CASE' : 'CLEAR',
     warrantTitleEn: isViolation
-      ? 'WANTED / ENFORCEMENT ALERT · Unpaid Bay Violation'
+      ? 'ENFORCEMENT ALERT · Bay Violation'
       : hasCase
-      ? 'Active Compliance Case Under Grace Review'
-      : 'Security & Traffic Record Clear',
+        ? 'Active Compliance Case Under Review'
+        : 'Observed Vehicle · No Open Violation',
     warrantTitleAr: isViolation
-      ? 'تنبيه ضبط مروري · مخالفة وقوف مؤكدة'
+      ? 'تنبيه مخالفة · مخالفة وقوف'
       : hasCase
-      ? 'حالة امتثال نشطة قيد المراجعة خلال فترة المهلة'
-      : 'السجل الأمني والمروري سليم بالكامل',
+        ? 'حالة امتثال نشطة قيد المراجعة'
+        : 'مركبة مرصودة · لا توجد مخالفات',
     warrantDetailEn: isViolation
-      ? `Confirmed non-compliance in Slot ${space.code}. Available for immediate patrol robot dispatch.`
+      ? `Non-compliance flagged in Slot ${space.code} (${space.sourceSystem}).`
       : hasCase
-      ? `Observed in Slot ${space.code} (${space.paymentStatus}). Automated grace check in progress.`
-      : `Verified registration and active parking entitlement in Slot ${space.code}.`,
+        ? `Observed in Slot ${space.code} (${space.paymentStatus}) via ${space.sourceSystem}.`
+        : `Observed in Slot ${space.code} (${space.paymentStatus}) via ${space.sourceSystem}.`,
     warrantDetailAr: isViolation
-      ? `تم تأكيد عدم الامتثال في الموقف ${space.code}. متاح لتوجيه روبوت الدورية فوراً.`
+      ? `تم رصد مخالفة في الموقف ${space.code} عبر ${space.sourceSystem}.`
       : hasCase
-      ? `مرصود في الموقف ${space.code} (${space.paymentStatus}). فحص المهلة الذكي قيد التنفيذ.`
-      : `ترخيص المركبة ساري وجلسة الوقوف فعالة في الموقف ${space.code}.`,
-    unpaidFinesCount: isViolation ? 2 : hasCase ? 1 : 0,
-    blackPoints: isViolation ? 4 : 0,
-    photoUrl: (() => {
-      const candidate = space.photoUrl || matchedCasePhoto || '';
-      if (
-        !candidate ||
-        /(violation_evidence_|anpr_camera_feed_|robot_patrol_feed_|mobile_anpr_patrol_)/i.test(candidate)
-      ) {
-        return '';
-      }
-      return candidate;
-    })(),
+        ? `مرصود في الموقف ${space.code} (${space.paymentStatus}) عبر ${space.sourceSystem}.`
+        : `مرصود في الموقف ${space.code} (${space.paymentStatus}) عبر ${space.sourceSystem}.`,
+    unpaidFinesCount: realUnpaidFinesCount,
+    blackPoints: 0,
+    photoUrl: realPhotoUrl,
   };
 }
 
@@ -841,6 +861,8 @@ export function SlotVehicleProfileModal({
   space,
   zone,
   linkedCase,
+  registeredVehicles,
+  allCases,
   lang,
   onClose,
   onDispatchRobot,
@@ -851,6 +873,8 @@ export function SlotVehicleProfileModal({
   space: ParkingSpace;
   zone?: ParkingZone;
   linkedCase?: InspectionCase | null;
+  registeredVehicles?: RegisteredVehicleRecord[];
+  allCases?: InspectionCase[];
   lang: Language;
   onClose: () => void;
   onDispatchRobot: (spaceId: string) => void;
@@ -865,7 +889,9 @@ export function SlotVehicleProfileModal({
   const [securityVerified, setSecurityVerified] = useState(false);
 
   const isOccupied = space.status !== 'free' && Boolean(space.plate);
-  const profile = isOccupied ? getVehicleProfileForSpace(space, linkedCase) : null;
+  const profile = isOccupied
+    ? getVehicleProfileForSpace(space, linkedCase, registeredVehicles, allCases)
+    : null;
   const confPct = space.confidence <= 1 ? space.confidence * 100 : space.confidence;
 
   useEffect(() => {

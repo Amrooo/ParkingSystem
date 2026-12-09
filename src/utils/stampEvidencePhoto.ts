@@ -10,6 +10,8 @@ export interface EvidenceStampMeta {
 /**
  * Permanently burns an official enforcement evidence watermark bar onto a captured/uploaded
  * vehicle photo (Parking Area ID, Zone ID, Slot ID, Inspector ID, Plate, and Date/Time).
+ * Automatically adapts between 2-row (landscape) and 3-row stacked (portrait/narrow) layouts
+ * using measured text widths so text NEVER overlaps on any aspect ratio.
  */
 export async function stampEvidencePhoto(
   sourceDataUrl: string,
@@ -23,9 +25,9 @@ export async function stampEvidencePhoto(
     const img = new Image();
     img.onload = () => {
       try {
-        const maxEdge = 1440;
+        const maxEdge = 1024;
         const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(480, Math.round((img.width || 960) * scale));
+        const w = Math.max(360, Math.round((img.width || 960) * scale));
         const h = Math.max(320, Math.round((img.height || 640) * scale));
 
         const canvas = document.createElement('canvas');
@@ -39,24 +41,6 @@ export async function stampEvidencePhoto(
 
         ctx.drawImage(img, 0, 0, w, h);
 
-        // Calculate proportional typography and footer height
-        const barH = Math.max(66, Math.round(h * 0.13));
-        const padX = Math.max(14, Math.round(w * 0.022));
-        const fontMain = Math.max(13, Math.round(barH * 0.25));
-        const fontSub = Math.max(11, Math.round(barH * 0.21));
-
-        // High-contrast dark evidence footer strip
-        const grad = ctx.createLinearGradient(0, h - barH - 12, 0, h);
-        grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
-        grad.addColorStop(0.18, 'rgba(15, 23, 42, 0.86)');
-        grad.addColorStop(1, 'rgba(2, 6, 23, 0.94)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, h - barH - 12, w, barH + 12);
-
-        // Crisp accent top hairline
-        ctx.fillStyle = '#38BDF8';
-        ctx.fillRect(0, h - barH, w, 2);
-
         const dt = meta.timestampIso ? new Date(meta.timestampIso) : new Date();
         const pad2 = (n: number) => String(n).padStart(2, '0');
         const dateTimeStr = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}:${pad2(dt.getSeconds())}`;
@@ -67,34 +51,87 @@ export async function stampEvidencePhoto(
         const inspectorLabel = (meta.inspectorId || 'INS-01').toUpperCase();
         const plateLabel = meta.plate?.trim() ? meta.plate.trim().toUpperCase() : 'UNSPECIFIED';
 
-        // Row 1 (Left): Parking ID, Zone, Slot ID
-        ctx.font = `700 ${fontMain}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.fillStyle = '#F8FAFC';
+        const padX = Math.max(12, Math.round(w * 0.025));
+        const availW = Math.max(120, w - padX * 2);
+
+        // Size fonts primarily off width so portrait photos never overflow horizontally
+        const baseFont = Math.max(11, Math.min(20, Math.round(w * 0.024)));
+        const subFont = Math.max(10, Math.min(17, Math.round(baseFont * 0.86)));
+
+        const row1Left = `PARKING: ${areaLabel} (${zoneLabel})  |  SLOT: ${slotLabel}`;
+        const row1Right = `PLATE: ${plateLabel}`;
+        const row2Left = `INSPECTOR: ${inspectorLabel}  |  SAAED VERIFIED`;
+        const row2Right = `DATE/TIME: ${dateTimeStr}`;
+
+        ctx.font = `700 ${baseFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        const r1Needed = ctx.measureText(row1Left).width + ctx.measureText(row1Right).width + 20;
+        ctx.font = `600 ${subFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        const r2Needed = ctx.measureText(row2Left).width + ctx.measureText(row2Right).width + 20;
+
+        const useStacked = r1Needed > availW || r2Needed > availW;
+        const lineGap = Math.round(baseFont * 1.45);
+        const barH = useStacked
+          ? Math.max(74, Math.round(lineGap * 3 + 18))
+          : Math.max(58, Math.round(lineGap * 2 + 18));
+
+        // High-contrast dark evidence footer strip
+        const grad = ctx.createLinearGradient(0, h - barH - 12, 0, h);
+        grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+        grad.addColorStop(0.18, 'rgba(15, 23, 42, 0.88)');
+        grad.addColorStop(1, 'rgba(2, 6, 23, 0.96)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, h - barH - 12, w, barH + 12);
+
+        // Crisp accent top hairline
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(0, h - barH, w, 2);
+
         ctx.textBaseline = 'middle';
-        ctx.textAlign = 'left';
-        ctx.fillText(
-          `PARKING: ${areaLabel} (${zoneLabel})   |   SLOT: ${slotLabel}`,
-          padX,
-          h - barH * 0.66
-        );
 
-        // Row 1 (Right): Official Badge + Plate
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#FDE047';
-        ctx.fillText(`PLATE: ${plateLabel}`, w - padX, h - barH * 0.66);
+        if (useStacked) {
+          // Portrait / narrow layout: 3 clean left-aligned rows — zero horizontal overlap possible
+          const stackMain = Math.max(10, Math.min(baseFont, Math.round(w * 0.028)));
+          const stackSub = Math.max(9.5, Math.round(stackMain * 0.88));
+          const y1 = h - barH + Math.round(barH * 0.22);
+          const y2 = h - barH + Math.round(barH * 0.52);
+          const y3 = h - barH + Math.round(barH * 0.82);
 
-        // Row 2 (Left): Inspector ID
-        ctx.font = `600 ${fontSub}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#BAE6FD';
-        ctx.fillText(`INSPECTOR ID: ${inspectorLabel}   |   SAAED VERIFIED EVIDENCE`, padX, h - barH * 0.28);
+          ctx.textAlign = 'left';
+          ctx.font = `700 ${stackMain}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillText(`PARKING: ${areaLabel} (${zoneLabel})  |  SLOT: ${slotLabel}`, padX, y1, availW);
 
-        // Row 2 (Right): Date & Time
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#E2E8F0';
-        ctx.fillText(`DATE/TIME: ${dateTimeStr}`, w - padX, h - barH * 0.28);
+          ctx.fillStyle = '#FDE047';
+          ctx.fillText(`PLATE: ${plateLabel}  |  INSPECTOR: ${inspectorLabel}`, padX, y2, availW);
 
-        resolve(canvas.toDataURL('image/jpeg', 0.9));
+          ctx.font = `600 ${stackSub}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.fillStyle = '#BAE6FD';
+          ctx.fillText(`DATE/TIME: ${dateTimeStr}  |  SAAED VERIFIED`, padX, y3, availW);
+        } else {
+          // Landscape layout: 2 clean rows with guaranteed gap between left & right columns
+          const y1 = h - barH + Math.round(barH * 0.34);
+          const y2 = h - barH + Math.round(barH * 0.72);
+
+          ctx.font = `700 ${baseFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillText(row1Left, padX, y1, availW * 0.66);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#FDE047';
+          ctx.fillText(row1Right, w - padX, y1, availW * 0.32);
+
+          ctx.font = `600 ${subFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#BAE6FD';
+          ctx.fillText(row2Left, padX, y2, availW * 0.58);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#E2E8F0';
+          ctx.fillText(row2Right, w - padX, y2, availW * 0.40);
+        }
+
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
       } catch {
         resolve(sourceDataUrl);
       }

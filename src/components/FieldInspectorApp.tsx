@@ -180,12 +180,47 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [closePhoto, setClosePhoto] = useState<string>('');
 
   // Structured UAE plate check & ANPR scan state (starts clean — zero dummy plate data)
-  const [plateEmirate, setPlateEmirate] = useState<EmirateShortCode>('AD');
-  const [plateCode, setPlateCode] = useState('');
-  const [plateNumber, setPlateNumber] = useState('');
+  const [plateEmirate, setPlateEmirate] = useState<EmirateShortCode>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
+      return saved.plateEmirate || 'AD';
+    } catch {
+      return 'AD';
+    }
+  });
+  const [plateCode, setPlateCode] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
+      return typeof saved.plateCode === 'string' ? saved.plateCode : '';
+    } catch {
+      return '';
+    }
+  });
+  const [plateNumber, setPlateNumber] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
+      return typeof saved.plateNumber === 'string' ? saved.plateNumber : '';
+    } catch {
+      return '';
+    }
+  });
   const [plateCategory, setPlateCategory] = useState('Private');
-  const [checkZoneId, setCheckZoneId] = useState('');
-  const [checkSpaceId, setCheckSpaceId] = useState('');
+  const [checkZoneId, setCheckZoneId] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
+      return typeof saved.checkZoneId === 'string' ? saved.checkZoneId : '';
+    } catch {
+      return '';
+    }
+  });
+  const [checkSpaceId, setCheckSpaceId] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
+      return typeof saved.checkSpaceId === 'string' ? saved.checkSpaceId : '';
+    } catch {
+      return '';
+    }
+  });
   const [checkSpaceType, setCheckSpaceType] = useState<'Standard' | 'POD' | 'EV' | 'Restricted'>('Standard');
   const [scanDetails, setScanDetails] = useState<PlateScanResult | null>(null);
   const [checkResult, setCheckResult] = useState<any | null>(null);
@@ -207,6 +242,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [inquiryModalOpen, setInquiryModalOpen] = useState<boolean>(false);
   const [archiveSearchPrefill, setArchiveSearchPrefill] = useState<string>('');
   const [scannerResetKey, setScannerResetKey] = useState<number>(0);
+  const [logFilter, setLogFilter] = useState<'all' | 'approved' | 'rejected' | 'pending' | 'tasks'>('all');
 
   const saveVehicleArchiveRecord = useCallback(
     (entry: Omit<InspectedVehicleRecord, 'id' | 'inspectedAt'> & { id?: string; inspectedAt?: string }) => {
@@ -450,22 +486,42 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     }
   }, [checkSpaceType]);
 
-  // Live SSE sync so dispatches, returned cases, bay statuses & customer payments update automatically
+  // Persist active inspection draft in sessionStorage so tablet/mobile OS camera switches never lose state
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
-    let timer: number | null = null;
+    try {
+      window.sessionStorage.setItem(
+        'saaed_inspector_draft_v1',
+        JSON.stringify({ plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId]);
+
+  // Single debounced SSE sync + 20s fallback poll (eliminates duplicate reload storms during camera/upload)
+  useEffect(() => {
+    void loadFieldState();
+    const pollTimer = window.setInterval(() => {
+      if (!vehicleCamOpen) void loadFieldState();
+    }, 20000);
+    if (typeof EventSource === 'undefined') {
+      return () => window.clearInterval(pollTimer);
+    }
+    let debounceTimer: number | null = null;
     const es = new EventSource('/api/hub/stream');
     es.onmessage = () => {
-      if (timer) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
+      if (vehicleCamOpen) return;
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
         void loadFieldState();
-      }, 900);
+      }, 1200);
     };
     return () => {
-      if (timer) window.clearTimeout(timer);
+      window.clearInterval(pollTimer);
+      if (debounceTimer) window.clearTimeout(debounceTimer);
       es.close();
     };
-  }, [loadFieldState]);
+  }, [loadFieldState, vehicleCamOpen]);
 
   // Keep selected bay aligned with the real spaces inside the active zone
   useEffect(() => {
@@ -484,24 +540,6 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       return '';
     });
   }, [checkZoneId, spacesInSelectedZone]);
-
-  useEffect(() => {
-    loadFieldState();
-    const timer = window.setInterval(loadFieldState, 15000);
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/hub/stream');
-      es.onmessage = () => {
-        void loadFieldState();
-      };
-    } catch {
-      // fallback polling remains active
-    }
-    return () => {
-      window.clearInterval(timer);
-      es?.close();
-    };
-  }, [loadFieldState]);
 
   const runPlateComplianceCheck = useCallback(
     async (
@@ -523,7 +561,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             spaceType: opts?.spaceType || checkSpaceType,
             inspector: user.fullName,
             openFollowUp: Boolean(opts?.openFollowUp),
-            initialPhotoUrl: opts?.openFollowUp && effectivePhoto ? effectivePhoto : undefined,
+            initialPhotoUrl: effectivePhoto || undefined,
           }),
         });
         const data = await res.json();
@@ -2880,123 +2918,236 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             </div>
           )}
 
-          {/* ===================== TAB 3: CLOSED SHIFT HISTORY & LIVE CITATIONS ===================== */}
-          {tab === 'history' && (
-            <div className="space-y-4">
-              <div>
-                <h1 className="text-lg font-extrabold text-[#0F2942] dark:text-white">
-                  {pickLang(lang, { en: 'Shift Activity & Live Citations', ar: 'سجل المناوبة والمخالفات الصادرة' })}
-                </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {myHistory.length} {pickLang(lang, { en: 'closed tasks', ar: 'مهام مغلقة' })} ·{' '}
-                  {recentCitations.length} {pickLang(lang, { en: 'field citations synced live', ar: 'مخالفات ميدانية متزامنة' })}
-                </p>
-              </div>
+          {/* ===================== TAB 5: SHIFT LOG — APPROVED, REJECTED & PENDING VIOLATIONS ===================== */}
+          {tab === 'history' && (() => {
+            const approvedCitations = recentCitations.filter((c) => c.stage === 'confirmed');
+            const rejectedCitations = recentCitations.filter((c) => c.stage === 'rejected');
+            const pendingCitations = recentCitations.filter(
+              (c) => c.stage !== 'confirmed' && c.stage !== 'rejected'
+            );
+            const visibleCitations =
+              logFilter === 'approved'
+                ? approvedCitations
+                : logFilter === 'rejected'
+                  ? rejectedCitations
+                  : logFilter === 'pending'
+                    ? pendingCitations
+                    : logFilter === 'tasks'
+                      ? []
+                      : recentCitations;
+            const showTasks = logFilter === 'all' || logFilter === 'tasks';
 
-              {/* Real Field Citations Synced with Operations & Customer App */}
-              {recentCitations.length > 0 && (
-                <div className="space-y-2.5">
-                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                    {pickLang(lang, { en: 'Field Citations (Live Customer Settlement Status)', ar: 'المخالفات الميدانية (حالة السداد المباشرة)' })}
+            return (
+              <div className="space-y-4">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
+                  <div>
+                    <h1 className="text-lg font-extrabold text-[#0F2942] dark:text-white">
+                      {pickLang(lang, {
+                        en: 'Shift Log & Operations Audit Decisions',
+                        ar: 'سجل المناوبة وقرارات تدقيق العمليات',
+                      })}
+                    </h1>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      {approvedCitations.length} {pickLang(lang, { en: 'approved', ar: 'معتمدة' })} ·{' '}
+                      {rejectedCitations.length} {pickLang(lang, { en: 'rejected', ar: 'مرفوضة' })} ·{' '}
+                      {pendingCitations.length} {pickLang(lang, { en: 'under review', ar: 'قيد المراجعة' })} ·{' '}
+                      {myHistory.length} {pickLang(lang, { en: 'closed tasks', ar: 'مهام مغلقة' })}
+                    </p>
                   </div>
-                  {recentCitations.map((c) => {
-                    const settled = c.settlementStatus && c.settlementStatus !== 'unpaid';
-                    return (
-                      <div
-                        key={c.id}
-                        className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-2"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-2 font-mono">
-                            <span className="font-extrabold text-[#0054A6] dark:text-sky-400">{c.id}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-extrabold text-slate-900 dark:text-white">{c.plate}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-slate-500">
-                              {c.zoneId} / {c.spaceId}
-                            </span>
-                          </div>
+
+                  {/* Filter Tabs: All | Approved | Rejected | Under Review | Closed Tasks */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                    {(
+                      [
+                        ['all', pickLang(lang, { en: 'All', ar: 'الكل' }), recentCitations.length + myHistory.length],
+                        ['approved', pickLang(lang, { en: 'Approved / Confirmed', ar: 'معتمدة من العمليات' }), approvedCitations.length],
+                        ['rejected', pickLang(lang, { en: 'Rejected Cases', ar: 'المخالفات المرفوضة' }), rejectedCitations.length],
+                        ['pending', pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' }), pendingCitations.length],
+                        ['tasks', pickLang(lang, { en: 'Closed Tasks', ar: 'المهام المغلقة' }), myHistory.length],
+                      ] as Array<['all' | 'approved' | 'rejected' | 'pending' | 'tasks', string, number]>
+                    ).map(([key, label, count]) => {
+                      const active = logFilter === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setLogFilter(key)}
+                          className={`min-h-[36px] px-3 rounded-xl text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                            active
+                              ? key === 'approved'
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : key === 'rejected'
+                                  ? 'bg-slate-700 text-white shadow-xs'
+                                  : key === 'pending'
+                                    ? 'bg-amber-600 text-white shadow-xs'
+                                    : 'bg-[#0054A6] text-white shadow-xs'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          <span>{label}</span>
                           <span
-                            className={`text-xs font-extrabold font-mono tabular-nums ${
-                              settled
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
+                            className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
                             }`}
                           >
-                            AED {c.fineAed} ·{' '}
-                            {c.stage === 'disputed'
-                              ? 'Disputed'
-                              : settled
-                                ? c.settlementStatus === 'waived'
-                                  ? 'Waived'
-                                  : 'Paid'
-                                : 'Unpaid'}
+                            {count}
                           </span>
-                        </div>
-                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          {c.violationType}
-                          {c.notes ? ` · ${c.notes}` : ''}
-                        </div>
-                        {c.initialObservation?.imageUrl && (
-                          <img
-                            src={c.initialObservation.imageUrl}
-                            alt={`Evidence ${c.id}`}
-                            className="w-full max-h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Closed Dispatched Tasks */}
-              {myHistory.length === 0 && recentCitations.length === 0 ? (
-                <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200/80 dark:border-slate-800 text-xs text-slate-500">
-                  {pickLang(lang, { en: 'No completed tasks or field citations yet today.', ar: 'لا توجد مهام مغلقة أو مخالفات ميدانية بعد اليوم.' })}
-                </div>
-              ) : myHistory.length > 0 ? (
-                <div className="space-y-2.5">
-                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                    {pickLang(lang, { en: 'Closed Operations Tasks', ar: 'مهام العمليات المغلقة' })}
+                        </button>
+                      );
+                    })}
                   </div>
-                  {myHistory.map((item) => (
-                    <div
-                      key={item.id}
-                      className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 font-mono">
-                          <span className="font-bold text-[#0054A6] dark:text-sky-400">{item.id}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-emerald-700 dark:text-emerald-400 font-bold capitalize">
-                            {(item.outcome || 'resolved').replace('_', ' ')}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-mono tabular-nums text-slate-400 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          <span>{item.closedAt ? new Date(item.closedAt).toLocaleTimeString() : ''}</span>
-                        </span>
-                      </div>
-                      <div className="text-sm font-bold text-slate-900 dark:text-white">
-                        {isRtl ? item.titleAr : item.title}
-                      </div>
-                      {item.closeNote && (
-                        <p className="text-xs text-slate-600 dark:text-slate-400">{item.closeNote}</p>
-                      )}
-                      {item.closePhotoUrl && (
-                        <img
-                          src={item.closePhotoUrl}
-                          alt="Site closure proof"
-                          className="w-full h-36 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
-                        />
-                      )}
-                    </div>
-                  ))}
                 </div>
-              ) : null}
-            </div>
-          )}
+
+                {/* Responsive Grid of Field Citations (Approved / Rejected / Under Review) */}
+                {visibleCitations.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {visibleCitations.map((c) => {
+                      const isRejected = c.stage === 'rejected';
+                      const isApproved = c.stage === 'confirmed';
+                      const settled = c.settlementStatus && c.settlementStatus !== 'unpaid';
+                      return (
+                        <div
+                          key={c.id}
+                          className={`bg-white dark:bg-slate-900 rounded-2xl p-4 border space-y-2.5 shadow-2xs ${
+                            isRejected
+                              ? 'border-slate-300 dark:border-slate-700'
+                              : isApproved
+                                ? 'border-emerald-200/90 dark:border-emerald-800/70'
+                                : 'border-amber-200/90 dark:border-amber-800/70'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2 font-mono">
+                              <span className="font-extrabold text-[#0054A6] dark:text-sky-400">{c.id}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-extrabold text-slate-900 dark:text-white">{c.plate}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-slate-500">
+                                {c.zoneId} / {c.spaceId}
+                              </span>
+                            </div>
+
+                            {isRejected ? (
+                              <span className="px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-extrabold">
+                                {pickLang(lang, { en: 'Rejected Violation', ar: 'مخالفة مرفوضة' })}
+                              </span>
+                            ) : isApproved ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-extrabold font-mono tabular-nums">
+                                <span>{pickLang(lang, { en: 'Approved', ar: 'معتمدة' })}</span>
+                                <span>·</span>
+                                <span>AED {c.fineAed}</span>
+                                <span>·</span>
+                                <span>
+                                  {settled
+                                    ? c.settlementStatus === 'waived'
+                                      ? pickLang(lang, { en: 'Waived', ar: 'معفاة' })
+                                      : pickLang(lang, { en: 'Paid', ar: 'مدفوعة' })
+                                    : pickLang(lang, { en: 'Unpaid', ar: 'غير مدفوعة' })}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-extrabold font-mono tabular-nums">
+                                <span>
+                                  {c.stage === 'disputed'
+                                    ? pickLang(lang, { en: 'Disputed', ar: 'معترض عليها' })
+                                    : c.stage === 'returned'
+                                      ? pickLang(lang, { en: 'Returned', ar: 'مُعادة' })
+                                      : pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' })}
+                                </span>
+                                <span>·</span>
+                                <span>AED {c.fineAed}</span>
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            {c.violationType}
+                            {c.notes ? ` · ${c.notes}` : ''}
+                          </div>
+
+                          {isRejected && c.decisionBy && (
+                            <div className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-[11px] text-slate-600 dark:text-slate-300">
+                              <span className="font-bold">
+                                {pickLang(lang, { en: 'Operations Review:', ar: 'قرار العمليات:' })}
+                              </span>{' '}
+                              {c.decisionBy} — {c.notes || pickLang(lang, { en: 'Rejected by Operations (no fine issued)', ar: 'مرفوضة من غرفة العمليات (بدون غرامة)' })}
+                            </div>
+                          )}
+
+                          {c.initialObservation?.imageUrl && (
+                            <img
+                              src={c.initialObservation.imageUrl}
+                              alt={`Evidence ${c.id}`}
+                              className="w-full max-h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Empty State for Selected Violation Filter */}
+                {logFilter !== 'tasks' && visibleCitations.length === 0 && (logFilter !== 'all' || myHistory.length === 0) && (
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200/80 dark:border-slate-800 text-xs text-slate-500">
+                    {logFilter === 'approved'
+                      ? pickLang(lang, { en: 'No approved/confirmed violations yet.', ar: 'لا توجد مخالفات معتمدة من العمليات بعد.' })
+                      : logFilter === 'rejected'
+                        ? pickLang(lang, { en: 'No rejected violation proposals.', ar: 'لا توجد مخالفات مرفوضة.' })
+                        : logFilter === 'pending'
+                          ? pickLang(lang, { en: 'No violations currently under review.', ar: 'لا توجد مخالفات قيد المراجعة حالياً.' })
+                          : pickLang(lang, { en: 'No completed tasks or field citations yet today.', ar: 'لا توجد مهام مغلقة أو مخالفات ميدانية بعد اليوم.' })}
+                  </div>
+                )}
+
+                {/* Closed Dispatched Tasks */}
+                {showTasks && myHistory.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                      {pickLang(lang, { en: 'Closed Operations Tasks', ar: 'مهام العمليات المغلقة' })}
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {myHistory.map((item) => (
+                        <div
+                          key={item.id}
+                          className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2 font-mono">
+                              <span className="font-bold text-[#0054A6] dark:text-sky-400">{item.id}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-emerald-700 dark:text-emerald-400 font-bold capitalize">
+                                {(item.outcome || 'resolved').replace('_', ' ')}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-slate-400 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              <span>{item.closedAt ? new Date(item.closedAt).toLocaleTimeString() : ''}</span>
+                            </span>
+                          </div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-white">
+                            {isRtl ? item.titleAr : item.title}
+                          </div>
+                          {item.closeNote && (
+                            <p className="text-xs text-slate-600 dark:text-slate-400">{item.closeNote}</p>
+                          )}
+                          {item.closePhotoUrl && (
+                            <img
+                              src={item.closePhotoUrl}
+                              alt="Site closure proof"
+                              className="w-full h-36 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </section>
       </main>
 

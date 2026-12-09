@@ -107,6 +107,7 @@ function resolveRealEvidencePhotoUrl(rawUrl?: string | null): string | null {
     /^https?:\/\//i.test(trimmed) ||
     trimmed.startsWith('/api/rms/s3-photo') ||
     trimmed.startsWith('/uploads/') ||
+    trimmed.startsWith('/assets/captures/') ||
     trimmed.startsWith('data:image/')
   ) {
     return trimmed;
@@ -834,12 +835,18 @@ export function InspectionCasesView({
     : null;
   const matchedVehicleModel = selectedSpace?.vehicleType || null;
 
-  const initialPhotoUrl = selectedCase
+  const rawInitialPhotoUrl = selectedCase
     ? resolveRealEvidencePhotoUrl(selectedCase.initialObservation.imageUrl)
     : null;
   const repeatPhotoUrl = selectedCase
     ? resolveRealEvidencePhotoUrl(selectedCase.repeatObservation?.imageUrl)
     : null;
+  const initialPhotoUrl =
+    rawInitialPhotoUrl && !rawInitialPhotoUrl.startsWith('/api/rms/s3-photo')
+      ? rawInitialPhotoUrl
+      : repeatPhotoUrl?.startsWith('data:image/')
+        ? repeatPhotoUrl
+        : rawInitialPhotoUrl || repeatPhotoUrl;
 
   const workbenchInner = !selectedCase ? (
     <div className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">

@@ -2374,6 +2374,29 @@ function computeState(): ParkingHubState {
     zones,
     entities,
     spaces,
+    registeredVehicles: driverVehicles.map((v) => {
+      const owner = driverProfiles.find((d) => d.id === v.ownerId);
+      const fp = plateFingerprint(v.plate);
+      const unpaidFinesCount = cases.filter(
+        (c) =>
+          plateFingerprint(c.plate) === fp &&
+          c.stage !== 'rejected' &&
+          (!c.settlementStatus || c.settlementStatus === 'unpaid')
+      ).length;
+      return {
+        plate: v.plate,
+        model: v.model,
+        vehicleType: v.vehicleType || v.model,
+        color: v.color || '—',
+        category: v.category || 'Standard',
+        ownerId: v.ownerId || '',
+        ownerNameEn: owner?.fullName || 'Registered Customer',
+        ownerNameAr: owner?.fullNameAr || owner?.fullName || 'عميل مسجل',
+        ownerPhone: owner?.phone,
+        ownerEmail: owner?.email,
+        unpaidFinesCount,
+      };
+    }),
     robots,
     cameras,
     anprReads: anprReads.slice(0, 60),
@@ -4135,21 +4158,24 @@ function reconcileWorkspacePlateAndPhotoConsistency() {
       }
     }
 
-    if (sp.sourceSystem === 'RMS' || sp.zoneId === 'PZ_K11') {
-      const latestCase =
-        cases.find(
-          (c) =>
-            c.spaceId === sp.id &&
-            c.zoneId === sp.zoneId &&
-            c.rmsMeta?.closedReason !== 'departed'
-        ) || cases.find((c) => c.spaceId === sp.id && c.zoneId === sp.zoneId);
+    if ((sp.sourceSystem === 'RMS' || sp.zoneId === 'PZ_K11') && sp.paymentStatus !== 'paid') {
+      const spPlateFp = sp.plate ? plateFingerprint(sp.plate) : '';
+      const latestCase = cases.find(
+        (c) =>
+          c.spaceId === sp.id &&
+          c.zoneId === sp.zoneId &&
+          c.rmsMeta?.closedReason !== 'departed' &&
+          (!spPlateFp || plateFingerprint(c.plate) === spPlateFp)
+      );
       if (latestCase) {
-        const expectedImg = latestCase.initialObservation?.imageUrl;
-        if (sp.plate !== latestCase.plate) {
+        const expectedImg = latestCase.repeatObservation?.imageUrl || latestCase.initialObservation?.imageUrl;
+        if (!sp.plate && latestCase.plate) {
           sp.plate = latestCase.plate;
           repairedCount += 1;
         }
-        if (expectedImg && sp.photoUrl !== expectedImg) {
+        // Never overwrite an inspector's captured data:image photo with an older S3/case photo
+        const hasLocalInspectorPhoto = Boolean(sp.photoUrl && sp.photoUrl.startsWith('data:image/'));
+        if (expectedImg && !hasLocalInspectorPhoto && sp.photoUrl !== expectedImg) {
           sp.photoUrl = expectedImg;
           repairedCount += 1;
         }
@@ -7585,7 +7611,10 @@ async function startServer() {
         sourceId: authUser.inspectorId || authUser.id,
         plate: cleanPlate,
         confidence: 0.99,
-        imageUrl: openFollowUp?.initialPhotoUrl || imageUrl,
+        imageUrl:
+          openFollowUp?.initialPhotoUrl && openFollowUp.initialPhotoUrl.startsWith('data:image/')
+            ? openFollowUp.initialPhotoUrl
+            : imageUrl,
         note: String(note || `Proposed on-site by ${authUser.fullName}`).slice(0, 240),
       },
       repeatObservation: isZeroGraceRuleViolation
@@ -7624,6 +7653,7 @@ async function startServer() {
       matchedSpace.status = 'awaiting_review';
       matchedSpace.plate = cleanPlate;
       matchedSpace.paymentStatus = 'unpaid';
+      matchedSpace.photoUrl = imageUrl;
       matchedSpace.sourceSystem = 'ANPR';
       matchedSpace.sourceId = authUser.inspectorId || authUser.id;
       matchedSpace.lastObservedAt = nowIso();
@@ -7948,7 +7978,9 @@ async function startServer() {
     const c = cases.find((item) => item.id === id);
     if (!c) return res.status(404).json({ error: 'Case not found' });
 
-    const space = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+    const space = spaces.find(
+      (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
+    );
     const actor = String(operatorName || 'Amro Ahmed').slice(0, 64);
     if (decision === 'reject' && String(notes || '').trim().length < 3) {
       return res.status(400).json({
@@ -8059,12 +8091,32 @@ async function startServer() {
       });
     } else if (decision === 'reject') {
       c.stage = 'rejected';
-      if (wasDisputed) {
-        c.settlementStatus = 'waived';
+      c.fineAed = 0;
+      c.settlementStatus = 'waived';
+      // Close any open grace follow-ups for this plate/zone so bay returns to normal cleanly
+      for (const fu of fieldFollowUps) {
+        if (
+          fu.status === 'open' &&
+          plateFingerprint(fu.plate) === plateFingerprint(c.plate) &&
+          fu.zoneId === c.zoneId
+        ) {
+          fu.status = 'cleared';
+        }
       }
+      // Return bay card state on Admin & Operations map to normal (not yellow awaiting_review or red violation)
       if (space) {
-        space.status = 'occupied';
-        space.paymentStatus = 'paid';
+        const otherActiveCase = cases.find(
+          (other) =>
+            other.id !== c.id &&
+            (other.spaceId === space.id || other.spaceId === space.code) &&
+            ['violation', 'awaiting_review', 'confirmed', 'disputed', 'returned'].includes(other.stage) &&
+            (!space.plate || plateFingerprint(other.plate) === plateFingerprint(space.plate))
+        );
+        if (!otherActiveCase) {
+          space.status = space.plate ? 'occupied' : 'free';
+          space.paymentStatus = space.plate ? 'paid' : 'na';
+          space.lastObservedAt = nowIso();
+        }
       }
       closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
       if (wasDisputed) {
@@ -8080,13 +8132,19 @@ async function startServer() {
       c.stage = 'deferred';
     }
     emitPortalNotification({
-      targetRoles: ['admin', 'ops', 'owner'],
+      targetRoles: ['admin', 'ops', 'owner', 'inspector'],
       category: wasDisputed ? 'appeal' : 'citation',
       severity: decision === 'confirm' ? 'warning' : 'success',
-      title: `${wasDisputed ? 'Appeal' : 'Case'} ${decision.toUpperCase()} · ${c.id}`,
-      titleAr: `قرار ${wasDisputed ? 'الاعتراض' : 'المخالفة'} · ${c.id}`,
-      message: `${actor} marked ${c.plate} as ${decision} (AED ${c.fineAed}).`,
-      messageAr: `${actor} اعتمد قرار (${decision}) للوحة ${c.plate}.`,
+      title: `${wasDisputed ? 'Appeal' : 'Violation'} ${decision === 'reject' ? 'REJECTED' : decision === 'confirm' ? 'APPROVED' : decision.toUpperCase()} · ${c.id}`,
+      titleAr: `${decision === 'reject' ? 'رفض المخالفة' : decision === 'confirm' ? 'اعتماد المخالفة' : 'قرار المخالفة'} · ${c.id}`,
+      message:
+        decision === 'reject'
+          ? `${actor} rejected ${c.plate} (${c.id}) — no fine issued.${notes ? ` Reason: ${String(notes).slice(0, 120)}` : ''}`
+          : `${actor} marked ${c.plate} as ${decision} (AED ${c.fineAed}).`,
+      messageAr:
+        decision === 'reject'
+          ? `${actor} رفض مخالفة اللوحة ${c.plate} (${c.id}) دون غرامة.`
+          : `${actor} اعتمد قرار (${decision}) للوحة ${c.plate}.`,
       plate: c.plate,
       zoneId: c.zoneId,
       spaceId: c.spaceId,
@@ -8201,6 +8259,17 @@ async function startServer() {
         imageUrl: evidencePhotoUrl,
         note: note || 'Resubmitted field verification photo',
       };
+      if (
+        !c.initialObservation.imageUrl ||
+        c.initialObservation.imageUrl.startsWith('/api/rms/s3-photo')
+      ) {
+        c.initialObservation.imageUrl = evidencePhotoUrl;
+      }
+      const sp = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+      if (sp) {
+        sp.photoUrl = evidencePhotoUrl;
+        sp.lastObservedAt = nowIso();
+      }
     }
 
     c.stage = 'awaiting_review';
@@ -8956,6 +9025,29 @@ async function startServer() {
       paymentsPermits,
       activeConfig: getActiveConfig(),
     });
+
+    // Always attach inspector's stamped vehicle photo onto the bay so Admin & Operations Car Profile reflects it live
+    if (safeInitialPhoto) {
+      const checkedSpace = spaces.find(
+        (s) =>
+          (s.zoneId === resolvedZoneId &&
+            (s.id === resolvedSpaceId || s.code === resolvedSpaceId || s.rmsSlotId === resolvedSpaceId)) ||
+          s.id === resolvedSpaceId ||
+          s.code === resolvedSpaceId ||
+          (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
+      );
+      if (checkedSpace) {
+        checkedSpace.photoUrl = safeInitialPhoto;
+        if (!checkedSpace.plate) checkedSpace.plate = cleanPlate;
+        if (checkedSpace.status === 'free') {
+          checkedSpace.status = status.compliant ? 'occupied' : 'awaiting_review';
+          checkedSpace.paymentStatus = status.compliant ? 'paid' : 'unpaid';
+        }
+        checkedSpace.lastObservedAt = nowIso();
+        savePersistedWorkspaceState();
+        broadcastState();
+      }
+    }
 
     let followUp: FieldFollowUp | null = null;
     if (openFollowUp && !status.compliant && !status.zeroGrace) {
@@ -10718,11 +10810,18 @@ async function startServer() {
     }
 
     if (targetSpace) {
+      const prevPlateFp = targetSpace.plate ? plateFingerprint(targetSpace.plate) : '';
+      const isDifferentCar = prevPlateFp && prevPlateFp !== plateFingerprint(cleanPlate);
       targetSpace.status = 'occupied';
       targetSpace.plate = cleanPlate;
       targetSpace.vehicleType = matchedVehicle ? `${matchedVehicle.model} (${matchedVehicle.color})` : 'Passenger Vehicle';
       targetSpace.motionState = 'stationary';
       targetSpace.paymentStatus = 'paid';
+      targetSpace.sourceSystem = 'Sensor';
+      targetSpace.sourceId = 'CUSTOMER-APP';
+      if (isDifferentCar || (targetSpace.photoUrl && targetSpace.photoUrl.startsWith('/api/rms/s3-photo'))) {
+        targetSpace.photoUrl = undefined;
+      }
       targetSpace.lastObservedAt = nowIso();
     }
 
@@ -11084,7 +11183,9 @@ async function startServer() {
     c.decisionBy = c.decisionBy || `${driverProfile.fullName} (Mobile App)`;
     c.decisionAt = c.decisionAt || nowIso();
 
-    const space = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+    const space = spaces.find(
+      (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
+    );
     if (space) {
       space.status = 'occupied';
       space.paymentStatus = 'paid';

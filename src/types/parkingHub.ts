@@ -751,12 +751,27 @@ export interface JourneyRunResult {
   steps: JourneyRunStep[];
 }
 
+export interface RegisteredVehicleRecord {
+  plate: string;
+  model: string;
+  vehicleType: string;
+  color: string;
+  category: 'Standard' | 'EV' | 'POD';
+  ownerId: string;
+  ownerNameEn: string;
+  ownerNameAr: string;
+  ownerPhone?: string;
+  ownerEmail?: string;
+  unpaidFinesCount: number;
+}
+
 export interface ParkingHubState {
   updatedAt: string;
   parkingAreas?: ParkingArea[];
   zones: ParkingZone[];
   entities?: ParkingEntity[];
   spaces: ParkingSpace[];
+  registeredVehicles?: RegisteredVehicleRecord[];
   robots: RobotUnit[];
   cameras: CameraUnit[];
   anprReads: AnprRead[];
