@@ -9553,7 +9553,7 @@ async function startServer() {
         c.graceRemainingSec = 0;
         c.fineAed = 0;
         c.settlementStatus = 'waived';
-        c.decisionBy = item.inspectorName || 'Field Inspector';
+        c.decisionBy = item.inspector || 'Field Inspector';
         c.decisionAt = clearedAt;
         c.notes = isNotFound
           ? note?.trim() || 'Case ended on re-inspection: Vehicle not found (departed)'
@@ -9569,7 +9569,7 @@ async function startServer() {
 
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
-      operator: item.inspectorName || 'Field Inspector',
+      operator: item.inspector || 'Field Inspector',
       action: isNotFound
         ? `RE-INSPECTION CASE ENDED (VEHICLE NOT FOUND): ${item.plate} at ${item.zoneId}/${item.spaceId}`
         : `RE-INSPECTION CLEARED: ${item.plate} at ${item.zoneId}/${item.spaceId}`,
@@ -11363,20 +11363,6 @@ async function startServer() {
     });
 
     savePersistedWorkspaceState();
-    emitPortalNotification({
-      targetRoles: ['admin', 'ops', 'inspector'],
-      category: 'payment',
-      severity: 'success',
-      title: `Ticket Renewed · ${cleanPlate}`,
-      titleAr: `تم تجديد التذكرة · ${cleanPlate}`,
-      message: `${driverProfile.fullName} renewed ${cleanPlate} at ${targetZone.code}${parkedBay ? ` / Bay ${parkedBay.code}` : ''} (+${mins}m · Total paid AED ${(record.totalPaidAed ?? totalAed).toFixed(2)}).`,
-      messageAr: `قام العميل بتجديد تذكرة ${cleanPlate} في ${targetZone.code} (+${mins} د · الإجمالي ${(record.totalPaidAed ?? totalAed).toFixed(2)} درهم).`,
-      plate: cleanPlate,
-      zoneId: targetZone.id,
-      spaceId: parkedBay?.code || null,
-    });
-
-    savePersistedWorkspaceState();
     broadcastState();
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
@@ -11545,6 +11531,7 @@ async function startServer() {
           sp.vehicleType = null;
           sp.motionState = 'empty';
           sp.paymentStatus = 'na';
+          sp.photoUrl = undefined;
           sp.lastObservedAt = now;
           bayReleased = true;
           releasedSpaceCode = sp.code;
@@ -11728,20 +11715,6 @@ async function startServer() {
       zoneId: c.zoneId,
       spaceId: c.spaceId,
       entityId: c.id,
-    });
-
-    savePersistedWorkspaceState();
-    emitPortalNotification({
-      targetRoles: ['admin', 'ops', 'inspector'],
-      category: 'payment',
-      severity: 'success',
-      title: `Ticket Renewed · ${cleanPlate}`,
-      titleAr: `تم تجديد التذكرة · ${cleanPlate}`,
-      message: `${driverProfile.fullName} renewed ${cleanPlate} at ${targetZone.code}${parkedBay ? ` / Bay ${parkedBay.code}` : ''} (+${mins}m · Total paid AED ${(record.totalPaidAed ?? totalAed).toFixed(2)}).`,
-      messageAr: `قام العميل بتجديد تذكرة ${cleanPlate} في ${targetZone.code} (+${mins} د · الإجمالي ${(record.totalPaidAed ?? totalAed).toFixed(2)} درهم).`,
-      plate: cleanPlate,
-      zoneId: targetZone.id,
-      spaceId: parkedBay?.code || null,
     });
 
     savePersistedWorkspaceState();

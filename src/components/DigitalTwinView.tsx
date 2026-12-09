@@ -2475,6 +2475,10 @@ export function DigitalTwinView({
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           {(() => {
+                            // Free & available slots display cleanly without any photo
+                            if (selectedSpace.status === 'free' && !selectedSpace.plate) {
+                              return null;
+                            }
                             const realVehiclePhoto =
                               selectedSpace.photoUrl ||
                               selectedProfile?.photoUrl ||

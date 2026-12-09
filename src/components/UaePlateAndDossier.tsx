@@ -744,6 +744,7 @@ export function getVehicleProfileForSpace(
     : undefined;
 
   const realPhotoUrl = (() => {
+    if (space.status === 'free' && !space.plate) return '';
     const localFirst =
       space.photoUrl?.startsWith('data:image/')
         ? space.photoUrl
@@ -1077,36 +1078,38 @@ export function SlotVehicleProfileModal({
                   </div>
                 </div>
 
-                {/* Right 5 cols: Optical Camera Capture & Clean Session Telemetry */}
+                {/* Right 5 cols: Optical Camera Capture (hidden when slot is Free & Available) & Clean Session Telemetry */}
                 <div className="md:col-span-5 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 flex flex-col justify-between">
-                  <div className="relative h-40 overflow-hidden bg-slate-200 dark:bg-slate-800">
-                    {profile.photoUrl ? (
-                      <>
-                        <img
-                          src={profile.photoUrl}
-                          alt={space.plate || space.code}
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-transparent" />
-                      </>
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-400 dark:text-slate-500">
-                        <Camera className="w-6 h-6" />
-                        <span className="text-[11px] font-medium">
-                          {isAr ? 'لا توجد صورة مركبة' : 'No vehicle photo captured'}
+                  {space.status !== 'free' && (
+                    <div className="relative h-40 overflow-hidden bg-slate-200 dark:bg-slate-800">
+                      {profile.photoUrl ? (
+                        <>
+                          <img
+                            src={profile.photoUrl}
+                            alt={space.plate || space.code}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-transparent" />
+                        </>
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-400 dark:text-slate-500">
+                          <Camera className="w-6 h-6" />
+                          <span className="text-[11px] font-medium">
+                            {isAr ? 'لا توجد صورة مركبة' : 'No vehicle photo captured'}
+                          </span>
+                        </div>
+                      )}
+                      <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/88 dark:bg-slate-900/88 backdrop-blur-md text-slate-900 dark:text-white font-mono text-[10px] font-bold shadow-xs">
+                          <Camera className="w-3 h-3 text-[#0054A6] dark:text-sky-400" />
+                          <span>{space.sourceId || 'CAM-A01'}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-white font-mono font-bold text-[10px] shadow-xs">
+                          {space.code}
                         </span>
                       </div>
-                    )}
-                    <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/88 dark:bg-slate-900/88 backdrop-blur-md text-slate-900 dark:text-white font-mono text-[10px] font-bold shadow-xs">
-                        <Camera className="w-3 h-3 text-[#0054A6] dark:text-sky-400" />
-                        <span>{space.sourceId || 'CAM-A01'}</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-white font-mono font-bold text-[10px] shadow-xs">
-                        {space.code}
-                      </span>
                     </div>
-                  </div>
+                  )}
 
                   <div className="p-3.5 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
