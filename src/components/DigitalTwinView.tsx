@@ -6,6 +6,7 @@ import {
   Camera,
   Car,
   CheckCircle2,
+  ChevronDown,
   Compass,
   Crosshair,
   FileSearch,
@@ -276,6 +277,7 @@ export function DigitalTwinView({
   const [showScanLayer, setShowScanLayer] = useState<boolean>(true);
   const [zonesPanelCollapsed, setZonesPanelCollapsed] = useState<boolean>(false);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(false);
+  const [gpkgLayersExpanded, setGpkgLayersExpanded] = useState<boolean>(false);
   const lastAppliedInitialFocusRef = useRef<string | null>(null);
   const zonesTopBarRef = useRef<HTMLDivElement | null>(null);
   const [zonesTopBarBottom, setZonesTopBarBottom] = useState<number>(60);
@@ -2248,82 +2250,99 @@ export function DigitalTwinView({
                             </div>
                           </div>
 
-                          {/* Extracted GPKG Layers & Site Rules Breakdown */}
+                          {/* Expandable Extracted GPKG Layers & Site Rules Breakdown */}
                           {selectedZoneEntity.gpkgLayers && selectedZoneEntity.gpkgLayers.length > 0 && (
-                            <div className="p-2.5 rounded-xl bg-slate-50/95 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5 shrink-0">
-                              <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                                <span>
-                                  {pickLang(lang, {
-                                    en: `GPKG Layers & Rules (${selectedZoneEntity.gpkgLayers.length})`,
-                                    ar: `طبقات وقواعد الملف الجغرافي (${selectedZoneEntity.gpkgLayers.length})`,
-                                  })}
+                            <div className="rounded-xl bg-slate-50/95 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 shrink-0 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => setGpkgLayersExpanded((v) => !v)}
+                                aria-expanded={gpkgLayersExpanded}
+                                className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-700/40 transition-colors cursor-pointer"
+                              >
+                                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                                  <Layers className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400 shrink-0" />
+                                  <span className="truncate">
+                                    {pickLang(lang, {
+                                      en: `GPKG Layers & Rules (${selectedZoneEntity.gpkgLayers.length})`,
+                                      ar: `طبقات وقواعد الملف الجغرافي (${selectedZoneEntity.gpkgLayers.length})`,
+                                    })}
+                                  </span>
                                 </span>
-                                <span className="font-mono text-[#0054A6] dark:text-sky-400">
-                                  {selectedZoneEntity.gpkgLayers.reduce((sum, l) => sum + (l.featureCount || l.features.length), 0)}{' '}
-                                  {pickLang(lang, { en: 'features', ar: 'عنصر' })}
+                                <span className="inline-flex items-center gap-1.5 shrink-0">
+                                  <span className="font-mono text-[#0054A6] dark:text-sky-400">
+                                    {selectedZoneEntity.gpkgLayers.reduce((sum, l) => sum + (l.featureCount || l.features.length), 0)}{' '}
+                                    {pickLang(lang, { en: 'feat.', ar: 'عنصر' })}
+                                  </span>
+                                  <ChevronDown
+                                    className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-200 ${
+                                      gpkgLayersExpanded ? 'rotate-180' : ''
+                                    }`}
+                                  />
                                 </span>
-                              </div>
-                              <div className="space-y-1 max-h-[115px] overflow-y-auto pe-0.5">
-                                {selectedZoneEntity.gpkgLayers.map((gl) => {
-                                  const tbl = gl.tableName.toLowerCase();
-                                  const isRestricted = /restrict|no_park|forbid|hydrant|fire/i.test(tbl);
-                                  const isWalk = /walk|pedest|cross/i.test(tbl);
-                                  const isDock = /dock|station|robot/i.test(tbl);
-                                  const isSubZone = /parking_zone|subzone/i.test(tbl);
-                                  const dotColor = isRestricted
-                                    ? '#DC2626'
-                                    : isWalk
-                                      ? '#0D9488'
-                                      : isDock || isSubZone
-                                        ? '#4F46E5'
-                                        : gl.role === 'slots'
-                                          ? '#10B981'
-                                          : gl.colorHex || '#0284C7';
-                                  const detailTags = isRestricted
-                                    ? Array.from(
-                                        new Set(
-                                          gl.features
-                                            .map((f) => String(f.props?.reason || f.label || '').replace(/_/g, ' ').trim())
-                                            .filter(Boolean)
-                                        )
-                                      ).join(', ')
-                                    : isSubZone
-                                      ? gl.features
-                                          .map((f) => f.label)
-                                          .filter(Boolean)
-                                          .slice(0, 6)
-                                          .join(', ')
-                                      : isDock
+                              </button>
+                              {gpkgLayersExpanded && (
+                                <div className="px-2.5 pb-2.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/70 space-y-1 max-h-[140px] overflow-y-auto">
+                                  {selectedZoneEntity.gpkgLayers.map((gl) => {
+                                    const tbl = gl.tableName.toLowerCase();
+                                    const isRestricted = /restrict|no_park|forbid|hydrant|fire/i.test(tbl);
+                                    const isWalk = /walk|pedest|cross/i.test(tbl);
+                                    const isDock = /dock|station|robot/i.test(tbl);
+                                    const isSubZone = /parking_zone|subzone/i.test(tbl);
+                                    const dotColor = isRestricted
+                                      ? '#DC2626'
+                                      : isWalk
+                                        ? '#0D9488'
+                                        : isDock || isSubZone
+                                          ? '#4F46E5'
+                                          : gl.role === 'slots'
+                                            ? '#10B981'
+                                            : gl.colorHex || '#0284C7';
+                                    const detailTags = isRestricted
+                                      ? Array.from(
+                                          new Set(
+                                            gl.features
+                                              .map((f) => String(f.props?.reason || f.label || '').replace(/_/g, ' ').trim())
+                                              .filter(Boolean)
+                                          )
+                                        ).join(', ')
+                                      : isSubZone
                                         ? gl.features
-                                            .map((f) => f.label || 'Dock')
+                                            .map((f) => f.label)
+                                            .filter(Boolean)
+                                            .slice(0, 6)
                                             .join(', ')
-                                        : '';
-                                  return (
-                                    <div
-                                      key={gl.tableName}
-                                      className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/60 text-[10px]"
-                                    >
-                                      <div className="flex items-center gap-1.5 min-w-0">
-                                        <span
-                                          className="w-2 h-2 rounded-full shrink-0"
-                                          style={{ backgroundColor: dotColor }}
-                                        />
-                                        <span className="font-mono font-bold text-slate-800 dark:text-slate-100 truncate">
-                                          {gl.tableName}
-                                        </span>
-                                        {detailTags && (
-                                          <span className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
-                                            ({detailTags})
+                                        : isDock
+                                          ? gl.features
+                                              .map((f) => f.label || 'Dock')
+                                              .join(', ')
+                                          : '';
+                                    return (
+                                      <div
+                                        key={gl.tableName}
+                                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/60 text-[10px]"
+                                      >
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span
+                                            className="w-2 h-2 rounded-full shrink-0"
+                                            style={{ backgroundColor: dotColor }}
+                                          />
+                                          <span className="font-mono font-bold text-slate-800 dark:text-slate-100 truncate">
+                                            {gl.tableName}
                                           </span>
-                                        )}
+                                          {detailTags && (
+                                            <span className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                                              ({detailTags})
+                                            </span>
+                                          )}
+                                        </div>
+                                        <span className="font-mono font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
+                                          {gl.featureCount || gl.features.length}
+                                        </span>
                                       </div>
-                                      <span className="font-mono font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
-                                        {gl.featureCount || gl.features.length}
-                                      </span>
-                                    </div>
-                                  );
-                                })}
-                              </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           )}
 

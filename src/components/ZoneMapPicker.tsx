@@ -1233,7 +1233,7 @@ export function YandexGeoNetworkMap({
   const isAr = lang === 'ar';
   const [zoomLevel, setZoomLevel] = useState(focusedZoneId !== 'ALL' || zones.length === 1 ? 19 : 16);
   const [mapMode, setMapMode] = useState<'map' | 'sat'>('map');
-  const [layersOpen, setLayersOpen] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(false);
   const [hiddenLayers, setHiddenLayers] = useState<string[]>([]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
