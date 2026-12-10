@@ -32,7 +32,7 @@ import type {
   ParkingZone,
 } from '../types/parkingHub';
 import { authFetch } from '../utils/authClient';
-import { stampEvidencePhoto } from '../utils/stampEvidencePhoto';
+import { compressImageFileToDataUrl, stampEvidencePhoto } from '../utils/stampEvidencePhoto';
 import { SaaedLogo } from './BrandLogos';
 import { LanguageDropdown } from './LanguageDropdown';
 import { isRtlLanguage, pickLang, type Language } from '../i18n/translations';
@@ -63,6 +63,7 @@ import {
   type PlateScanResult,
 } from './PlatePhotoScanner';
 import { PortalNotificationsBell, type ClientPortalNotification } from './PortalNotificationsBell';
+import { CaseHistoryAndChatPanel } from './CaseHistoryAndChatPanel';
 
 function normalizePlateKey(plate: string): string {
   return plate.replace(/[^A-Z0-9]/gi, '').toUpperCase();
@@ -73,7 +74,7 @@ function formatGraceCountdown(dueAtIso: string, nowMs: number) {
   const mm = Math.floor(remainingSec / 60);
   const ss = remainingSec % 60;
   const label = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-  const pctRemaining = Math.max(0, Math.min(100, (remainingSec / 600) * 100));
+  const pctRemaining = Math.max(0, Math.min(100, (remainingSec / 300) * 100));
   return { label, remainingSec, pctRemaining };
 }
 
@@ -225,16 +226,34 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [scanDetails, setScanDetails] = useState<PlateScanResult | null>(null);
   const [checkResult, setCheckResult] = useState<any | null>(null);
   const [fineType, setFineType] = useState('Non-payment');
-  const [rawFinePhoto, setRawFinePhoto] = useState<string>('');
-  const [finePhotoCapturedAt, setFinePhotoCapturedAt] = useState<string>('');
+  const [rawFinePhoto, setRawFinePhoto] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
+      return typeof saved.rawFinePhoto === 'string' ? saved.rawFinePhoto : '';
+    } catch {
+      return '';
+    }
+  });
+  const [finePhotoCapturedAt, setFinePhotoCapturedAt] = useState<string>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
+      return typeof saved.finePhotoCapturedAt === 'string' ? saved.finePhotoCapturedAt : '';
+    } catch {
+      return '';
+    }
+  });
   const [finePhoto, setFinePhoto] = useState<string>('');
+  const [extractingPlateFromPhoto, setExtractingPlateFromPhoto] = useState<boolean>(false);
   const [vehicleCamOpen, setVehicleCamOpen] = useState<boolean>(false);
+  const vehicleCamOpenRef = React.useRef<boolean>(false);
+  vehicleCamOpenRef.current = vehicleCamOpen;
   const [reinspectFollowUpId, setReinspectFollowUpId] = useState<string | null>(null);
   const [reinspectPresence, setReinspectPresence] = useState<'' | 'present' | 'left'>('');
   const [fineNote, setFineNote] = useState('');
   const [proposePanelOpen, setProposePanelOpen] = useState(false);
   const [violationMenuOpen, setViolationMenuOpen] = useState(false);
   const [lastVerifiedKey, setLastVerifiedKey] = useState<string>('');
+  const [checkedCaseId, setCheckedCaseId] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [vehicleArchive, setVehicleArchive] = useState<InspectedVehicleRecord[]>(() =>
     typeof window !== 'undefined' ? loadStoredVehicleArchive() : []
@@ -245,6 +264,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [logFilter, setLogFilter] = useState<'all' | 'approved' | 'rejected' | 'pending' | 'tasks'>('all');
   const [logViolationTypeFilter, setLogViolationTypeFilter] = useState<'ALL' | InspectionCase['violationType']>('ALL');
   const [selectedLogCase, setSelectedLogCase] = useState<InspectionCase | null>(null);
+  const [incomingTaskPopup, setIncomingTaskPopup] = useState<OpsIncident | null>(null);
+  const seenDispatchedTaskIdsRef = React.useRef<Set<string>>(new Set());
 
   const saveVehicleArchiveRecord = useCallback(
     (entry: Omit<InspectedVehicleRecord, 'id' | 'inspectedAt'> & { id?: string; inspectedAt?: string }) => {
@@ -305,6 +326,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     setFinePhoto('');
     setFineNote('');
     setLastVerifiedKey('');
+    setCheckedCaseId('');
     setProposePanelOpen(false);
     setViolationMenuOpen(false);
     setReinspectFollowUpId(null);
@@ -340,7 +362,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     return (
       followUps.find(
         (fu) =>
-          fu.status === 'open' &&
+          (fu.status === 'open' || fu.status === 'expired') &&
           normalizePlateKey(fu.plate) === key &&
           (!checkZoneId || fu.zoneId === checkZoneId)
       ) || null
@@ -352,20 +374,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     [reinspectFollowUpId, followUps]
   );
 
-  const currentCheckKey = `${normalizePlateKey(formattedCheckPlate)}|${checkZoneId}|${checkSpaceId}|${checkSpaceType}`;
+  const effectiveCurrentZoneId = checkZoneId || zones[0]?.id || '';
+  const currentCheckKey = `${normalizePlateKey(formattedCheckPlate)}|${effectiveCurrentZoneId}|${checkSpaceId}|${checkSpaceType}`;
   const isAlreadyVerified = Boolean(checkResult && lastVerifiedKey && lastVerifiedKey === currentCheckKey);
 
   useEffect(() => {
     if (!checkResult) return;
-    const checkedPlateKey = normalizePlateKey(checkResult.plate || formattedCheckPlate);
-    setLastVerifiedKey(`${checkedPlateKey}|${checkZoneId}|${checkSpaceId}|${checkSpaceType}`);
     if (checkResult.compliant) {
       setProposePanelOpen(false);
       return;
     }
     const fu = activeFollowUpForCheckedPlate;
     const graceExpired = fu ? new Date(fu.dueAt).getTime() <= Date.now() : false;
-    // Only auto-open Propose Violation when it's an immediate zero-grace rule violation OR 10m grace has already expired
+    // Only auto-open Propose Violation when it's an immediate zero-grace rule violation OR 5m grace has already expired
     setProposePanelOpen(Boolean(checkResult.zeroGrace || graceExpired));
   }, [checkResult]);
 
@@ -383,8 +404,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
 
   const loadFieldState = useCallback(async () => {
     try {
+      const qs = new URLSearchParams();
+      if (selectedAreaId && selectedAreaId !== 'ALL') qs.set('areaId', selectedAreaId);
+      if (checkZoneId) qs.set('zoneId', checkZoneId);
+      const fieldStateUrl = qs.toString() ? `/api/field/state?${qs.toString()}` : '/api/field/state';
       const [res, notifRes] = await Promise.all([
-        authFetch('/api/field/state'),
+        authFetch(fieldStateUrl),
         authFetch('/api/notifications').catch(() => null),
       ]);
       const data = await res.json();
@@ -400,7 +425,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         }
       }
       setInspector(data.inspector || null);
-      setMyTasks(Array.isArray(data.myTasks) ? data.myTasks : []);
+      const nextMyTasks: OpsIncident[] = Array.isArray(data.myTasks) ? data.myTasks : [];
+      setMyTasks(nextMyTasks);
+      // Trigger live Incoming Task Popup Alert for any newly dispatched (unaccepted) task
+      const freshDispatched = nextMyTasks.find(
+        (t) =>
+          t.stage === 'dispatched' &&
+          t.status !== 'closed' &&
+          !seenDispatchedTaskIdsRef.current.has(t.id)
+      );
+      if (freshDispatched) {
+        seenDispatchedTaskIdsRef.current.add(freshDispatched.id);
+        setIncomingTaskPopup(freshDispatched);
+      }
       setMyHistory(Array.isArray(data.myHistory) ? data.myHistory : []);
       const nextAreas: ParkingArea[] = Array.isArray(data.parkingAreas) ? data.parkingAreas : [];
       const nextZones: ParkingZone[] = Array.isArray(data.zones) ? data.zones : [];
@@ -488,23 +525,39 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     }
   }, [checkSpaceType]);
 
-  // Persist active inspection draft in sessionStorage so tablet/mobile OS camera switches never lose state
+  // Persist active inspection draft (including compact vehicle photo) in sessionStorage so tablet/mobile OS camera switches never lose state
   useEffect(() => {
     try {
       window.sessionStorage.setItem(
         'saaed_inspector_draft_v1',
-        JSON.stringify({ plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId })
+        JSON.stringify({
+          plateEmirate,
+          plateCode,
+          plateNumber,
+          checkZoneId,
+          checkSpaceId,
+          rawFinePhoto: rawFinePhoto.length <= 450_000 ? rawFinePhoto : '',
+          finePhotoCapturedAt,
+        })
       );
     } catch {
-      // ignore storage errors
+      // Fallback: save text fields even if storage quota is tight
+      try {
+        window.sessionStorage.setItem(
+          'saaed_inspector_draft_v1',
+          JSON.stringify({ plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId })
+        );
+      } catch {
+        // ignore storage errors
+      }
     }
-  }, [plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId]);
+  }, [plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId, rawFinePhoto, finePhotoCapturedAt]);
 
-  // Single debounced SSE sync + 20s fallback poll (eliminates duplicate reload storms during camera/upload)
+  // Single debounced SSE sync + 20s fallback poll (NEVER reconnects or reloads when camera modal opens/closes!)
   useEffect(() => {
     void loadFieldState();
     const pollTimer = window.setInterval(() => {
-      if (!vehicleCamOpen) void loadFieldState();
+      if (!vehicleCamOpenRef.current) void loadFieldState();
     }, 20000);
     if (typeof EventSource === 'undefined') {
       return () => window.clearInterval(pollTimer);
@@ -512,7 +565,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     let debounceTimer: number | null = null;
     const es = new EventSource('/api/hub/stream');
     es.onmessage = () => {
-      if (vehicleCamOpen) return;
+      if (vehicleCamOpenRef.current) return;
       if (debounceTimer) window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => {
         void loadFieldState();
@@ -523,7 +576,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       if (debounceTimer) window.clearTimeout(debounceTimer);
       es.close();
     };
-  }, [loadFieldState, vehicleCamOpen]);
+  }, [loadFieldState]);
 
   // Keep selected bay aligned with the real spaces inside the active zone
   useEffect(() => {
@@ -568,10 +621,6 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Check failed');
-        setCheckResult(data.status);
-        if (data.status?.fineType) {
-          setFineType(data.status.fineType);
-        }
         const effectiveZoneId = opts?.zoneId || checkZoneId || zones[0]?.id || '';
         const effectiveSpaceId = opts?.spaceId || checkSpaceId || '';
         const effectiveSpaceType = (opts?.spaceType || checkSpaceType || 'Standard') as
@@ -579,11 +628,29 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           | 'POD'
           | 'EV'
           | 'Restricted';
+        setCheckResult(data.status);
+        setLastVerifiedKey(`${normalizePlateKey(cleanPlate)}|${effectiveZoneId}|${effectiveSpaceId}|${effectiveSpaceType}`);
+        if (data.status?.fineType) {
+          setFineType(data.status.fineType);
+        }
         const actionTaken: VehicleArchiveAction = opts?.openFollowUp
           ? 'grace_started'
           : data.status?.compliant
             ? 'verified_compliant'
             : 'inquired';
+        if (data.caseItem?.id) {
+          setCheckedCaseId(data.caseItem.id);
+          setAreaCases((prev) => [data.caseItem, ...prev.filter((c) => c.id !== data.caseItem.id)]);
+        } else if (data.followUp?.caseId) {
+          setCheckedCaseId(data.followUp.caseId);
+        }
+        if (data.followUp) {
+          setFollowUps((prev) => [data.followUp, ...prev.filter((f) => f.id !== data.followUp.id)]);
+          if (data.postGraceViolationSuggested) {
+            setReinspectFollowUpId(data.followUp.id);
+            setProposePanelOpen(true);
+          }
+        }
         saveVehicleArchiveRecord({
           plate: data.status?.plate || cleanPlate,
           emirate: plateEmirate,
@@ -596,21 +663,29 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           zeroGrace: Boolean(data.status?.zeroGrace),
           summary: data.status?.summary || '',
           fineType: data.status?.fineType,
+          caseId: data.caseItem?.id || data.followUp?.caseId,
           photoUrl: effectivePhoto,
           actionTaken,
           vehicleMakeModel: scanDetails?.vehicleMakeModel,
           vehicleColor: scanDetails?.vehicleColor,
         });
         setInquiryModalOpen(true);
-        if (opts?.openFollowUp && data.followUp) {
-          setFollowUps((prev) => [data.followUp, ...prev.filter((f) => f.id !== data.followUp.id)]);
-          setNowMs(Date.now());
-          void loadFieldState();
+        void loadFieldState();
+        if (data.postGraceViolationSuggested) {
           showToast(
             'ok',
             pickLang(lang, {
-              en: `10-minute grace countdown started (${data.followUp.id})`,
-              ar: `تم بدء عدّاد مهلة 10 دقائق (${data.followUp.id})`,
+              en: `Grace expired — Violation suggested (Ref: ${data.caseItem?.id || data.followUp?.caseId || data.followUp?.id}). Confirm vehicle & submit or close.`,
+              ar: `انتهت المهلة — مخالفة مقترحة (مرجع: ${data.caseItem?.id || data.followUp?.caseId || data.followUp?.id}). أكّد حالة المركبة للإرسال أو الإغلاق.`,
+            })
+          );
+        } else if (opts?.openFollowUp && data.followUp) {
+          setNowMs(Date.now());
+          showToast(
+            'ok',
+            pickLang(lang, {
+              en: `5-minute grace countdown started · Case ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}`,
+              ar: `تم بدء عدّاد مهلة 5 دقائق · الحالة ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}`,
             })
           );
         }
@@ -663,7 +738,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
 
   const handleClearFollowUp = async (
     id: string,
-    opts?: { reinspectPhotoUrl?: string; vehiclePresent?: boolean; closeReason?: 'vehicle_not_found' | 'compliant' }
+    opts?: {
+      reinspectPhotoUrl?: string;
+      vehiclePresent?: boolean;
+      closeReason?: 'vehicle_not_found' | 'compliant';
+      note?: string;
+    }
   ) => {
     setBusy(true);
     try {
@@ -674,6 +754,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           reinspectPhotoUrl: opts?.reinspectPhotoUrl,
           vehiclePresent: opts?.vehiclePresent,
           closeReason: opts?.closeReason,
+          note: opts?.note,
         }),
       });
       if (!res.ok) throw new Error('Unable to end case');
@@ -833,20 +914,17 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       );
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        void stampEvidencePhoto(reader.result, {
-          areaId: selectedAreaId,
-          zoneId: checkZoneId,
-          slotId: checkSpaceId,
-          inspectorId: inspector?.id || user.inspectorId || user.id,
-          plate: formattedCheckPlate,
-          timestampIso: new Date().toISOString(),
-        }).then((stamped) => setter(stamped));
-      }
-    };
-    reader.readAsDataURL(file);
+    void compressImageFileToDataUrl(file, 1024, 0.8).then((compressedUrl) => {
+      if (!compressedUrl) return;
+      void stampEvidencePhoto(compressedUrl, {
+        areaId: selectedAreaId,
+        zoneId: checkZoneId,
+        slotId: checkSpaceId,
+        inspectorId: inspector?.id || user.inspectorId || user.id,
+        plate: formattedCheckPlate,
+        timestampIso: new Date().toISOString(),
+      }).then((stamped) => setter(stamped));
+    });
   };
 
   const handleCloseTask = async (e: React.FormEvent) => {
@@ -883,6 +961,160 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     }
   };
 
+  const extractPlateFromPhoto = useCallback(
+    async (photoDataUrl: string) => {
+      if (!photoDataUrl) return;
+      setExtractingPlateFromPhoto(true);
+      setCheckResult(null);
+      setLastVerifiedKey('');
+      let autoValidated = false;
+      try {
+        const cleanBase64 = photoDataUrl.includes(',') ? photoDataUrl.split(',')[1] : photoDataUrl;
+        const res = await authFetch('/api/anpr/recognize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: cleanBase64,
+            mimeType: 'image/jpeg',
+            zoneId: checkZoneId || undefined,
+            spaceId: checkSpaceId || undefined,
+            sourceType: 'Camera',
+            sourceId: inspector?.id || user.inspectorId || 'FIELD-INSPECTOR-CAM',
+            persistPhoto: true,
+            ingestIntoHub: false,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const rec = data.recognition || data;
+          if (rec?.detected && (rec.plateNumber || rec.formattedPlate)) {
+            const parsed = rec.formattedPlate ? parseUaePlate(rec.formattedPlate) : null;
+            const nextEmirate = normalizeEmirateShortCode(
+              rec.emirateCode && rec.emirateCode !== 'UNKNOWN' ? rec.emirateCode : parsed?.shortCode || 'AD'
+            );
+            const nextCode =
+              typeof rec.plateCode === 'string' && rec.plateCode.trim()
+                ? rec.plateCode.trim().toUpperCase()
+                : parsed?.categoryOrCode || '';
+            const nextNumber =
+              typeof rec.plateNumber === 'string' && rec.plateNumber.trim()
+                ? rec.plateNumber.trim()
+                : parsed?.number && parsed.number !== '—'
+                  ? parsed.number
+                  : '';
+
+            if (nextNumber) {
+              // Always format using formatStructuredUaePlate so normalizePlateKey matches formattedCheckPlate identically
+              const detectedFullPlate = formatStructuredUaePlate(nextEmirate, nextCode, nextNumber);
+              setPlateEmirate(nextEmirate);
+              setPlateCode(nextCode);
+              setPlateNumber(nextNumber);
+              if (rec.plateCategory) setPlateCategory(rec.plateCategory);
+              setScanDetails({
+                detected: true,
+                country: rec.country || 'UAE',
+                emirateCode: nextEmirate,
+                emirateName: rec.emirateName || nextEmirate,
+                plateCategory: rec.plateCategory || 'Private',
+                plateCode: nextCode,
+                plateNumber: nextNumber,
+                formattedPlate: detectedFullPlate,
+                confidence: typeof rec.confidence === 'number' ? rec.confidence : 0.94,
+                vehicleMakeModel: rec.vehicleMakeModel || 'Unknown',
+                vehicleBodyType: rec.vehicleBodyType || 'Vehicle',
+                vehicleColor: rec.vehicleColor || 'Unknown',
+                latencyMs: typeof rec.latencyMs === 'number' ? rec.latencyMs : 0,
+                engineType: rec.engineType || 'local_anpr',
+                reasoning: rec.reasoning || 'Auto-extracted from vehicle evidence photo',
+                photoDataUrl,
+              });
+              // Stamp the photo with the extracted plate and automatically validate compliance
+              const stampedForCheck = await stampEvidencePhoto(photoDataUrl, {
+                areaId: selectedAreaId,
+                zoneId: checkZoneId,
+                slotId: checkSpaceId,
+                inspectorId: inspector?.id || user.inspectorId || user.id,
+                plate: detectedFullPlate,
+                timestampIso: new Date().toISOString(),
+              });
+              setFinePhoto(stampedForCheck);
+              autoValidated = true;
+              await runPlateComplianceCheck(detectedFullPlate, {
+                zoneId: checkZoneId || zones[0]?.id,
+                spaceId: checkSpaceId,
+                spaceType: checkSpaceType,
+                photoUrlOverride: stampedForCheck,
+              });
+            }
+          }
+        }
+        // Fallback: if ANPR couldn't read the plate from the photo, but a plate is already typed in the frame, auto-validate it immediately
+        if (!autoValidated && formattedCheckPlate && plateNumber.trim()) {
+          const stampedForExisting = await stampEvidencePhoto(photoDataUrl, {
+            areaId: selectedAreaId,
+            zoneId: checkZoneId,
+            slotId: checkSpaceId,
+            inspectorId: inspector?.id || user.inspectorId || user.id,
+            plate: formattedCheckPlate,
+            timestampIso: new Date().toISOString(),
+          });
+          setFinePhoto(stampedForExisting);
+          autoValidated = true;
+          await runPlateComplianceCheck(formattedCheckPlate, {
+            zoneId: checkZoneId || zones[0]?.id,
+            spaceId: checkSpaceId,
+            spaceType: checkSpaceType,
+            photoUrlOverride: stampedForExisting,
+          });
+        } else if (!autoValidated) {
+          showToast(
+            'err',
+            pickLang(lang, {
+              en: 'Photo attached — plate could not be auto-read. Enter the plate number above to verify.',
+              ar: 'تم إرفاق الصورة — تعذر قراءة اللوحة تلقائياً. أدخل رقم اللوحة أعلاه للتحقق.',
+            })
+          );
+        }
+      } catch {
+        // Fallback on network/ANPR error if plate is already entered
+        if (!autoValidated && formattedCheckPlate && plateNumber.trim()) {
+          const stampedForExisting = await stampEvidencePhoto(photoDataUrl, {
+            areaId: selectedAreaId,
+            zoneId: checkZoneId,
+            slotId: checkSpaceId,
+            inspectorId: inspector?.id || user.inspectorId || user.id,
+            plate: formattedCheckPlate,
+            timestampIso: new Date().toISOString(),
+          });
+          setFinePhoto(stampedForExisting);
+          await runPlateComplianceCheck(formattedCheckPlate, {
+            zoneId: checkZoneId || zones[0]?.id,
+            spaceId: checkSpaceId,
+            spaceType: checkSpaceType,
+            photoUrlOverride: stampedForExisting,
+          });
+        }
+      } finally {
+        setExtractingPlateFromPhoto(false);
+      }
+    },
+    [
+      lang,
+      showToast,
+      checkZoneId,
+      checkSpaceId,
+      checkSpaceType,
+      selectedAreaId,
+      inspector?.id,
+      user.inspectorId,
+      user.id,
+      zones,
+      formattedCheckPlate,
+      plateNumber,
+      runPlateComplianceCheck,
+    ]
+  );
+
   const handleVehicleEvidenceUpload = (file: File | undefined) => {
     if (!file) return;
     const isImageMime = !file.type || file.type.startsWith('image/');
@@ -897,14 +1129,21 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       );
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setRawFinePhoto(reader.result);
+    void compressImageFileToDataUrl(file, 1024, 0.8).then((compressedUrl) => {
+      if (compressedUrl) {
+        setRawFinePhoto(compressedUrl);
         setFinePhotoCapturedAt(new Date().toISOString());
+        void extractPlateFromPhoto(compressedUrl);
+      } else {
+        showToast(
+          'err',
+          pickLang(lang, {
+            en: 'Could not read image photo. Please try again.',
+            ar: 'تعذرت قراءة الصورة. يرجى المحاولة مرة أخرى.',
+          })
+        );
       }
-    };
-    reader.readAsDataURL(file);
+    });
   };
 
   const handlePlateCheckSubmit = async (e: React.FormEvent) => {
@@ -1088,7 +1327,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
 
   const quickNotes = useMemo(
     () => [
-      { en: 'No active ticket after 10m grace', ar: 'لا توجد تذكرة سارية بعد مهلة 10 دقائق' },
+      { en: 'No active ticket after 5m grace', ar: 'لا توجد تذكرة سارية بعد مهلة 5 دقائق' },
       { en: 'No POD permit displayed on dashboard', ar: 'لا يوجد تصريح أصحاب همم ظاهر' },
       { en: 'Vehicle occupying two marked bays', ar: 'المركبة تشغل موقفين مخططين' },
       { en: 'Parked in No-Parking / yellow curb', ar: 'وقوف في منطقة ممنوعة / رصيف أصفر' },
@@ -1128,7 +1367,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     {
       id: 'grace',
       icon: Clock,
-      label: pickLang(lang, { en: '10m Grace', ar: 'المهلة' }),
+      label: pickLang(lang, { en: '5m Grace', ar: 'المهلة' }),
       count: followUps.length,
       urgent: expiredFollowUpsCount > 0,
     },
@@ -1294,7 +1533,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 <Icon3DClockGrace className="w-8 h-8 shrink-0 drop-shadow-sm" />
                 <div className="min-w-0">
                   <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-                    {pickLang(lang, { en: '10m Grace', ar: 'مهلة 10د' })}
+                    {pickLang(lang, { en: '5m Grace', ar: 'مهلة 5د' })}
                   </div>
                   <div className="text-lg font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400 leading-tight">
                     {followUps.length}
@@ -1411,7 +1650,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 <span>
                   {pickLang(lang, {
                     en: `${expiredFollowUpsCount} vehicle(s) finished 10-min grace — Tap to re-inspect`,
-                    ar: `${expiredFollowUpsCount} مركبة انتهت مهلتها (10 دقائق) — اضغط لإعادة الفحص`,
+                    ar: `${expiredFollowUpsCount} مركبة انتهت مهلتها (5 دقائق) — اضغط لإعادة الفحص`,
                   })}
                 </span>
               </span>
@@ -1848,8 +2087,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                       {pickLang(lang, {
-                        en: 'Scan or tap inside Emirate plate → Verify → 10m Grace or Audit',
-                        ar: 'صوّر أو اكتب داخل اللوحة ← تحقق ← مهلة 10د أو إرسال للتدقيق',
+                        en: 'Take Photo → Auto-Fill Emirate Plate → Verify → 5m Grace or Audit',
+                        ar: 'صوّر المركبة ← استخراج تلقائي للوحة ← تحقق ← مهلة 5د أو تدقيق',
                       })}
                     </p>
                   </div>
@@ -1891,24 +2130,148 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
 
               {/* Adaptive Tablet Split-Screen (Left: Capture & Emirate Plate | Right: Verdict & Enforcement Deck) */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-                {/* LEFT PANE: Camera ANPR + Interactive Emirate Plate + Bay Selection */}
+                {/* LEFT PANE: Unified Vehicle Photo (Above Plate) + Interactive Emirate Plate + Bay Selection */}
                 <div className="md:col-span-7 bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-4 shadow-2xs">
-                <PlatePhotoScanner
-                  key={scannerResetKey}
-                  lang={lang}
-                  zoneId={checkZoneId}
-                  spaceId={checkSpaceId}
-                  sourceId={inspector?.id || user.inspectorId || 'FIELD-INSPECTOR'}
-                  variant="inspector"
-                  onScanComplete={handlePlatePhotoScanComplete}
-                  onPhotoOnly={(url) => {
-                    setRawFinePhoto(url);
-                    setFinePhotoCapturedAt(new Date().toISOString());
-                  }}
-                />
+                {/* Live Interactive Emirate License Plate Input — Photo Shown ABOVE Plate Template */}
+                <form onSubmit={handlePlateCheckSubmit} className="space-y-4">
+                  {/* Vehicle Evidence Photo (Shown Directly Above the Plate Frame so Inspector Sees Photo While Editing Plate) */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400 shrink-0" />
+                        <span>
+                          {pickLang(lang, {
+                            en: 'Vehicle Evidence Photo (Auto-Reads Plate · Stamped)',
+                            ar: 'صورة المركبة كدليل (قراءة تلقائية للوحة · مختومة)',
+                          })}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {formattedCheckPlate && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300 font-mono text-[10.5px] font-extrabold">
+                            {formattedCheckPlate}
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                          {selectedAreaId} · {checkSpaceId || '—'} · {inspector?.id || user.inspectorId || 'INS'}
+                        </span>
+                      </div>
+                    </div>
+                    {finePhoto ? (
+                      <div className="rounded-2xl overflow-hidden border border-emerald-300/80 dark:border-emerald-800 bg-slate-950 shadow-2xs">
+                        <div className="relative">
+                          <img
+                            src={finePhoto}
+                            alt="Stamped vehicle evidence"
+                            className="w-full max-h-52 object-contain bg-slate-950"
+                          />
+                          {extractingPlateFromPhoto && (
+                            <div className="absolute top-2.5 inset-x-3 flex justify-center">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/90 text-sky-200 border border-sky-400/40 text-[11px] font-bold shadow-md">
+                                <ScanLine className="w-3.5 h-3.5 animate-pulse text-sky-400" />
+                                <span>
+                                  {pickLang(lang, {
+                                    en: 'Extracting plate number into frame...',
+                                    ar: 'جاري استخراج رقم اللوحة داخل الإطار...',
+                                  })}
+                                </span>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="px-3 py-1.5 bg-emerald-950/90 text-emerald-200 flex items-center justify-between gap-2 text-[10.5px]">
+                          <span className="font-semibold truncate">
+                            {pickLang(lang, {
+                              en: 'Stamped with Parking ID, Slot ID, Inspector ID & Date/Time ✓',
+                              ar: 'مختومة برقم المنطقة والموقف ورقم المفتش والتاريخ والوقت ✓',
+                            })}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setVehicleCamOpen(true)}
+                              className="px-2 py-0.5 rounded-md bg-sky-500/80 hover:bg-sky-500 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Camera className="w-3 h-3" />
+                              <span>{pickLang(lang, { en: 'Camera', ar: 'كاميرا' })}</span>
+                            </button>
+                            <label className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-white font-bold cursor-pointer">
+                              <span>{pickLang(lang, { en: 'Gallery', ar: 'المعرض' })}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  e.target.value = '';
+                                  handleVehicleEvidenceUpload(f);
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {typeof window !== 'undefined' && window.isSecureContext && Boolean(navigator.mediaDevices) ? (
+                          <button
+                            type="button"
+                            onClick={() => setVehicleCamOpen(true)}
+                            className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:from-[#004488] hover:to-sky-700 text-white shadow-sm text-xs font-extrabold cursor-pointer transition-all"
+                          >
+                            <Camera className="w-4 h-4 shrink-0" />
+                            <span>
+                              {pickLang(lang, {
+                                en: 'Take Vehicle Photo',
+                                ar: 'تصوير المركبة',
+                              })}
+                            </span>
+                          </button>
+                        ) : (
+                          <label className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:from-[#004488] hover:to-sky-700 text-white shadow-sm text-xs font-extrabold cursor-pointer transition-all">
+                            <Camera className="w-4 h-4 shrink-0" />
+                            <span>
+                              {pickLang(lang, {
+                                en: 'Take Vehicle Photo',
+                                ar: 'تصوير المركبة',
+                              })}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                handleVehicleEvidenceUpload(f);
+                              }}
+                            />
+                          </label>
+                        )}
+                        <label className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border-2 border-dashed border-amber-400/80 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20 hover:border-[#0054A6] cursor-pointer text-xs font-bold text-amber-900 dark:text-amber-200 transition-colors">
+                          <Upload className="w-4 h-4 text-[#0054A6] shrink-0" />
+                          <span>
+                            {pickLang(lang, {
+                              en: 'Upload from Gallery',
+                              ar: 'رفع من المعرض',
+                            })}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              handleVehicleEvidenceUpload(f);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
 
-                {/* Live Interactive Emirate License Plate Input (Editable Inside Plate Frame) */}
-                <form onSubmit={handlePlateCheckSubmit} className="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">
                   <div className="bg-gradient-to-b from-slate-50/90 to-white dark:from-slate-800/60 dark:to-slate-900/60 rounded-2xl p-3.5 sm:p-4 border border-slate-200/80 dark:border-slate-700/70 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-[11px] font-bold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
@@ -2023,113 +2386,42 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     </div>
                   </div>
 
-                  {/* Mandatory Stamped Vehicle Evidence Photo (Required for Both Photo & Manual Text Inquiry) */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
-                        {pickLang(lang, {
-                          en: 'Vehicle Evidence Photo (Stamped · Mandatory)',
-                          ar: 'صورة المركبة كدليل (مختومة بالبيانات · إلزامي)',
-                        })}
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                        {selectedAreaId} · {checkSpaceId || '—'} · {inspector?.id || user.inspectorId || 'INS'}
-                      </span>
-                    </div>
-                    {finePhoto ? (
-                      <div className="rounded-xl overflow-hidden border border-emerald-300/80 dark:border-emerald-800 bg-slate-950 space-y-0">
-                        <img
-                          src={finePhoto}
-                          alt="Stamped vehicle evidence"
-                          className="w-full max-h-48 object-contain bg-slate-950"
-                        />
-                        <div className="px-3 py-1.5 bg-emerald-950/90 text-emerald-200 flex items-center justify-between gap-2 text-[10.5px]">
-                          <span className="font-semibold truncate">
-                            {pickLang(lang, {
-                              en: 'Stamped with Parking ID, Slot ID, Inspector ID & Date/Time ✓',
-                              ar: 'مختومة برقم المنطقة والموقف ورقم المفتش والتاريخ والوقت ✓',
-                            })}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setVehicleCamOpen(true)}
-                              className="px-2 py-0.5 rounded-md bg-sky-500/80 hover:bg-sky-500 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Camera className="w-3 h-3" />
-                              <span>{pickLang(lang, { en: 'Camera', ar: 'كاميرا' })}</span>
-                            </button>
-                            <label className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-white font-bold cursor-pointer">
-                              <span>{pickLang(lang, { en: 'Gallery', ar: 'المعرض' })}</span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => handleVehicleEvidenceUpload(e.target.files?.[0])}
-                              />
-                            </label>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setVehicleCamOpen(true)}
-                          className="min-h-[50px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:from-[#004488] hover:to-sky-700 text-white shadow-sm text-xs font-extrabold cursor-pointer transition-all"
-                        >
-                          <Camera className="w-4 h-4 shrink-0" />
-                          <span>
-                            {pickLang(lang, {
-                              en: 'Take Vehicle Photo',
-                              ar: 'تصوير المركبة',
-                            })}
-                          </span>
-                        </button>
-                        <label className="min-h-[50px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border-2 border-dashed border-amber-400/80 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20 hover:border-[#0054A6] cursor-pointer text-xs font-bold text-amber-900 dark:text-amber-200 transition-colors">
-                          <Upload className="w-4 h-4 text-[#0054A6] shrink-0" />
-                          <span>
-                            {pickLang(lang, {
-                              en: 'Upload from Gallery',
-                              ar: 'رفع من المعرض',
-                            })}
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => handleVehicleEvidenceUpload(e.target.files?.[0])}
-                          />
-                        </label>
-                      </div>
-                    )}
-                  </div>
-
                   <button
                     type="submit"
-                    disabled={busy || !plateNumber.trim() || !finePhoto || isAlreadyVerified}
+                    disabled={busy || extractingPlateFromPhoto || !plateNumber.trim() || !finePhoto || isAlreadyVerified}
                     className={`w-full min-h-[46px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all ${
-                      isAlreadyVerified || !finePhoto
+                      extractingPlateFromPhoto || isAlreadyVerified || !finePhoto
                         ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
                         : 'bg-[#0F2942] hover:bg-[#0054A6] text-white cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed'
                     }`}
                   >
-                    {isAlreadyVerified ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Search className="w-4 h-4" />}
+                    {extractingPlateFromPhoto ? (
+                      <RefreshCw className="w-4 h-4 animate-spin text-[#0054A6]" />
+                    ) : isAlreadyVerified ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    ) : (
+                      <Search className="w-4 h-4" />
+                    )}
                     <span>
-                      {isAlreadyVerified
+                      {extractingPlateFromPhoto
                         ? pickLang(lang, {
-                            en: `Verified (${formattedCheckPlate || '—'})`,
-                            ar: `تم الفحص (${formattedCheckPlate || '—'})`,
+                            en: 'Auto-Reading & Validating Plate...',
+                            ar: 'جارٍ قراءة اللوحة والتحقق تلقائياً...',
                           })
-                        : !finePhoto
+                        : isAlreadyVerified
                           ? pickLang(lang, {
-                              en: 'Attach Vehicle Photo to Verify',
-                              ar: 'أرفق صورة المركبة لإجراء الفحص',
+                              en: `Auto-Validated (${formattedCheckPlate || '—'}) · Edit plate to re-verify`,
+                              ar: `تم التحقق تلقائياً (${formattedCheckPlate || '—'}) · عدّل اللوحة لإعادة الفحص`,
                             })
-                          : pickLang(lang, {
-                              en: `Verify Payment & Permits (${formattedCheckPlate || '—'})`,
-                              ar: `فحص حالة الدفع والتصريح (${formattedCheckPlate || '—'})`,
-                            })}
+                          : !finePhoto
+                            ? pickLang(lang, {
+                                en: 'Attach Vehicle Photo to Verify',
+                                ar: 'أرفق صورة المركبة لإجراء الفحص',
+                              })
+                            : pickLang(lang, {
+                                en: `Verify Payment & Permits (${formattedCheckPlate || '—'})`,
+                                ar: `فحص حالة الدفع والتصريح (${formattedCheckPlate || '—'})`,
+                              })}
                     </span>
                   </button>
                 </form>
@@ -2176,8 +2468,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     <div className="space-y-1">
                       <div className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
                         {pickLang(lang, {
-                          en: 'Initial Vehicle Photo (10m Ago):',
-                          ar: 'الصورة الأولى للمركبة (قبل 10 دقائق):',
+                          en: 'Initial Vehicle Photo (5m Ago):',
+                          ar: 'الصورة الأولى للمركبة (قبل 5 دقائق):',
                         })}
                       </div>
                       {activeReinspectFollowUp.initialPhotoUrl ? (
@@ -2326,7 +2618,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                             ? pickLang(lang, { en: 'Compliant — Close Observation', ar: 'ملتزم — إغلاق حالة الرصد' })
                             : checkResult.zeroGrace
                               ? pickLang(lang, { en: 'Rule Violation — Immediate Audit', ar: 'مخالفة ضوابط — إرسال فوري للتدقيق' })
-                              : pickLang(lang, { en: 'Unpaid — 10m Grace Required', ar: 'غير مدفوع — مهلة 10 دقائق' })}
+                              : pickLang(lang, { en: 'Unpaid — 5m Grace Required', ar: 'غير مدفوع — مهلة 5 دقائق' })}
                         </span>
                       </div>
                       <span className="font-mono text-xs font-bold">{checkResult.plate || formattedCheckPlate}</span>
@@ -2359,12 +2651,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                       <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
                                         {expired
                                           ? pickLang(lang, {
-                                              en: '10m Grace Expired — Ready for Audit',
-                                              ar: 'انتهت مهلة 10 دقائق — جاهز للإرسال للتدقيق',
+                                              en: '5m Grace Expired — Ready for Audit',
+                                              ar: 'انتهت مهلة 5 دقائق — جاهز للإرسال للتدقيق',
                                             })
                                           : pickLang(lang, {
-                                              en: '10-Min Grace Active',
-                                              ar: 'مهلة 10 دقائق نشطة',
+                                              en: '5-Min Grace Active',
+                                              ar: 'مهلة 5 دقائق نشطة',
                                             })}
                                       </div>
                                     </div>
@@ -2409,7 +2701,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                             className="w-full min-h-[42px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                           >
                             <Clock className="w-4 h-4" />
-                            <span>{pickLang(lang, { en: 'Start 10-Min Grace Timer', ar: 'بدء عدّاد مهلة 10 دقائق' })}</span>
+                            <span>{pickLang(lang, { en: 'Start 5-Min Grace Timer', ar: 'بدء عدّاد مهلة 5 دقائق' })}</span>
                           </button>
                         )}
                       </div>
@@ -2488,13 +2780,13 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       })
                     : !isSelectedZeroGrace && isGraceRunning && followUpCd
                       ? pickLang(lang, {
-                          en: `10m Grace Active (${followUpCd.label}) — Send Locked`,
+                          en: `5m Grace Active (${followUpCd.label}) — Send Locked`,
                           ar: `مهلة السماح نشطة (${followUpCd.label}) — الإرسال مقفل`,
                         })
                       : needsGraceStartFirst
                         ? pickLang(lang, {
-                            en: 'Start 10-Min Grace Timer First',
-                            ar: 'ابدأ مهلة الـ 10 دقائق أولاً',
+                            en: 'Start 5-Min Grace Timer First',
+                            ar: 'ابدأ مهلة الـ 5 دقائق أولاً',
                           })
                         : !finePhoto
                           ? pickLang(lang, {
@@ -2549,7 +2841,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                           >
                             {activeViolation.zeroGrace
                               ? pickLang(lang, { en: 'Immediate', ar: 'فوري' })
-                              : pickLang(lang, { en: '10m Grace', ar: 'مهلة 10د' })}
+                              : pickLang(lang, { en: '5m Grace', ar: 'مهلة 5د' })}
                           </span>
                           <span
                             className={`w-7 h-7 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 transition-transform duration-200 ${
@@ -2641,7 +2933,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                         >
                                           {vc.zeroGrace
                                             ? pickLang(lang, { en: 'Immediate', ar: 'فوري' })
-                                            : pickLang(lang, { en: '10m Grace', ar: 'مهلة 10د' })}
+                                            : pickLang(lang, { en: '5m Grace', ar: 'مهلة 5د' })}
                                         </span>
                                       </div>
                                     </button>
@@ -2872,8 +3164,13 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="font-mono text-sm font-black text-slate-900 dark:text-white truncate">
-                                {fu.plate}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-sm font-black text-slate-900 dark:text-white truncate">
+                                  {fu.plate}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 font-mono text-[10px] font-bold text-[#0054A6] dark:text-sky-400">
+                                  {fu.caseId || fu.id}
+                                </span>
                               </div>
                               <div className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
                                 {fu.zoneId} / {fu.spaceId}
@@ -3392,12 +3689,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         zoneId={checkZoneId}
         spaceId={checkSpaceId}
         spaceType={checkSpaceType}
+        caseReferenceId={
+          checkedCaseId ||
+          activeReinspectFollowUp?.caseId ||
+          activeFollowUpForCheckedPlate?.caseId ||
+          undefined
+        }
         evidencePhotoUrl={finePhoto}
         activeFollowUp={activeFollowUpForCheckedPlate}
         activeReinspectFollowUp={activeReinspectFollowUp}
         reinspectPresence={reinspectPresence}
         fineType={fineType}
         fineAed={(violationChips.find((v) => v.value === fineType) || violationChips[0]).aed}
+        fineNote={fineNote}
         busy={busy}
         nowMs={nowMs}
         previousCountForPlate={
@@ -3418,6 +3722,27 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           setInquiryModalOpen(false);
           void handleClearFollowUp(id);
         }}
+        onChangeReinspectPresence={setReinspectPresence}
+        onChangeFineNote={setFineNote}
+        onTakePhotoInModal={() => setVehicleCamOpen(true)}
+        onUploadPhotoInModal={(file) => {
+          if (!file) return;
+          void compressImageFileToDataUrl(file, 1024, 0.8).then((compressedUrl) => {
+            if (compressedUrl) {
+              setRawFinePhoto(compressedUrl);
+              setFinePhotoCapturedAt(new Date().toISOString());
+            }
+          });
+        }}
+        onCloseCarNotAvailable={(id, note) => {
+          setInquiryModalOpen(false);
+          void handleClearFollowUp(id, {
+            vehiclePresent: false,
+            closeReason: 'vehicle_not_found',
+            reinspectPhotoUrl: finePhoto || undefined,
+            note: note?.trim() || 'Car not available during post-grace re-inspection',
+          });
+        }}
         onSubmitViolationNow={() => {
           void handleIssueFine();
         }}
@@ -3435,6 +3760,132 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           setTab('vehicles');
         }}
       />
+
+      {/* Live Incoming Task Alert Popup (triggered when Operations/Admin assigns a task to this Inspector) */}
+      {incomingTaskPopup && (
+        <div
+          className="fixed inset-0 z-[1300] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setIncomingTaskPopup(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border-2 border-[#0054A6] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+          >
+            <div className="bg-gradient-to-r from-[#0054A6] via-sky-600 to-teal-600 text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-amber-300 animate-pulse" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-100">
+                    {pickLang(lang, { en: 'URGENT OPERATIONS DISPATCH', ar: 'أمر توجيه فوري من العمليات' })}
+                  </div>
+                  <div className="text-sm font-extrabold truncate">
+                    {pickLang(lang, { en: 'New Inspection Task Assigned', ar: 'لديك مهمة تفتيش جديدة الآن' })}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIncomingTaskPopup(null)}
+                className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <span className="px-2 py-0.5 rounded-md bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300 font-extrabold">
+                    {incomingTaskPopup.id}
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400 font-bold">
+                    {incomingTaskPopup.zoneName || incomingTaskPopup.zoneId} · {incomingTaskPopup.spaceId}
+                  </span>
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {isRtl ? incomingTaskPopup.titleAr || incomingTaskPopup.title : incomingTaskPopup.title}
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {isRtl
+                    ? incomingTaskPopup.descriptionAr || incomingTaskPopup.description
+                    : incomingTaskPopup.description}
+                </p>
+              </div>
+
+              {incomingTaskPopup.plate && (
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-3">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    {pickLang(lang, { en: 'Target Vehicle:', ar: 'المركبة المستهدفة:' })}
+                  </span>
+                  <UaeLicensePlate plate={incomingTaskPopup.plate} size="sm" />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2">
+                {incomingTaskPopup.plate && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const task = incomingTaskPopup;
+                      setIncomingTaskPopup(null);
+                      await handleAdvanceStage(task.id, 'accepted');
+                      const parsed = parseUaePlate(task.plate || '');
+                      setPlateEmirate(normalizeEmirateShortCode(parsed.shortCode));
+                      setPlateCode(parsed.categoryOrCode || '');
+                      setPlateNumber(parsed.number !== '—' ? parsed.number : '');
+                      if (task.zoneId) setCheckZoneId(task.zoneId);
+                      if (task.spaceId) setCheckSpaceId(task.spaceId);
+                      setTab('check');
+                      if (task.plate) {
+                        void runPlateComplianceCheck(task.plate, {
+                          zoneId: task.zoneId || undefined,
+                          spaceId: task.spaceId || undefined,
+                        });
+                      }
+                    }}
+                    className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#0054A6] to-teal-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                  >
+                    <ScanLine className="w-4 h-4" />
+                    <span>
+                      {pickLang(lang, {
+                        en: 'Accept & Inspect Vehicle Now',
+                        ar: 'قبول المهمة وفحص المركبة الآن',
+                      })}
+                    </span>
+                  </button>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const task = incomingTaskPopup;
+                      setIncomingTaskPopup(null);
+                      await handleAdvanceStage(task.id, 'accepted');
+                      setTab('tasks');
+                    }}
+                    className="min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Accept & Open Tasks', ar: 'قبول وفتح المهام' })}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIncomingTaskPopup(null)}
+                    className="min-h-[42px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    {pickLang(lang, { en: 'View Later', ar: 'لاحقاً' })}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Violation Case Detail Popup Modal (reduces stacking & shows full per-case evidence) */}
       {selectedLogCase && (
@@ -3536,6 +3987,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               </div>
             )}
 
+            <CaseHistoryAndChatPanel
+              caseItem={selectedLogCase}
+              lang={lang}
+              currentRole="inspector"
+              currentUserName={inspector?.name || user.fullName}
+              onCaseUpdated={(patch) => {
+                setSelectedLogCase((prev) =>
+                  prev ? { ...prev, communications: patch.communications, lifecycleLog: patch.lifecycleLog } : prev
+                );
+                void loadFieldState();
+              }}
+            />
+
             <button
               type="button"
               onClick={() => setSelectedLogCase(null)}
@@ -3556,8 +4020,23 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         onCaptureDataUrl={(rawUrl) => {
           setRawFinePhoto(rawUrl);
           setFinePhotoCapturedAt(new Date().toISOString());
+          // When capturing a fresh re-inspection photo from inside the Post-Grace popup, keep the popup open without re-running ANPR reset
+          if (!(inquiryModalOpen && (activeReinspectFollowUp || activeFollowUpForCheckedPlate))) {
+            void extractPlateFromPhoto(rawUrl);
+          }
         }}
-        onPickFromGallery={(file) => handleVehicleEvidenceUpload(file)}
+        onPickFromGallery={(file) => {
+          if (inquiryModalOpen && (activeReinspectFollowUp || activeFollowUpForCheckedPlate)) {
+            void compressImageFileToDataUrl(file, 1024, 0.8).then((compressedUrl) => {
+              if (compressedUrl) {
+                setRawFinePhoto(compressedUrl);
+                setFinePhotoCapturedAt(new Date().toISOString());
+              }
+            });
+          } else {
+            handleVehicleEvidenceUpload(file);
+          }
+        }}
       />
 
       {/* Mobile Fixed Thumb-Zone Bottom Tab Bar (5 Smart Field Tabs) */}

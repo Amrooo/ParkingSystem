@@ -1854,100 +1854,116 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 transition={{ duration: 0.18 }}
                 className="space-y-4"
               >
-                {/* Customer Quick-Overview & 1-Tap Action Strip */}
-                <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-                    <div className="min-w-0 space-y-1">
-                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        {isAr ? 'أهلاً بك' : 'Welcome back'} ·{' '}
-                        <span className="font-mono">{selectedPlate}</span>
+                {/* Customer ParkPay Bank-Style Wallet Card & Quick Actions */}
+                <section className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#0A2520] via-[#0F3D31] to-[#0B1829] text-white p-5 shadow-lg shadow-emerald-950/20 border border-emerald-400/20">
+                  {/* Subtle metallic card sheen */}
+                  <div className="pointer-events-none absolute -top-16 -end-16 w-48 h-48 rounded-full bg-emerald-400/15 blur-2xl" />
+                  <div className="pointer-events-none absolute -bottom-20 -start-12 w-52 h-52 rounded-full bg-sky-400/10 blur-2xl" />
+
+                  <div className="relative space-y-4">
+                    {/* Top Row: Bank Brand + Contactless + EMV Chip */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        {/* Gold EMV Chip */}
+                        <div className="w-9 h-7 rounded-md bg-gradient-to-br from-amber-200 via-amber-400 to-yellow-600 border border-amber-200/70 shadow-inner relative overflow-hidden shrink-0">
+                          <div className="absolute inset-x-0 top-1/2 h-px bg-amber-900/30" />
+                          <div className="absolute inset-y-0 left-1/3 w-px bg-amber-900/30" />
+                          <div className="absolute inset-y-0 right-1/3 w-px bg-amber-900/30" />
+                        </div>
+                        <div className="leading-tight">
+                          <div className="text-[10px] uppercase tracking-[0.18em] text-emerald-300/90 font-bold">
+                            {isAr ? 'بطاقة بارك باي الرقمية' : 'PARKPAY UAE CARD'}
+                          </div>
+                          <div className="text-[11px] font-mono text-white/75 tracking-widest">
+                            •••• •••• •••• {String(data.driver.id || '8841').slice(-4)}
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                      <span className="px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold tracking-wider text-emerald-200 backdrop-blur-xs">
+                        {isAr ? 'مفعّلة' : 'PLATINUM'}
+                      </span>
+                    </div>
+
+                    {/* Middle Row: Balance + Status Counters */}
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="text-[10px] uppercase tracking-wider text-emerald-200/75 font-semibold">
+                          {isAr ? 'الرصيد المتاح' : 'Available Balance'}
+                        </div>
+                        <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-white">
                           {data.driver.walletBalanceAed.toFixed(2)}{' '}
-                          <span className="text-xs font-semibold text-slate-500">AED</span>
-                        </span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                          {activeParkingSessions.length} {isAr ? 'جلسة نشطة' : 'active'} ·{' '}
+                          <span className="text-xs font-bold text-emerald-300">AED</span>
+                        </div>
+                      </div>
+                      <div className="text-end text-[11px] text-white/80 font-medium tabular-nums">
+                        <div className="font-mono text-white/95 font-bold">{selectedPlate}</div>
+                        <div className="text-[10.5px] text-emerald-200/80">
+                          {activeParkingSessions.length} {isAr ? 'نشط' : 'active'} ·{' '}
                           {myActivePermits.length} {isAr ? 'تصاريح' : 'permits'} ·{' '}
-                          <span
-                            className={
-                              myUnpaidCases.length > 0
-                                ? 'text-rose-600 dark:text-rose-400 font-bold'
-                                : 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                            }
-                          >
+                          <span className={myUnpaidCases.length > 0 ? 'text-rose-300 font-bold' : 'text-emerald-300'}>
                             {myUnpaidCases.length} {isAr ? 'مخالفات' : 'fines'}
                           </span>
-                        </span>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleWalletTopUp(50)}
-                        className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Wallet className="w-3.5 h-3.5 text-[#4A9F72]" />
-                        <span className="tabular-nums">{isAr ? '+50 د.إ' : '+50 AED'}</span>
-                      </button>
+                    {/* Bottom Row: Cardholder + Expiry + Action Buttons */}
+                    <div className="pt-3 border-t border-white/12 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className="min-w-0">
+                          <div className="text-[9px] uppercase tracking-wider text-white/55">
+                            {isAr ? 'حامل البطاقة' : 'Card Holder'}
+                          </div>
+                          <div className="text-xs font-bold tracking-wide text-white truncate max-w-[140px]">
+                            {(isAr ? data.driver.fullNameAr : data.driver.fullName).toUpperCase()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[9px] uppercase tracking-wider text-white/55">
+                            {isAr ? 'صالحة حتى' : 'Valid Thru'}
+                          </div>
+                          <div className="text-xs font-mono font-bold text-white/95">12/29</div>
+                        </div>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingVehicleMode(false);
-                          setShowAddVehicle(true);
-                        }}
-                        className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <AnprPlateScanIcon className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
-                        <span>{isAr ? 'مسح لوحة' : 'Scan Plate'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleWalletTopUp(50)}
+                          className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 backdrop-blur-xs cursor-pointer disabled:opacity-50"
+                        >
+                          <Wallet className="w-3.5 h-3.5 text-emerald-300" />
+                          <span className="tabular-nums">{isAr ? '+50 د.إ' : '+50 AED'}</span>
+                        </button>
 
-                      {activeParkingSessions.length === 0 && lastParkedZone ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedZoneId(lastParkedZone.id);
-                            setActiveTab('book');
-                          }}
-                          className="min-h-[44px] px-4 rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                        >
-                          <Zap className="w-3.5 h-3.5" />
-                          <span>
-                            {isAr
-                              ? `إعادة الوقوف · ${lastParkedZone.code}`
-                              : `Re-Park · ${lastParkedZone.code}`}
-                          </span>
-                        </button>
-                      ) : myUnpaidCases.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActivitySubTab('fines');
-                            setActiveTab('activity');
-                          }}
-                          className="min-h-[44px] px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          <span>
-                            {isAr
-                              ? `سداد المخالفات (${myUnpaidCases.length})`
-                              : `Pay Fines (${myUnpaidCases.length})`}
-                          </span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('book')}
-                          className="min-h-[44px] px-4 rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                        >
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'احجز موقف الآن' : 'Quick Park'}</span>
-                        </button>
-                      )}
+                        {myUnpaidCases.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivitySubTab('fines');
+                              setActiveTab('activity');
+                            }}
+                            className="min-h-[38px] px-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>
+                              {isAr
+                                ? `سداد المخالفات (${myUnpaidCases.length})`
+                                : `Pay Fines (${myUnpaidCases.length})`}
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('book')}
+                            className="min-h-[38px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          >
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{isAr ? 'احجز موقف الآن' : 'Quick Park'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -3563,13 +3579,36 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 </div>
 
-                {/* Digital Wallet Card */}
-                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                {/* Bank-Style ParkPay Digital Wallet Card */}
+                <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#0A2520] via-[#0F3D31] to-[#0B1829] text-white p-5 shadow-lg border border-emerald-400/20 space-y-4">
+                  <div className="pointer-events-none absolute -top-14 -end-14 w-44 h-44 rounded-full bg-emerald-400/15 blur-2xl" />
+                  <div className="relative flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-7 rounded-md bg-gradient-to-br from-amber-200 via-amber-400 to-yellow-600 border border-amber-200/70 shadow-inner relative overflow-hidden shrink-0">
+                        <div className="absolute inset-x-0 top-1/2 h-px bg-amber-900/30" />
+                        <div className="absolute inset-y-0 left-1/3 w-px bg-amber-900/30" />
+                        <div className="absolute inset-y-0 right-1/3 w-px bg-amber-900/30" />
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-[0.18em] text-emerald-300 font-bold">
+                          {isAr ? 'محفظة بارك باي البنكية' : 'PARKPAY UAE WALLET'}
+                        </div>
+                        <div className="font-mono text-xs tracking-widest text-white/80">
+                          •••• •••• •••• {String(data.driver.id || '8841').slice(-4)}
+                        </div>
+                      </div>
+                    </div>
+                    <CreditCard className="w-5 h-5 text-emerald-300/90" />
+                  </div>
+
+                  <div className="relative flex flex-wrap items-end justify-between gap-3">
                     <div>
-                      <div className="text-xs text-slate-500">{isAr ? 'رصيد محفظة بارك باي' : 'ParkPay Digital Wallet'}</div>
-                      <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
-                        {data.driver.walletBalanceAed.toFixed(2)} AED
+                      <div className="text-[10px] uppercase tracking-wider text-emerald-200/75">
+                        {isAr ? 'الرصيد المتاح' : 'Available Balance'}
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-white mt-0.5">
+                        {data.driver.walletBalanceAed.toFixed(2)}{' '}
+                        <span className="text-xs font-bold text-emerald-300">AED</span>
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -3579,11 +3618,28 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           type="button"
                           disabled={busy}
                           onClick={() => handleWalletTopUp(amt)}
-                          className="min-h-[40px] px-3 rounded-xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-mono font-bold cursor-pointer disabled:opacity-50"
+                          className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-emerald-500 hover:text-slate-950 border border-white/20 text-white text-xs font-mono font-bold cursor-pointer disabled:opacity-50 transition-colors"
                         >
                           +{amt}
                         </button>
                       ))}
+                    </div>
+                  </div>
+
+                  <div className="relative pt-3 border-t border-white/12 flex items-center justify-between text-[11px]">
+                    <div>
+                      <div className="text-[9px] uppercase tracking-wider text-white/55">
+                        {isAr ? 'حامل البطاقة' : 'Card Holder'}
+                      </div>
+                      <div className="font-bold tracking-wide text-white">
+                        {(isAr ? data.driver.fullNameAr : data.driver.fullName).toUpperCase()}
+                      </div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[9px] uppercase tracking-wider text-white/55">
+                        {isAr ? 'صالحة حتى' : 'Valid Thru'}
+                      </div>
+                      <div className="font-mono font-bold text-white/90">12/29</div>
                     </div>
                   </div>
                 </div>

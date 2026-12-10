@@ -8,6 +8,83 @@ export interface EvidenceStampMeta {
 }
 
 /**
+ * Tablet/mobile OOM-safe image file compressor.
+ * Avoids FileReader.readAsDataURL on raw 12MP-50MP camera photos (which causes Android/iOS
+ * browsers to kill and reload the tab). Streams via createImageBitmap or ObjectURL,
+ * downscales immediately to <= maxEdge px JPEG (~80-140KB), and releases GPU/RAM buffers.
+ */
+export async function compressImageFileToDataUrl(
+  file: File,
+  maxEdge = 1024,
+  quality = 0.8
+): Promise<string> {
+  if (typeof window === 'undefined') return '';
+
+  // Fast path: createImageBitmap (zero base64 allocation for raw camera file)
+  if (typeof window.createImageBitmap === 'function') {
+    try {
+      const bitmap = await window.createImageBitmap(file);
+      try {
+        const scale = Math.min(1, maxEdge / Math.max(bitmap.width || 1, bitmap.height || 1));
+        const w = Math.max(240, Math.round((bitmap.width || 960) * scale));
+        const h = Math.max(240, Math.round((bitmap.height || 640) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0, w, h);
+          const out = canvas.toDataURL('image/jpeg', quality);
+          canvas.width = 0;
+          canvas.height = 0;
+          return out;
+        }
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      // Fallback to ObjectURL path below
+    }
+  }
+
+  // Fallback path: ObjectURL -> Image -> small canvas -> revokeObjectURL
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(240, Math.round((img.width || 960) * scale));
+        const h = Math.max(240, Math.round((img.height || 640) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve('');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const out = canvas.toDataURL('image/jpeg', quality);
+        canvas.width = 0;
+        canvas.height = 0;
+        URL.revokeObjectURL(objectUrl);
+        resolve(out);
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve('');
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve('');
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
  * Permanently burns an official enforcement evidence watermark bar onto a captured/uploaded
  * vehicle photo (Parking Area ID, Zone ID, Slot ID, Inspector ID, Plate, and Date/Time).
  * Automatically adapts between 2-row (landscape) and 3-row stacked (portrait/narrow) layouts

@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  FileText,
   FileWarning,
   History,
   Image as ImageIcon,
@@ -22,7 +23,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Upload,
   X,
+  XCircle,
 } from 'lucide-react';
 import type {
   FieldFollowUp,
@@ -130,7 +133,7 @@ function formatCountdown(dueAtIso: string, nowMs: number) {
   return {
     label: `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`,
     remainingSec,
-    pctRemaining: Math.max(0, Math.min(100, (remainingSec / 600) * 100)),
+    pctRemaining: Math.max(0, Math.min(100, (remainingSec / 300) * 100)),
   };
 }
 
@@ -143,18 +146,25 @@ interface InquiryModalProps {
   zoneId: string;
   spaceId: string;
   spaceType: 'Standard' | 'POD' | 'EV' | 'Restricted';
+  caseReferenceId?: string;
   evidencePhotoUrl: string;
   activeFollowUp: FieldFollowUp | null;
   activeReinspectFollowUp: FieldFollowUp | null;
   reinspectPresence: '' | 'present' | 'left';
   fineType: string;
   fineAed: number;
+  fineNote: string;
   busy: boolean;
   nowMs: number;
   previousCountForPlate: number;
   onClose: () => void;
   onStartGrace: () => void;
   onClearFollowUp: (id: string) => void;
+  onChangeReinspectPresence: (v: '' | 'present' | 'left') => void;
+  onChangeFineNote: (note: string) => void;
+  onTakePhotoInModal: () => void;
+  onUploadPhotoInModal: (file?: File) => void;
+  onCloseCarNotAvailable: (followUpId: string, note: string) => void;
   onSubmitViolationNow: () => void;
   onOpenCustomizeViolation: () => void;
   onArchiveAndNext: () => void;
@@ -170,18 +180,25 @@ export function InspectorInquiryResultModal({
   zoneId,
   spaceId,
   spaceType,
+  caseReferenceId,
   evidencePhotoUrl,
   activeFollowUp,
   activeReinspectFollowUp,
   reinspectPresence,
   fineType,
   fineAed,
+  fineNote,
   busy,
   nowMs,
   previousCountForPlate,
   onClose,
   onStartGrace,
   onClearFollowUp,
+  onChangeReinspectPresence,
+  onChangeFineNote,
+  onTakePhotoInModal,
+  onUploadPhotoInModal,
+  onCloseCarNotAvailable,
   onSubmitViolationNow,
   onOpenCustomizeViolation,
   onArchiveAndNext,
@@ -191,10 +208,13 @@ export function InspectorInquiryResultModal({
 
   const isCompliant = Boolean(checkResult.compliant);
   const isZeroGrace = Boolean(checkResult.zeroGrace);
-  const followUpCd = activeFollowUp ? formatCountdown(activeFollowUp.dueAt, nowMs) : null;
+  const effectiveFollowUp = activeReinspectFollowUp || activeFollowUp;
+  const followUpCd = effectiveFollowUp ? formatCountdown(effectiveFollowUp.dueAt, nowMs) : null;
   const isGraceRunning = Boolean(followUpCd && followUpCd.remainingSec > 0);
   const isGraceExpired = Boolean(followUpCd && followUpCd.remainingSec <= 0);
-  const needsReinspectConfirmation = Boolean(activeReinspectFollowUp && reinspectPresence !== 'present');
+  const isPostGraceViolation = !isCompliant && !isZeroGrace && (isGraceExpired || Boolean(activeReinspectFollowUp));
+  const resolvedRefId = caseReferenceId || effectiveFollowUp?.caseId || effectiveFollowUp?.id || '';
+  const needsReinspectConfirmation = Boolean(isPostGraceViolation && reinspectPresence !== 'present');
   const canSubmitDirectViolation =
     !isCompliant &&
     (isZeroGrace || isGraceExpired) &&
@@ -203,7 +223,7 @@ export function InspectorInquiryResultModal({
 
   const toneHeader = isCompliant
     ? 'from-emerald-600 via-teal-600 to-emerald-700'
-    : isZeroGrace || isGraceExpired
+    : isZeroGrace || isPostGraceViolation
       ? 'from-rose-600 via-red-600 to-rose-700'
       : 'from-amber-500 via-orange-500 to-amber-600';
 
@@ -221,26 +241,35 @@ export function InspectorInquiryResultModal({
               <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
                 {isCompliant ? (
                   <ShieldCheck className="w-6 h-6 text-white" />
-                ) : isZeroGrace || isGraceExpired ? (
+                ) : isZeroGrace || isPostGraceViolation ? (
                   <ShieldAlert className="w-6 h-6 text-white" />
                 ) : (
                   <Clock className="w-6 h-6 text-white" />
                 )}
               </div>
               <div className="min-w-0">
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-white/85">
-                  {pickLang(lang, { en: 'Live Plate Inquiry Result', ar: 'نتيجة الاستعلام الفوري عن المركبة' })}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/85">
+                    {isPostGraceViolation
+                      ? pickLang(lang, { en: 'Post-Grace Violation Suggestion', ar: 'مخالفة مقترحة بعد انتهاء المهلة' })
+                      : pickLang(lang, { en: 'Live Plate Inquiry Result', ar: 'نتيجة الاستعلام الفوري عن المركبة' })}
+                  </span>
+                  {resolvedRefId && (
+                    <span className="px-2 py-0.5 rounded-full bg-white/20 border border-white/30 font-mono text-[10px] font-extrabold text-white">
+                      REF: {resolvedRefId}
+                    </span>
+                  )}
                 </div>
                 <h2 className="text-base sm:text-lg font-extrabold leading-tight truncate">
                   {isCompliant
                     ? pickLang(lang, { en: 'Compliant — Valid Payment / Permit', ar: 'مركبة ملتزمة — دفع / تصريح ساري' })
                     : isZeroGrace
                       ? pickLang(lang, { en: 'Rule Violation — Immediate Audit', ar: 'مخالفة ضوابط — إرسال فوري للتدقيق' })
-                      : isGraceExpired
-                        ? pickLang(lang, { en: '10m Grace Expired — Action Required', ar: 'انتهت مهلة 10 دقائق — مطلوب إجراء' })
+                      : isPostGraceViolation
+                        ? pickLang(lang, { en: 'Grace Expired — Violation Suggested', ar: 'انتهت المهلة — مخالفة مقترحة للتأكيد' })
                         : isGraceRunning
-                          ? pickLang(lang, { en: '10-Min Grace Timer Active', ar: 'مهلة الـ 10 دقائق قيد العدّ' })
-                          : pickLang(lang, { en: 'Unpaid — 10-Min Grace Required', ar: 'غير مدفوع — يلزم بدء مهلة 10 دقائق' })}
+                          ? pickLang(lang, { en: '5-Min Grace Timer Active', ar: 'مهلة الـ 5 دقائق قيد العدّ' })
+                          : pickLang(lang, { en: 'Unpaid — 5-Min Grace Required', ar: 'غير مدفوع — يلزم بدء مهلة 5 دقائق' })}
                 </h2>
               </div>
             </div>
@@ -316,8 +345,8 @@ export function InspectorInquiryResultModal({
             </button>
           )}
 
-          {/* Live 10m Grace Countdown inside Popup if Active */}
-          {!isCompliant && !isZeroGrace && activeFollowUp && followUpCd && (
+          {/* Live 5m Grace Countdown inside Popup if Active */}
+          {!isCompliant && !isZeroGrace && effectiveFollowUp && followUpCd && (
             <div
               className={`p-3.5 rounded-2xl border space-y-2 ${
                 isGraceExpired
@@ -328,8 +357,11 @@ export function InspectorInquiryResultModal({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
                   {isGraceExpired
-                    ? pickLang(lang, { en: '10-Min Grace Completed', ar: 'اكتملت مهلة الـ 10 دقائق' })
-                    : pickLang(lang, { en: '10-Min Grace Countdown', ar: 'العدّ التنازلي لمهلة 10 دقائق' })}
+                    ? pickLang(lang, {
+                        en: '5-Min Grace Completed · Auto-Flagged as Violation Suggestion',
+                        ar: 'اكتملت مهلة الـ 5 دقائق · تم تحويلها تلقائياً لمخالفة مقترحة',
+                      })
+                    : pickLang(lang, { en: '5-Min Grace Countdown', ar: 'العدّ التنازلي لمهلة 5 دقائق' })}
                 </span>
                 <span
                   className={`font-mono text-lg font-black tabular-nums ${
@@ -350,126 +382,251 @@ export function InspectorInquiryResultModal({
             </div>
           )}
 
-          {/* Smart Contextual Action Buttons */}
-          <div className="space-y-2 pt-1">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {pickLang(lang, { en: 'Recommended Action', ar: 'الإجراء المقترح' })}
-            </div>
-
-            {isCompliant ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={onArchiveAndNext}
-                  className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{pickLang(lang, { en: 'Archive & Next Vehicle', ar: 'حفظ والانتقال للمركبة التالية' })}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenCustomizeViolation}
-                  className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-rose-400 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <AlertTriangle className="w-4 h-4 text-rose-500" />
-                  <span>{pickLang(lang, { en: 'Report Rule Violation', ar: 'الإبلاغ عن مخالفة ضوابط' })}</span>
-                </button>
-              </div>
-            ) : !isZeroGrace && !activeFollowUp ? (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={onStartGrace}
-                  className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>{pickLang(lang, { en: 'Start 10-Min Grace Timer (With Photo)', ar: 'بدء مهلة 10 دقائق (مع الصورة المختومة)' })}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onArchiveAndNext}
-                  className="w-full min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
-                >
-                  {pickLang(lang, { en: 'Archive & Inspect Next Vehicle', ar: 'حفظ في الأرشيف وفحص مركبة أخرى' })}
-                </button>
-              </div>
-            ) : !isZeroGrace && isGraceRunning && activeFollowUp ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={onArchiveAndNext}
-                  className="min-h-[46px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ScanLine className="w-4 h-4" />
-                  <span>{pickLang(lang, { en: 'Keep Grace · Next Car', ar: 'إبقاء المهلة · مركبة تالية' })}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onClearFollowUp(activeFollowUp.id)}
-                  className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الرصد' })}</span>
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {canSubmitDirectViolation ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={onSubmitViolationNow}
-                    className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
-                  >
-                    <ShieldAlert className="w-4 h-4" />
-                    <span>
-                      {pickLang(lang, {
-                        en: `Submit Proposed Violation (${fineType} · AED ${fineAed})`,
-                        ar: `إرسال مخالفة مقترحة للتدقيق (${fineAed} د.إ)`,
-                      })}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenCustomizeViolation}
-                    className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
-                  >
-                    <Camera className="w-4 h-4" />
-                    <span>
-                      {needsReinspectConfirmation
-                        ? pickLang(lang, {
-                            en: 'Complete Re-Inspection Presence & Photo',
-                            ar: 'أكمل تأكيد وجود المركبة والصورة',
-                          })
-                        : pickLang(lang, {
-                            en: 'Review & Submit Violation Details',
-                            ar: 'مراجعة وتعديل تفاصيل المخالفة',
-                          })}
-                    </span>
-                  </button>
-                )}
+          {/* Post-Grace Re-Inspection Workflow (Confirm Vehicle Exists + Take/Upload Photo + Note + Submit / Close) */}
+          {isPostGraceViolation && effectiveFollowUp ? (
+            <div className="space-y-3.5 pt-1">
+              {/* Step 1: Confirm whether vehicle still exists */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  {pickLang(lang, {
+                    en: '1. Confirm Vehicle Presence on Site',
+                    ar: '1. تأكيد وجود المركبة في الموقف',
+                  })}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={onOpenCustomizeViolation}
-                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                    onClick={() => onChangeReinspectPresence('present')}
+                    className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      reinspectPresence === 'present'
+                        ? 'bg-rose-600 border-rose-600 text-white shadow-sm'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-rose-400'
+                    }`}
                   >
-                    {pickLang(lang, { en: 'Edit Violation / Note', ar: 'تعديل النوع / الملاحظة' })}
+                    <Car className="w-4 h-4 shrink-0" />
+                    <span>{pickLang(lang, { en: 'Vehicle Exists', ar: 'المركبة موجودة' })}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeReinspectPresence('left')}
+                    className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      reinspectPresence === 'left'
+                        ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                    }`}
+                  >
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>{pickLang(lang, { en: 'Car Not Available', ar: 'المركبة غير متواجدة' })}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Step 2: Upload or Take Photo inside Popup */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  {pickLang(lang, {
+                    en: '2. Re-Inspection Photo Evidence',
+                    ar: '2. صورة إثبات إعادة التفتيش',
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onTakePhotoInModal}
+                    className="min-h-[42px] px-3 rounded-xl bg-[#0F2942] hover:bg-[#0054A6] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Take Photo', ar: 'التقاط صورة' })}</span>
+                  </button>
+                  <label className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0054A6] text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                    <Upload className="w-4 h-4 text-[#0054A6]" />
+                    <span>{pickLang(lang, { en: 'Upload Photo', ar: 'رفع صورة' })}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        onUploadPhotoInModal(e.target.files?.[0]);
+                        e.currentTarget.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Step 3: Inspector Note */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-[#0054A6]" />
+                  <span>
+                    {pickLang(lang, {
+                      en: '3. Inspector Note',
+                      ar: '3. ملاحظة المفتش',
+                    })}
+                  </span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={fineNote}
+                  onChange={(e) => onChangeFineNote(e.target.value)}
+                  placeholder={pickLang(lang, {
+                    en: 'Enter inspection note (e.g. vehicle still parked unpaid after grace, or bay vacated)...',
+                    ar: 'أدخل ملاحظة التفتيش (مثال: المركبة ما زالت متوقفة دون دفع أو غادرت الموقف)...',
+                  })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-[#0054A6] focus:ring-2 focus:ring-[#0054A6]/15 outline-none resize-none"
+                />
+              </div>
+
+              {/* Step 4: Two Clear Action Buttons */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={busy || reinspectPresence !== 'present' || !evidencePhotoUrl}
+                  onClick={onSubmitViolationNow}
+                  className="min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>
+                    {pickLang(lang, {
+                      en: `Submit as Violation (AED ${fineAed})`,
+                      ar: `إرسال كمخالفة مقترحة (${fineAed} د.إ)`,
+                    })}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onCloseCarNotAvailable(effectiveFollowUp.id, fineNote)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 hover:bg-emerald-700 dark:bg-slate-700 dark:hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-45"
+                >
+                  <XCircle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {pickLang(lang, {
+                      en: 'Close · Car Not Available',
+                      ar: 'إغلاق · المركبة غير متواجدة',
+                    })}
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* Smart Contextual Action Buttons (First-Time Check / Running Grace / Compliant / Zero-Grace) */
+            <div className="space-y-2 pt-1">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {pickLang(lang, { en: 'Recommended Action', ar: 'الإجراء المقترح' })}
+              </div>
+
+              {isCompliant ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onArchiveAndNext}
+                    className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Archive & Next Vehicle', ar: 'حفظ والانتقال للمركبة التالية' })}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenCustomizeViolation}
+                    className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-rose-400 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-rose-500" />
+                    <span>{pickLang(lang, { en: 'Report Rule Violation', ar: 'الإبلاغ عن مخالفة ضوابط' })}</span>
+                  </button>
+                </div>
+              ) : !isZeroGrace && !effectiveFollowUp ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onStartGrace}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                  >
+                    <Clock className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Start 5-Min Grace Timer (With Photo)', ar: 'بدء مهلة 5 دقائق (مع الصورة المختومة)' })}</span>
                   </button>
                   <button
                     type="button"
                     onClick={onArchiveAndNext}
-                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                    className="w-full min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
-                    {pickLang(lang, { en: 'Archive & Next Car', ar: 'حفظ والانتقال لتالية' })}
+                    {pickLang(lang, { en: 'Archive & Inspect Next Vehicle', ar: 'حفظ في الأرشيف وفحص مركبة أخرى' })}
                   </button>
                 </div>
-              </div>
-            )}
-          </div>
+              ) : !isZeroGrace && isGraceRunning && effectiveFollowUp ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onArchiveAndNext}
+                    className="min-h-[46px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ScanLine className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Keep Grace · Next Car', ar: 'إبقاء المهلة · مركبة تالية' })}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onClearFollowUp(effectiveFollowUp.id)}
+                    className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الرصد' })}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {canSubmitDirectViolation ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={onSubmitViolationNow}
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                    >
+                      <ShieldAlert className="w-4 h-4" />
+                      <span>
+                        {pickLang(lang, {
+                          en: `Submit Proposed Violation (${fineType} · AED ${fineAed})`,
+                          ar: `إرسال مخالفة مقترحة للتدقيق (${fineAed} د.إ)`,
+                        })}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenCustomizeViolation}
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>
+                        {pickLang(lang, {
+                          en: 'Review & Submit Violation Details',
+                          ar: 'مراجعة وتعديل تفاصيل المخالفة',
+                        })}
+                      </span>
+                    </button>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={onOpenCustomizeViolation}
+                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      {pickLang(lang, { en: 'Edit Violation / Note', ar: 'تعديل النوع / الملاحظة' })}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onArchiveAndNext}
+                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      {pickLang(lang, { en: 'Archive & Next Car', ar: 'حفظ والانتقال لتالية' })}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

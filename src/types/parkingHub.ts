@@ -188,6 +188,24 @@ export interface InspectionObservation {
   facesMasked?: boolean;
 }
 
+export interface CaseCommunicationMessage {
+  id: string;
+  senderName: string;
+  senderRole: 'admin' | 'ops' | 'inspector' | 'system';
+  message: string;
+  timestamp: string;
+}
+
+export interface CaseLifecycleEvent {
+  id: string;
+  action: string;
+  actor: string;
+  actorRole: 'admin' | 'ops' | 'inspector' | 'system' | 'customer';
+  stage?: InspectionCase['stage'];
+  details?: string;
+  timestamp: string;
+}
+
 export interface InspectionCase {
   id: string;
   spaceId: string;
@@ -232,6 +250,8 @@ export interface InspectionCase {
   settlementStatus?: 'unpaid' | 'paid_early' | 'paid_full' | 'waived';
   settledAt?: string | null;
   settledAmountAed?: number;
+  communications?: CaseCommunicationMessage[];
+  lifecycleLog?: CaseLifecycleEvent[];
   rmsMeta?: {
     messageId?: string;
     encounterId?: string;
@@ -548,6 +568,7 @@ export interface CityIntelligenceSummary {
 
 export interface FieldFollowUp {
   id: string;
+  caseId?: string;
   plate: string;
   zoneId: string;
   spaceId: string;
@@ -656,6 +677,7 @@ export interface FieldInspectorUnit {
   completedToday: number;
   lastGpsAt: string;
   lastUpdatedAt?: string;
+  isLoggedIn?: boolean;
 }
 
 export type IncidentStage = 'open' | 'dispatched' | 'assigned' | 'accepted' | 'en_route' | 'arrived' | 'closed';

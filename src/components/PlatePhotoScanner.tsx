@@ -14,6 +14,7 @@ import {
 import { authFetch } from '../utils/authClient';
 import { isRtlLanguage, pickLang, type Language } from '../i18n/translations';
 import { parseUaePlate } from './UaePlateAndDossier';
+import { compressImageFileToDataUrl } from '../utils/stampEvidencePhoto';
 
 export type EmirateShortCode = 'AD' | 'DXB' | 'SHJ' | 'AJM' | 'RAK' | 'FU' | 'UAQ' | 'OTHER';
 
@@ -359,13 +360,18 @@ export function PlatePhotoScanner({
       );
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        void runAnprOnDataUrl(reader.result);
+    void compressImageFileToDataUrl(file, 1024, 0.82).then((compressedUrl) => {
+      if (compressedUrl) {
+        void runAnprOnDataUrl(compressedUrl);
+      } else {
+        setScanError(
+          pickLang(lang, {
+            en: 'Unable to process this image. Please try another photo.',
+            ar: 'تعذر معالجة الصورة. يرجى المحاولة بصورة أخرى.',
+          })
+        );
       }
-    };
-    reader.readAsDataURL(file);
+    });
   };
 
   const handleCaptureFrame = () => {

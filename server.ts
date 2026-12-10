@@ -27,6 +27,8 @@ import type {
   AnprTestResult,
   AuthSessionUser,
   CameraUnit,
+  CaseCommunicationMessage,
+  CaseLifecycleEvent,
   DriverBootstrapPayload,
   DriverNotice,
   DriverProfileSummary,
@@ -155,6 +157,8 @@ const IMG_RMS_SPORTAGE_RAK = 'https://12bfec45-d5a4-4153-bb0c-e2208c3df84c.selst
 const nowIso = () => new Date().toISOString();
 const futureHoursIso = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString();
 const futureDaysIso = (days: number) => new Date(Date.now() + days * 24 * 3600_000).toISOString();
+// Temporary testing override: live grace timer runs 5 min for testing while policy remains 10 min
+const TESTING_GRACE_MINUTES = 5;
 
 const entities: ParkingEntity[] = [
   {
@@ -2024,6 +2028,143 @@ function allocateNextViolationId(
   caseCounter += 1;
   return candidate;
 }
+
+function appendCaseLifecycle(
+  c: InspectionCase,
+  event: Omit<CaseLifecycleEvent, 'id' | 'timestamp'> & { timestamp?: string }
+) {
+  if (!Array.isArray(c.lifecycleLog)) c.lifecycleLog = [];
+  c.lifecycleLog.push({
+    id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    action: event.action,
+    actor: event.actor,
+    actorRole: event.actorRole,
+    stage: event.stage ?? c.stage,
+    details: event.details,
+    timestamp: event.timestamp || nowIso(),
+  });
+}
+
+function appendCaseMessage(
+  c: InspectionCase,
+  msg: Omit<CaseCommunicationMessage, 'id' | 'timestamp'> & { timestamp?: string }
+): CaseCommunicationMessage {
+  if (!Array.isArray(c.communications)) c.communications = [];
+  const item: CaseCommunicationMessage = {
+    id: `MSG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    senderName: msg.senderName,
+    senderRole: msg.senderRole,
+    message: msg.message.trim().slice(0, 600),
+    timestamp: msg.timestamp || nowIso(),
+  };
+  c.communications.push(item);
+  return item;
+}
+
+function ensureUnifiedFieldInspectionCase(params: {
+  plate: string;
+  zoneId: string;
+  spaceId: string;
+  violationType: InspectionCase['violationType'];
+  stage: InspectionCase['stage'];
+  graceRemainingSec: number;
+  inspectorId: string;
+  inspectorName: string;
+  summary: string;
+  photoUrl?: string;
+  note?: string;
+}): InspectionCase {
+  const fp = plateFingerprint(params.plate);
+  const existing = cases.find(
+    (c) =>
+      plateFingerprint(c.plate) === fp &&
+      c.zoneId === params.zoneId &&
+      c.violationType === params.violationType &&
+      !['confirmed', 'rejected'].includes(c.stage)
+  );
+  if (existing) {
+    if (params.spaceId && params.spaceId !== 'FIELD-BAY') {
+      existing.spaceId = params.spaceId;
+    }
+    if (params.stage === 'system_recheck_5m' || params.stage === 'awaiting_review') {
+      existing.stage = params.stage;
+    }
+    existing.graceRemainingSec = params.graceRemainingSec;
+    existing.paymentCheckSummary = params.summary;
+    if (params.photoUrl && existing.initialObservation && !existing.initialObservation.imageUrl) {
+      existing.initialObservation.imageUrl = params.photoUrl;
+    } else if (params.photoUrl && existing.initialObservation && existing.stage === 'initial_capture') {
+      existing.initialObservation.imageUrl = params.photoUrl;
+    }
+    if (params.note) {
+      existing.notes = params.note;
+    }
+    appendCaseLifecycle(existing, {
+      action:
+        params.stage === 'awaiting_review'
+          ? 'Post-Grace Violation Suggested'
+          : params.stage === 'system_recheck_5m'
+            ? '5-Min Grace Timer Started'
+            : 'Field Re-Check Logged',
+      actor: params.inspectorName,
+      actorRole: 'inspector',
+      stage: existing.stage,
+      details: params.note || params.summary,
+    });
+    return existing;
+  }
+
+  const activeCfg = getActiveConfig();
+  const fineAed = getFineForViolation(params.violationType, activeCfg) || getDefaultFineAed(params.violationType);
+  const createdAt = nowIso();
+  const created: InspectionCase = {
+    id: allocateNextViolationId(params.violationType, 'CASE'),
+    spaceId: params.spaceId,
+    zoneId: params.zoneId,
+    plate: params.plate,
+    rawPlate: params.plate,
+    violationType: params.violationType,
+    stage: params.stage,
+    graceRemainingSec: params.graceRemainingSec,
+    initialObservation: {
+      timestamp: createdAt,
+      sourceType: 'Mobile Vehicle',
+      sourceId: params.inspectorId || 'FIELD-INSPECTOR',
+      plate: params.plate,
+      confidence: 0.99,
+      imageUrl: params.photoUrl || '',
+      note: params.note || `Field inspection by ${params.inspectorName}`,
+    },
+    repeatObservation: null,
+    paymentCheckSummary: params.summary,
+    assignedRobotId: null,
+    decisionBy: null,
+    decisionAt: null,
+    notes: params.note || `Field inspection opened by ${params.inspectorName}`,
+    fineAed,
+    settlementStatus: 'unpaid',
+    reviewRounds: 0,
+    communications: [],
+    lifecycleLog: [
+      {
+        id: `LOG-${Date.now()}-init`,
+        action:
+          params.stage === 'system_recheck_5m'
+            ? 'Case Opened · 5-Min Grace Timer Started'
+            : params.stage === 'awaiting_review'
+              ? 'Case Opened · Immediate Violation Flagged'
+              : 'Case Opened · Initial Vehicle Inspection',
+        actor: params.inspectorName,
+        actorRole: 'inspector',
+        stage: params.stage,
+        details: `${params.zoneId}/${params.spaceId} · ${params.violationType} · ${params.summary}`,
+        timestamp: createdAt,
+      },
+    ],
+  };
+  cases.unshift(created);
+  return created;
+}
 let eventCounter = 1001;
 let anprCounter = 1001;
 
@@ -2049,7 +2190,7 @@ const configs: ParkingSystemConfig[] = [
     updatedBy: 'Amro Ahmed',
     defaultAdminLanguage: 'en',
     zoneConfigs: {
-      PZ_A1: { tariffPeakAed: 6, tariffOffPeakAed: 3, maxDurationHours: 4, gracePeriodMinutes: 10, evSurchargePct: 0 },
+      PZ_A1: { tariffPeakAed: 6, tariffOffPeakAed: 3, maxDurationHours: 4, gracePeriodMinutes: 5, evSurchargePct: 0 },
       PZ_B2: { tariffPeakAed: 10, tariffOffPeakAed: 5, maxDurationHours: 2, gracePeriodMinutes: 10, evSurchargePct: 10 },
       PZ_C3: { tariffPeakAed: 4, tariffOffPeakAed: 2, maxDurationHours: 3, gracePeriodMinutes: 10, evSurchargePct: 0 },
       PZ_D4: { tariffPeakAed: 5, tariffOffPeakAed: 2, maxDurationHours: 4, gracePeriodMinutes: 10, evSurchargePct: 15 },
@@ -2070,7 +2211,7 @@ const configs: ParkingSystemConfig[] = [
       earlyPaymentDiscountPct: 35,
     },
     enforcement: {
-      initialGraceMin: 10,
+      initialGraceMin: 5,
       systemRecheckMin: 5,
       robotReinspectMin: 10,
       anprConfidenceThresholdPct: 90,
@@ -2441,7 +2582,11 @@ function computeState(): ParkingHubState {
     anprNightlyStatus: getAnprNightlyStatus(),
     cityIntelligence: computeCityIntelligence({ zones, spaces, cases }),
     fieldFollowUps: fieldFollowUps.slice(0, 40),
-    fieldInspectors,
+    fieldInspectors: fieldInspectors.map((ins) => {
+      const hb = loggedInInspectorHeartbeats.get(ins.id);
+      const isLoggedIn = Boolean(hb && Date.now() - hb <= 20 * 60_000);
+      return { ...ins, isLoggedIn };
+    }),
     opsIncidents: opsIncidents.slice(0, 80),
     partnerKeyMeta: getPartnerKeyMeta(),
     rmsInspectionRequests: rmsInspectionRequests.slice(0, 40),
@@ -2472,6 +2617,44 @@ function computeState(): ParkingHubState {
 
 const fieldFollowUps: FieldFollowUp[] = [];
 const fieldInspectors: FieldInspectorUnit[] = createSeedFieldInspectors();
+const loggedInInspectorHeartbeats = new Map<string, number>();
+
+function markInspectorOnline(
+  authUser: AuthSessionUser,
+  activeAreaId?: string,
+  activeZoneId?: string
+): FieldInspectorUnit | undefined {
+  if (authUser.role !== 'inspector') return undefined;
+  const unit = fieldInspectors.find(
+    (i) =>
+      (authUser.inspectorId && i.id === authUser.inspectorId) ||
+      i.email.toLowerCase() === authUser.email.toLowerCase()
+  );
+  if (!unit) return undefined;
+  loggedInInspectorHeartbeats.set(unit.id, Date.now());
+  unit.isLoggedIn = true;
+  unit.name = authUser.fullName || unit.name;
+  unit.nameAr = authUser.fullNameAr || unit.nameAr;
+  unit.fullName = authUser.fullName || unit.fullName;
+  unit.fullNameAr = authUser.fullNameAr || unit.fullNameAr;
+  const fallbackZone = zones[0];
+  if (activeZoneId && zones.some((z) => z.id === activeZoneId)) {
+    unit.zoneId = activeZoneId;
+    const zObj = zones.find((z) => z.id === activeZoneId);
+    if (zObj?.areaId) unit.areaId = zObj.areaId;
+  } else if (activeAreaId && activeAreaId !== 'ALL') {
+    unit.areaId = activeAreaId;
+    const zInArea = zones.find((z) => z.areaId === activeAreaId);
+    if (zInArea) unit.zoneId = zInArea.id;
+  } else if (!unit.zoneId || !zones.some((z) => z.id === unit.zoneId)) {
+    if (fallbackZone) {
+      unit.zoneId = fallbackZone.id;
+      unit.areaId = fallbackZone.areaId;
+    }
+  }
+  unit.lastUpdatedAt = nowIso();
+  return unit;
+}
 const opsIncidents: OpsIncident[] = [];
 const rmsInspectionRequests: RmsInspectionRequest[] = [];
 const driverNotices: DriverNotice[] = [];
@@ -3580,7 +3763,7 @@ function ingestAnprObservation(input: {
   const activeCfg = getActiveConfig();
   const minConf = Math.max(0.5, Math.min(0.99, activeCfg.enforcement.anprConfidenceThresholdPct / 100));
   const targetZone = zones.find((z) => z.id === zoneId);
-  const graceSeconds = (targetZone?.gracePeriodMinutes ?? activeCfg.enforcement.initialGraceMin) * 60;
+  const graceSeconds = TESTING_GRACE_MINUTES * 60;
 
   anprTotalReads += 1;
   if (confidence >= minConf) anprRawCorrect += 1;
@@ -3839,7 +4022,12 @@ function savePersistedWorkspaceState() {
       (s) =>
         SEEDED_SPACE_IDS.has(s.id) &&
         !customZoneIds.has(s.zoneId) &&
-        (s.sourceSystem === 'RMS' || Boolean(s.rmsSlotId))
+        (s.sourceSystem === 'RMS' ||
+          s.sourceSystem === 'ANPR' ||
+          Boolean(s.rmsSlotId) ||
+          s.status !== 'free' ||
+          Boolean(s.plate) ||
+          Boolean(s.photoUrl))
     );
     const customCameras = cameras.filter((c) => customZoneIds.has(c.zoneId) || !SEEDED_CAMERA_IDS.has(c.id));
 
@@ -3856,12 +4044,11 @@ function savePersistedWorkspaceState() {
       }
     }
 
-    const rmsCases = cases.filter(
-      (c) => customZoneIds.has(c.zoneId) || !SEEDED_CASE_IDS.has(c.id) || Boolean(c.rmsMeta)
-    );
+    // Persist ALL cases (field-inspected, grace, RMS, and audited) so unique Case IDs never reset across refreshes/restarts
+    const rmsCases = cases.slice(0, 500);
     const rmsAnprReads = anprReads
-      .filter((r) => customZoneIds.has(r.zoneId) || r.sourceType === 'Robot')
-      .slice(0, 150);
+      .filter((r) => customZoneIds.has(r.zoneId) || r.sourceType === 'Robot' || r.sourceType === 'Mobile Vehicle')
+      .slice(0, 200);
 
     const snapshot: PersistedWorkspaceSnapshot = {
       version: 1,
@@ -3879,7 +4066,7 @@ function savePersistedWorkspaceState() {
       rmsAnprReads,
       processedRmsMessageIds: Array.from(processedRmsMessageIds).slice(-500),
       rmsDeliveryJournal: rmsDeliveryJournal.slice(0, 50),
-      fieldFollowUps: fieldFollowUps.slice(0, 60),
+      fieldFollowUps: fieldFollowUps.slice(0, 200),
       fieldInspectors: fieldInspectors.slice(0, 40),
       opsIncidents: opsIncidents.slice(0, 80),
       rmsInspectionRequests: rmsInspectionRequests.slice(0, 100),
@@ -4518,6 +4705,42 @@ function reconcileWorkspacePlateAndPhotoConsistency() {
       z.bayMix.loading !== nextMix.loading
     ) {
       z.bayMix = nextMix;
+      repairedCount += 1;
+    }
+  }
+
+  // 6. Backfill unified auto-generated Case IDs for any open Field Inspector follow-ups not yet linked to a Case
+  for (const fu of fieldFollowUps) {
+    if (fu.status !== 'open') continue;
+    const existingCase =
+      (fu.caseId ? cases.find((c) => c.id === fu.caseId) : undefined) ||
+      cases.find(
+        (c) =>
+          plateFingerprint(c.plate) === plateFingerprint(fu.plate) &&
+          c.zoneId === fu.zoneId &&
+          !['confirmed', 'rejected'].includes(c.stage)
+      );
+    if (existingCase) {
+      if (fu.caseId !== existingCase.id) {
+        fu.caseId = existingCase.id;
+        repairedCount += 1;
+      }
+    } else {
+      const remainingSec = Math.max(0, Math.ceil((new Date(fu.dueAt).getTime() - Date.now()) / 1000));
+      const linked = ensureUnifiedFieldInspectionCase({
+        plate: fu.plate,
+        zoneId: fu.zoneId,
+        spaceId: fu.spaceId,
+        violationType: 'Non-payment',
+        stage: 'system_recheck_5m',
+        graceRemainingSec: remainingSec,
+        inspectorId: 'FIELD-INSPECTOR',
+        inspectorName: fu.inspector || 'Field Inspector',
+        summary: fu.note || '5-minute field grace period active',
+        photoUrl: fu.initialPhotoUrl,
+        note: fu.note || `Field grace monitoring by ${fu.inspector || 'Field Inspector'}`,
+      });
+      fu.caseId = linked.id;
       repairedCount += 1;
     }
   }
@@ -6843,11 +7066,22 @@ async function startServer() {
       return res.status(result.status).json({ error: result.error || 'Authentication failed' });
     }
     const token = issueSessionToken(result.user);
+    if (result.user.role === 'inspector') {
+      markInspectorOnline(result.user);
+      broadcastState();
+    }
     res.json({ ok: true, token, user: result.user });
   });
 
   app.post('/api/auth/logout', (req, res) => {
     const token = extractBearerToken(req);
+    const existingUser = getAuthUser(req);
+    if (existingUser?.role === 'inspector' && existingUser.inspectorId) {
+      loggedInInspectorHeartbeats.delete(existingUser.inspectorId);
+      const unit = fieldInspectors.find((i) => i.id === existingUser.inspectorId);
+      if (unit) unit.isLoggedIn = false;
+      broadcastState();
+    }
     revokeSessionToken(token);
     res.json({ ok: true });
   });
@@ -7603,6 +7837,169 @@ async function startServer() {
     res.json({ ok: true, incident: inc, inspector, distanceMeters });
   });
 
+  app.post('/api/hub/cases/:id/dispatch-inspector', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const c = cases.find((item) => item.id === req.params.id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    if (c.stage === 'rejected') {
+      return res.status(409).json({ error: 'Cannot dispatch on a rejected/closed case.' });
+    }
+
+    const { inspectorId, note } = (req.body || {}) as { inspectorId?: string; note?: string };
+    const zone = zones.find((z) => z.id === c.zoneId) || zones[0];
+    const space = spaces.find(
+      (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
+    );
+    const chosenInspector =
+      (inspectorId ? fieldInspectors.find((i) => i.id === inspectorId) : undefined) ||
+      fieldInspectors.find((i) => i.status === 'available') ||
+      fieldInspectors[0];
+
+    if (!chosenInspector) {
+      return res.status(409).json({ error: 'No field inspectors configured in the system.' });
+    }
+
+    const actor = authUser?.fullName || 'Operations Control';
+    const createdAt = nowIso();
+    const inc: OpsIncident = {
+      id: `TSK-${Date.now().toString().slice(-6)}`,
+      title: `Inspect Case ${c.id} · ${c.violationType}`,
+      titleAr: `تفتيش الحالة ${c.id} · ${c.violationType}`,
+      type:
+        c.violationType === 'POD misuse'
+          ? 'pod_misuse'
+          : c.violationType === 'Restricted zone' || c.violationType === 'Double parking'
+            ? 'obstruction'
+            : 'unpaid_cluster',
+      severity: 'high',
+      status: 'dispatched',
+      stage: 'dispatched',
+      areaId: zone?.areaId,
+      zoneId: c.zoneId,
+      zoneName: zone?.name || c.zoneId,
+      spaceId: space?.code || c.spaceId,
+      plate: c.plate,
+      lat: typeof space?.lat === 'number' ? space.lat : zone?.lat ?? 24.4926,
+      lng: typeof space?.lng === 'number' ? space.lng : zone?.lng ?? 54.3714,
+      description:
+        note?.trim() ||
+        `Operations dispatched field inspection for ${c.id} (${c.plate} · ${c.violationType}) at ${zone?.code || c.zoneId}/${space?.code || c.spaceId}.`,
+      descriptionAr:
+        note?.trim() ||
+        `توجيه تفتيش ميداني من العمليات للحالة ${c.id} (${c.plate} · ${c.violationType}) في ${zone?.code || c.zoneId}/${space?.code || c.spaceId}.`,
+      createdAt,
+      dispatchedAt: createdAt,
+      assignedInspectorId: chosenInspector.id,
+      assignedInspectorEmail: chosenInspector.email,
+      assignedInspectorName: chosenInspector.name,
+      assignedInspectorNameAr: chosenInspector.nameAr,
+    };
+
+    opsIncidents.unshift(inc);
+    chosenInspector.status = 'busy';
+    chosenInspector.activeIncidentId = inc.id;
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `DISPATCHED INSPECTOR ${chosenInspector.name} TO ${c.id} (${c.plate} · ${inc.spaceId})`,
+      caseId: c.id,
+      timestamp: createdAt,
+    });
+
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'outbound',
+      eventType: 'case.inspector.dispatched',
+      summary: `${actor} dispatched inspector ${chosenInspector.name} to inspect ${c.id} (${c.plate} at ${inc.spaceId}).`,
+      payload: { caseId: c.id, incidentId: inc.id, inspectorId: chosenInspector.id, plate: c.plate, spaceId: inc.spaceId },
+      severity: 'warning',
+    });
+
+    emitPortalNotification({
+      targetRoles: ['inspector'],
+      targetInspectorId: chosenInspector.id,
+      targetEmail: chosenInspector.email,
+      category: 'dispatch',
+      severity: 'urgent',
+      title: `New Inspection Task · ${c.plate}`,
+      titleAr: `مهمة تفتيش جديدة · ${c.plate}`,
+      message: `${inc.title} at ${inc.zoneName} / ${inc.spaceId}. Tap to accept & inspect now.`,
+      messageAr: `${inc.titleAr} في ${inc.zoneName} / ${inc.spaceId}. اضغط للقبول والبدء الآن.`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: inc.spaceId,
+      entityId: inc.id,
+    });
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'dispatch',
+      severity: 'info',
+      title: `Inspector ${chosenInspector.name} Assigned · ${c.id}`,
+      titleAr: `تم توجيه المفتش ${chosenInspector.nameAr || chosenInspector.name} · ${c.id}`,
+      message: `Dispatched to inspect ${c.plate} at ${inc.zoneName} / ${inc.spaceId} (${inc.id}).`,
+      messageAr: `تم توجيهه لتفتيش ${c.plate} في ${inc.zoneName} / ${inc.spaceId} (${inc.id}).`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: inc.spaceId,
+      entityId: inc.id,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, incident: inc, inspector: chosenInspector });
+  });
+
+  app.post('/api/hub/cases/:id/dispatch-patrol', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const c = cases.find((item) => item.id === req.params.id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    if (c.stage === 'rejected') {
+      return res.status(409).json({ error: 'Cannot dispatch patrol on a rejected/closed case.' });
+    }
+    const { patrolId, note } = (req.body || {}) as { patrolId?: string; note?: string };
+    const zone = zones.find((z) => z.id === c.zoneId) || zones[0];
+    const space = spaces.find(
+      (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
+    );
+    const resolvedPatrolId = patrolId || `PATROL-${zone?.code || c.zoneId}`;
+    const actor = authUser?.fullName || 'Operations Control';
+    const ts = nowIso();
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: actor,
+      action: `DISPATCHED MOBILE ANPR PATROL ${resolvedPatrolId} TO ${c.id} (${c.plate} · ${space?.code || c.spaceId})`,
+      caseId: c.id,
+      timestamp: ts,
+    });
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'outbound',
+      eventType: 'case.patrol.dispatched',
+      summary: `${actor} dispatched Mobile ANPR Patrol ${resolvedPatrolId} to inspect ${c.id} (${c.plate} at ${space?.code || c.spaceId}).`,
+      payload: { caseId: c.id, patrolId: resolvedPatrolId, plate: c.plate, zoneId: c.zoneId, spaceId: space?.code || c.spaceId, note },
+      severity: 'info',
+    });
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'dispatch',
+      severity: 'info',
+      title: `Patrol ${resolvedPatrolId} Dispatched · ${c.id}`,
+      titleAr: `تم توجيه الدورية ${resolvedPatrolId} · ${c.id}`,
+      message: `Mobile ANPR Patrol dispatched to ${zone?.name || c.zoneId} / ${space?.code || c.spaceId} for ${c.plate}.`,
+      messageAr: `تم توجيه دورية المسح الذكي إلى ${zone?.name || c.zoneId} / ${space?.code || c.spaceId} للمركبة ${c.plate}.`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: space?.code || c.spaceId,
+      entityId: c.id,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, patrolId: resolvedPatrolId, caseId: c.id });
+  });
+
   app.post('/api/hub/incidents/:id/close', requireRoles('admin', 'ops'), (req, res) => {
     const inc = opsIncidents.find((item) => item.id === req.params.id);
     if (!inc) return res.status(404).json({ error: 'Incident not found' });
@@ -7638,10 +8035,10 @@ async function startServer() {
         targetRoles: ['inspector', 'ops', 'admin'],
         category: 'grace_followup',
         severity: 'urgent',
-        title: `10m Grace Ended — Re-Inspect · ${fu.plate}`,
-        titleAr: `انتهت مهلة 10 دقائق — أعد التفتيش · ${fu.plate}`,
-        message: `${fu.plate} at ${fu.zoneId}/${fu.spaceId} finished its 10-minute grace period. Tap to re-inspect vehicle and verify presence.`,
-        messageAr: `المركبة ${fu.plate} في ${fu.zoneId}/${fu.spaceId} أنهت مهلة الـ 10 دقائق. اضغط لإعادة التفتيش وتأكيد وجود المركبة.`,
+        title: `5m Grace Ended — Re-Inspect · ${fu.plate}`,
+        titleAr: `انتهت مهلة 5 دقائق — أعد التفتيش · ${fu.plate}`,
+        message: `${fu.plate} at ${fu.zoneId}/${fu.spaceId} finished its 5-minute grace period. Tap to re-inspect vehicle and verify presence.`,
+        messageAr: `المركبة ${fu.plate} في ${fu.zoneId}/${fu.spaceId} أنهت مهلة الـ 5 دقائق. اضغط لإعادة التفتيش وتأكيد وجود المركبة.`,
         plate: fu.plate,
         zoneId: fu.zoneId,
         spaceId: fu.spaceId,
@@ -7664,6 +8061,11 @@ async function startServer() {
     syncExpiredParkingSessions({ broadcast: false });
     const authUser = (req as any).authUser as AuthSessionUser;
     const requestedInspectorId = typeof req.query.inspectorId === 'string' ? req.query.inspectorId : undefined;
+    const activeAreaQuery = typeof req.query.areaId === 'string' ? req.query.areaId : undefined;
+    const activeZoneQuery = typeof req.query.zoneId === 'string' ? req.query.zoneId : undefined;
+    if (authUser.role === 'inspector') {
+      markInspectorOnline(authUser, activeAreaQuery, activeZoneQuery);
+    }
     const ownInspector =
       fieldInspectors.find(
         (i) => i.email === authUser.email || (authUser.inspectorId && i.id === authUser.inspectorId)
@@ -7915,7 +8317,7 @@ async function startServer() {
       const remainingSec = Math.max(0, Math.ceil((new Date(openFollowUp.dueAt).getTime() - Date.now()) / 1000));
       if (remainingSec > 0 && !req.body?.bypassGrace) {
         return res.status(409).json({
-          error: `10-minute grace period is still active (${Math.ceil(remainingSec / 60)}m ${remainingSec % 60}s remaining). Re-inspect after grace expires.`,
+          error: `5-minute grace period is still active (${Math.ceil(remainingSec / 60)}m ${remainingSec % 60}s remaining). Re-inspect after grace expires.`,
           code: 'GRACE_PERIOD_ACTIVE',
           remainingSec,
           followUpId: openFollowUp.id,
@@ -7943,38 +8345,86 @@ async function startServer() {
     const activeCfg = getActiveConfig();
     const fineAed = getFineForViolation(vType, activeCfg) || getDefaultFineAed(vType);
 
-    const newCase: InspectionCase = {
-      id: allocateNextViolationId(vType, 'FLD'),
-      spaceId: resolvedSpaceId,
-      zoneId: resolvedZoneId,
-      plate: cleanPlate,
-      rawPlate: cleanPlate,
-      violationType: vType,
-      stage: 'awaiting_review',
-      graceRemainingSec: 0,
-      initialObservation: {
-        timestamp: openFollowUp?.openedAt || nowIso(),
+    // Reuse & upgrade the existing unified Case ID from initial inspection / grace period so the same unique ID persists across all systems
+    const existingActiveCase =
+      (openFollowUp?.caseId
+        ? cases.find(
+            (c) =>
+              c.id === openFollowUp.caseId &&
+              c.violationType === vType &&
+              !['confirmed', 'rejected'].includes(c.stage)
+          )
+        : undefined) ||
+      cases.find(
+        (c) =>
+          plateFingerprint(c.plate) === plateFingerprint(cleanPlate) &&
+          c.zoneId === resolvedZoneId &&
+          c.violationType === vType &&
+          ['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m'].includes(c.stage)
+      );
+
+    let newCase: InspectionCase;
+    if (existingActiveCase) {
+      existingActiveCase.spaceId = resolvedSpaceId;
+      existingActiveCase.stage = 'awaiting_review';
+      existingActiveCase.graceRemainingSec = 0;
+      existingActiveCase.fineAed = fineAed;
+      existingActiveCase.settlementStatus = 'unpaid';
+      existingActiveCase.paymentCheckSummary = `${liveStatus.summary} · Field inspector submitted proposed violation (${vType}) with photo evidence for Control Room audit.`;
+      if (note) existingActiveCase.notes = String(note).slice(0, 300);
+      if (
+        (!existingActiveCase.initialObservation?.imageUrl ||
+          !existingActiveCase.initialObservation.imageUrl.startsWith('data:image/')) &&
+        (openFollowUp?.initialPhotoUrl || imageUrl)
+      ) {
+        existingActiveCase.initialObservation = {
+          timestamp: openFollowUp?.openedAt || existingActiveCase.initialObservation?.timestamp || nowIso(),
+          sourceType: 'Mobile Vehicle',
+          sourceId: authUser.inspectorId || authUser.id,
+          plate: cleanPlate,
+          confidence: 0.99,
+          imageUrl:
+            openFollowUp?.initialPhotoUrl && openFollowUp.initialPhotoUrl.startsWith('data:image/')
+              ? openFollowUp.initialPhotoUrl
+              : imageUrl,
+          note: String(note || `Proposed on-site by ${authUser.fullName}`).slice(0, 240),
+        };
+      }
+      existingActiveCase.repeatObservation = {
+        timestamp: nowIso(),
         sourceType: 'Mobile Vehicle',
         sourceId: authUser.inspectorId || authUser.id,
         plate: cleanPlate,
         confidence: 0.99,
-        imageUrl:
-          openFollowUp?.initialPhotoUrl && openFollowUp.initialPhotoUrl.startsWith('data:image/')
-            ? openFollowUp.initialPhotoUrl
-            : imageUrl,
-        note: String(note || `Proposed on-site by ${authUser.fullName}`).slice(0, 240),
-      },
-      repeatObservation: isZeroGraceRuleViolation
-        ? {
-            timestamp: nowIso(),
-            sourceType: 'Mobile Vehicle',
-            sourceId: authUser.inspectorId || authUser.id,
-            plate: cleanPlate,
-            confidence: 0.99,
-            imageUrl,
-            note: `Immediate rule-violation evidence (${vType}) captured on-site.`,
-          }
-        : openFollowUp
+        imageUrl,
+        note: isZeroGraceRuleViolation
+          ? `Immediate rule-violation evidence (${vType}) captured on-site.`
+          : `Post-5m grace re-inspection confirmed vehicle still in violation (${vType}).`,
+      };
+      newCase = existingActiveCase;
+    } else {
+      newCase = {
+        id: allocateNextViolationId(vType, 'CASE'),
+        spaceId: resolvedSpaceId,
+        zoneId: resolvedZoneId,
+        plate: cleanPlate,
+        rawPlate: cleanPlate,
+        violationType: vType,
+        stage: 'awaiting_review',
+        graceRemainingSec: 0,
+        initialObservation: {
+          timestamp: openFollowUp?.openedAt || nowIso(),
+          sourceType: 'Mobile Vehicle',
+          sourceId: authUser.inspectorId || authUser.id,
+          plate: cleanPlate,
+          confidence: 0.99,
+          imageUrl:
+            openFollowUp?.initialPhotoUrl && openFollowUp.initialPhotoUrl.startsWith('data:image/')
+              ? openFollowUp.initialPhotoUrl
+              : imageUrl,
+          note: String(note || `Proposed on-site by ${authUser.fullName}`).slice(0, 240),
+        },
+        repeatObservation: isZeroGraceRuleViolation
           ? {
               timestamp: nowIso(),
               sourceType: 'Mobile Vehicle',
@@ -7982,20 +8432,30 @@ async function startServer() {
               plate: cleanPlate,
               confidence: 0.99,
               imageUrl,
-              note: `Post-10m grace re-inspection confirmed vehicle still in violation (${vType}).`,
+              note: `Immediate rule-violation evidence (${vType}) captured on-site.`,
             }
-          : null,
-      paymentCheckSummary: `${liveStatus.summary} · Field inspector submitted proposed violation (${vType}) with photo evidence for Control Room audit.`,
-      assignedRobotId: null,
-      decisionBy: null,
-      decisionAt: null,
-      notes: note ? String(note).slice(0, 300) : null,
-      fineAed,
-      settlementStatus: 'unpaid',
-      reviewRounds: 0,
-    };
-
-    cases.unshift(newCase);
+          : openFollowUp
+            ? {
+                timestamp: nowIso(),
+                sourceType: 'Mobile Vehicle',
+                sourceId: authUser.inspectorId || authUser.id,
+                plate: cleanPlate,
+                confidence: 0.99,
+                imageUrl,
+                note: `Post-5m grace re-inspection confirmed vehicle still in violation (${vType}).`,
+              }
+            : null,
+        paymentCheckSummary: `${liveStatus.summary} · Field inspector submitted proposed violation (${vType}) with photo evidence for Control Room audit.`,
+        assignedRobotId: null,
+        decisionBy: null,
+        decisionAt: null,
+        notes: note ? String(note).slice(0, 300) : null,
+        fineAed,
+        settlementStatus: 'unpaid',
+        reviewRounds: 0,
+      };
+      cases.unshift(newCase);
+    }
     if (matchedSpace) {
       matchedSpace.status = 'awaiting_review';
       matchedSpace.plate = cleanPlate;
@@ -8025,6 +8485,20 @@ async function startServer() {
       caseId: newCase.id,
       timestamp: nowIso(),
     });
+    appendCaseLifecycle(newCase, {
+      action: 'Proposed Violation Submitted for Audit',
+      actor: authUser.fullName,
+      actorRole: authUser.role === 'admin' ? 'admin' : authUser.role === 'ops' ? 'ops' : 'inspector',
+      stage: 'awaiting_review',
+      details: `${vType} (AED ${fineAed}) at ${resolvedZoneId}/${matchedSpace?.code || resolvedSpaceId}${note ? ` · Note: ${String(note).slice(0, 200)}` : ''}`,
+    });
+    if (note && String(note).trim()) {
+      appendCaseMessage(newCase, {
+        senderName: authUser.fullName,
+        senderRole: authUser.role === 'admin' ? 'admin' : authUser.role === 'ops' ? 'ops' : 'inspector',
+        message: String(note).trim(),
+      });
+    }
     emitPortalNotification({
       targetRoles: ['admin', 'ops', 'owner'],
       category: 'citation',
@@ -8543,6 +9017,29 @@ async function startServer() {
     c.decisionAt = nowIso();
     c.notes = notes ? String(notes).slice(0, 400) : c.notes;
 
+    const decisionRole: 'admin' | 'ops' = actingUser?.role === 'admin' ? 'admin' : 'ops';
+    appendCaseLifecycle(c, {
+      action:
+        decision === 'confirm'
+          ? `Violation Approved & Issued (AED ${c.fineAed || 0})`
+          : decision === 'reject'
+            ? 'Violation Rejected & Case Closed'
+            : 'Case Deferred for Follow-Up',
+      actor,
+      actorRole: decisionRole,
+      stage: c.stage,
+      details: notes ? String(notes).slice(0, 300) : undefined,
+      timestamp: c.decisionAt,
+    });
+    if (notes && String(notes).trim()) {
+      appendCaseMessage(c, {
+        senderName: actor,
+        senderRole: decisionRole,
+        message: `[${decision.toUpperCase()}] ${String(notes).trim()}`,
+        timestamp: c.decisionAt,
+      });
+    }
+
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
       operator: actor,
@@ -8565,6 +9062,57 @@ async function startServer() {
     res.json({ ok: true, caseItem: c, anprLearned });
   });
 
+  // Two-Way Case Communication Chat (Admin / Operator <-> Field Inspector) with Date & Time Stamps
+  app.post('/api/hub/cases/:id/messages', (req, res) => {
+    const c = cases.find((item) => item.id === req.params.id);
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    const rawMsg = String(req.body?.message || '').trim();
+    if (!rawMsg) return res.status(400).json({ error: 'Message text is required' });
+
+    const authUser = getAuthUser(req);
+    const senderName = String(req.body?.senderName || authUser?.fullName || 'Operations').slice(0, 64);
+    const rawRole = String(req.body?.senderRole || authUser?.role || 'ops').toLowerCase();
+    const senderRole: CaseCommunicationMessage['senderRole'] =
+      rawRole === 'admin' || rawRole === 'owner'
+        ? 'admin'
+        : rawRole === 'inspector'
+          ? 'inspector'
+          : 'ops';
+
+    const messageItem = appendCaseMessage(c, {
+      senderName,
+      senderRole,
+      message: rawMsg,
+    });
+    appendCaseLifecycle(c, {
+      action: `Comment Added (${senderRole === 'inspector' ? 'Field Inspector' : senderRole === 'admin' ? 'Admin' : 'Operator'})`,
+      actor: senderName,
+      actorRole: senderRole,
+      stage: c.stage,
+      details: rawMsg.slice(0, 180),
+      timestamp: messageItem.timestamp,
+    });
+
+    emitPortalNotification({
+      targetRoles: senderRole === 'inspector' ? ['admin', 'ops', 'owner'] : ['inspector', 'admin', 'ops'],
+      category: 'citation',
+      severity: 'info',
+      title: `Case Comment · ${c.id} (${c.plate})`,
+      titleAr: `تعليق جديد على الحالة · ${c.id} (${c.plate})`,
+      message: `${senderName}: ${rawMsg.slice(0, 140)}`,
+      messageAr: `${senderName}: ${rawMsg.slice(0, 140)}`,
+      plate: c.plate,
+      zoneId: c.zoneId,
+      spaceId: c.spaceId,
+      entityId: c.id,
+      readBy: authUser ? [`user:${authUser.email}`] : [],
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, messageItem, communications: c.communications || [], lifecycleLog: c.lifecycleLog || [] });
+  });
+
   // Operations Audit: Return case for additional field evidence (mandatory reason)
   app.post('/api/hub/cases/:id/return', (req, res) => {
     const c = cases.find((item) => item.id === req.params.id);
@@ -8581,6 +9129,23 @@ async function startServer() {
     c.returnedAt = nowIso();
     c.returnedBy = actor;
     c.notes = reason.slice(0, 300);
+
+    const retUser = getAuthUser(req);
+    const retRole: 'admin' | 'ops' = retUser?.role === 'admin' ? 'admin' : 'ops';
+    appendCaseLifecycle(c, {
+      action: `Returned to Field Inspector (Round ${c.reviewRounds})`,
+      actor,
+      actorRole: retRole,
+      stage: 'returned',
+      details: c.returnReason,
+      timestamp: c.returnedAt,
+    });
+    appendCaseMessage(c, {
+      senderName: actor,
+      senderRole: retRole,
+      message: `[RETURNED FOR REVIEW] ${c.returnReason}`,
+      timestamp: c.returnedAt,
+    });
 
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
@@ -8663,6 +9228,23 @@ async function startServer() {
     c.stage = 'awaiting_review';
     c.resubmittedAt = nowIso();
     if (note) c.notes = note;
+
+    appendCaseLifecycle(c, {
+      action: 'Inspector Resubmitted Evidence for Audit',
+      actor,
+      actorRole: 'inspector',
+      stage: 'awaiting_review',
+      details: note || 'Resubmitted updated field verification evidence',
+      timestamp: c.resubmittedAt,
+    });
+    if (note) {
+      appendCaseMessage(c, {
+        senderName: actor,
+        senderRole: 'inspector',
+        message: `[RESUBMITTED] ${note}`,
+        timestamp: c.resubmittedAt,
+      });
+    }
 
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
@@ -9414,48 +9996,135 @@ async function startServer() {
       activeConfig: getActiveConfig(),
     });
 
-    // Always attach inspector's stamped vehicle photo onto the bay so Admin & Operations Car Profile reflects it live
+    // Always sync inspected vehicle, status, and stamped photo onto the bay so Admin & Operations Digital Twin reflects it live
+    const authInspector = getAuthUser(req);
+    const checkedSpace = spaces.find(
+      (s) =>
+        (s.zoneId === resolvedZoneId &&
+          (s.id === resolvedSpaceId || s.code === resolvedSpaceId || s.rmsSlotId === resolvedSpaceId)) ||
+        s.id === resolvedSpaceId ||
+        s.code === resolvedSpaceId ||
+        (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
+    );
+    const effectiveSpaceCode = checkedSpace?.code || checkedSpace?.id || resolvedSpaceId;
+    // Check if this vehicle ALREADY had a grace period in this zone (open or expired) — never suggest a 2nd grace period!
+    const existingFollowUp = fieldFollowUps.find(
+      (f) =>
+        (f.status === 'open' || f.status === 'expired') &&
+        plateFingerprint(f.plate) === plateFingerprint(cleanPlate) &&
+        f.zoneId === resolvedZoneId
+    );
+    const isExistingGraceExpired = Boolean(
+      existingFollowUp && new Date(existingFollowUp.dueAt).getTime() <= Date.now()
+    );
+    const isPostGraceUnpaid = !status.compliant && isExistingGraceExpired;
+
+    if (checkedSpace) {
+      checkedSpace.plate = cleanPlate;
+      if (safeInitialPhoto) checkedSpace.photoUrl = safeInitialPhoto;
+      checkedSpace.status = status.compliant
+        ? 'occupied'
+        : isPostGraceUnpaid || status.zeroGrace
+          ? 'violation'
+          : 'awaiting_review';
+      checkedSpace.paymentStatus = status.compliant
+        ? 'paid'
+        : openFollowUp && !isExistingGraceExpired
+          ? 'grace_period'
+          : 'unpaid';
+      checkedSpace.sourceSystem = 'ANPR';
+      checkedSpace.sourceId = authInspector?.inspectorId || actor;
+      checkedSpace.lastObservedAt = nowIso();
+    }
+
+    let followUp: FieldFollowUp | null = existingFollowUp || null;
+    let unifiedCase: InspectionCase | null = null;
     if (safeInitialPhoto) {
-      const checkedSpace = spaces.find(
-        (s) =>
-          (s.zoneId === resolvedZoneId &&
-            (s.id === resolvedSpaceId || s.code === resolvedSpaceId || s.rmsSlotId === resolvedSpaceId)) ||
-          s.id === resolvedSpaceId ||
-          s.code === resolvedSpaceId ||
-          (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
-      );
-      if (checkedSpace) {
-        checkedSpace.photoUrl = safeInitialPhoto;
-        if (!checkedSpace.plate) checkedSpace.plate = cleanPlate;
-        if (checkedSpace.status === 'free') {
-          checkedSpace.status = status.compliant ? 'occupied' : 'awaiting_review';
-          checkedSpace.paymentStatus = status.compliant ? 'paid' : 'unpaid';
-        }
-        checkedSpace.lastObservedAt = nowIso();
-        savePersistedWorkspaceState();
-        broadcastState();
+      try {
+        recordAnprLearningSample({
+          rawPlate: cleanPlate,
+          finalPlate: cleanPlate,
+          confidence: 0.98,
+          source: 'field_inspector',
+          actor,
+          imageBase64: safeInitialPhoto,
+        });
+      } catch {
+        // non-blocking ANPR learning persistence
       }
     }
 
-    let followUp: FieldFollowUp | null = null;
-    if (openFollowUp && !status.compliant && !status.zeroGrace) {
-      const existing = fieldFollowUps.find(
-        (f) => f.status === 'open' && plateFingerprint(f.plate) === plateFingerprint(cleanPlate) && f.zoneId === resolvedZoneId
-      );
-      if (existing) {
-        if (safeInitialPhoto && !existing.initialPhotoUrl) {
-          existing.initialPhotoUrl = safeInitialPhoto;
-          savePersistedWorkspaceState();
+    const inferredViolationType: InspectionCase['violationType'] =
+      status.fineType &&
+      ['Non-payment', 'Overstay', 'POD misuse', 'EV non-charging', 'Restricted zone', 'Double parking'].includes(
+        status.fineType
+      )
+        ? (status.fineType as InspectionCase['violationType'])
+        : 'Non-payment';
+
+    // Create/update a unified persistent Case ID in `cases` for every non-compliant field inspection so Admin & Ops see it immediately
+    if (!status.compliant) {
+      const targetStage: InspectionCase['stage'] = isPostGraceUnpaid
+        ? 'awaiting_review'
+        : openFollowUp && !isExistingGraceExpired
+          ? 'system_recheck_5m'
+          : status.zeroGrace
+            ? 'awaiting_review'
+            : 'initial_capture';
+      unifiedCase = ensureUnifiedFieldInspectionCase({
+        plate: cleanPlate,
+        zoneId: resolvedZoneId,
+        spaceId: effectiveSpaceCode,
+        violationType: inferredViolationType,
+        stage: targetStage,
+        graceRemainingSec: targetStage === 'system_recheck_5m' ? TESTING_GRACE_MINUTES * 60 : 0,
+        inspectorId: authInspector?.inspectorId || authInspector?.id || 'FIELD-INSPECTOR',
+        inspectorName: actor,
+        summary: isPostGraceUnpaid
+          ? `Post-grace re-inspection confirmed unpaid (${status.summary}) — Auto-prepared as Violation Suggestion.`
+          : status.summary,
+        photoUrl: safeInitialPhoto,
+        note: isPostGraceUnpaid
+          ? `Grace period expired without payment — Violation suggestion auto-generated by ${actor}`
+          : openFollowUp
+            ? `5-minute field grace monitoring started by ${actor}`
+            : `Field compliance inquiry by ${actor}: ${status.summary}`,
+      });
+      if (isPostGraceUnpaid && safeInitialPhoto && unifiedCase) {
+        unifiedCase.repeatObservation = {
+          timestamp: nowIso(),
+          sourceType: 'Mobile Vehicle',
+          sourceId: authInspector?.inspectorId || authInspector?.id || 'FIELD-INSPECTOR',
+          plate: cleanPlate,
+          confidence: 0.99,
+          imageUrl: safeInitialPhoto,
+          note: `Post-grace re-inspection photo captured by ${actor}`,
+        };
+      }
+      if (existingFollowUp && unifiedCase && !existingFollowUp.caseId) {
+        existingFollowUp.caseId = unifiedCase.id;
+      }
+    }
+
+    // Only start a new 5-minute grace period if NO grace period has already been started/expired for this vehicle
+    if (openFollowUp && !status.compliant && !status.zeroGrace && !isExistingGraceExpired) {
+      if (existingFollowUp) {
+        if (safeInitialPhoto && !existingFollowUp.initialPhotoUrl) {
+          existingFollowUp.initialPhotoUrl = safeInitialPhoto;
         }
-        followUp = existing;
+        if (unifiedCase && !existingFollowUp.caseId) {
+          existingFollowUp.caseId = unifiedCase.id;
+        }
+        followUp = existingFollowUp;
       } else {
         const openedAt = nowIso();
-        const dueAt = new Date(Date.now() + 10 * 60_000).toISOString();
+        const dueAt = new Date(Date.now() + TESTING_GRACE_MINUTES * 60_000).toISOString();
         followUp = {
-          id: `FU-${Date.now().toString().slice(-6)}`,
+          id: unifiedCase?.id || `FU-${Date.now().toString().slice(-6)}`,
+          caseId: unifiedCase?.id,
           plate: cleanPlate,
           zoneId: resolvedZoneId,
-          spaceId: resolvedSpaceId,
+          spaceId: effectiveSpaceCode,
           inspector: actor,
           openedAt,
           dueAt,
@@ -9464,76 +10133,35 @@ async function startServer() {
           initialPhotoUrl: safeInitialPhoto,
         };
         fieldFollowUps.unshift(followUp);
-        if (fieldFollowUps.length > 60) fieldFollowUps.length = 60;
-        const graceSpace = spaces.find(
-          (s) =>
-            (s.zoneId === resolvedZoneId && (s.id === resolvedSpaceId || s.code === resolvedSpaceId)) ||
-            s.id === resolvedSpaceId ||
-            s.code === resolvedSpaceId
-        );
-        if (graceSpace) {
-          graceSpace.plate = cleanPlate;
-          graceSpace.status = 'awaiting_review';
-          graceSpace.paymentStatus = 'grace_period';
-          if (safeInitialPhoto) graceSpace.photoUrl = safeInitialPhoto;
-          graceSpace.lastObservedAt = nowIso();
-          graceSpace.sourceSystem = 'ANPR';
-        }
-        const authInspector = getAuthUser(req);
+        if (fieldFollowUps.length > 200) fieldFollowUps.length = 200;
         emitPortalNotification({
           targetRoles: ['inspector', 'ops', 'admin'],
           targetInspectorId: authInspector?.inspectorId || null,
           targetEmail: authInspector?.role === 'inspector' ? authInspector.email : null,
           category: 'grace_followup',
           severity: 'warning',
-          title: `10-Min Grace Timer Started · ${cleanPlate}`,
-          titleAr: `بدء عدّاد مهلة 10 دقائق · ${cleanPlate}`,
-          message: `Monitoring ${cleanPlate} at ${resolvedZoneId}/${resolvedSpaceId} until ${new Date(dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
-          messageAr: `متابعة اللوحة ${cleanPlate} في ${resolvedZoneId}/${resolvedSpaceId} لمدة 10 دقائق`,
+          title: `5-Min Grace Timer Started · ${unifiedCase?.id || followUp.id} (${cleanPlate})`,
+          titleAr: `بدء عدّاد مهلة 5 دقائق · ${unifiedCase?.id || followUp.id} (${cleanPlate})`,
+          message: `Monitoring ${cleanPlate} at ${resolvedZoneId}/${effectiveSpaceCode} until ${new Date(dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
+          messageAr: `متابعة اللوحة ${cleanPlate} في ${resolvedZoneId}/${effectiveSpaceCode} لمدة 5 دقائق`,
           plate: cleanPlate,
           zoneId: resolvedZoneId,
-          spaceId: resolvedSpaceId,
-          entityId: followUp.id,
+          spaceId: effectiveSpaceCode,
+          entityId: unifiedCase?.id || followUp.id,
         });
-        const matchedVeh = driverVehicles.find((v) => plateFingerprint(v.plate) === plateFingerprint(cleanPlate));
-        emitPortalNotification({
-          targetRoles: ['driver'],
-          targetDriverId: matchedVeh?.ownerId || null,
-          category: 'grace_followup',
-          severity: 'urgent',
-          title: `10-Min Parking Grace Active · ${cleanPlate}`,
-          titleAr: `مهلة الدفع 10 دقائق نشطة · ${cleanPlate}`,
-          message: `Inspector checked ${cleanPlate} in ${resolvedZoneId}/${resolvedSpaceId}. Pay parking within 10 minutes to avoid citation.`,
-          messageAr: `تم فحص مركبتك ${cleanPlate} في ${resolvedZoneId}/${resolvedSpaceId}. يرجى الدفع خلال 10 دقائق لتفادي المخالفة.`,
-          plate: cleanPlate,
-          zoneId: resolvedZoneId,
-          spaceId: resolvedSpaceId,
-          entityId: followUp.id,
-        });
-        savePersistedWorkspaceState();
-        broadcastState();
       }
     }
 
-    if (status.compliant && !openFollowUp) {
-      const verifiedSpace = spaces.find(
-        (s) =>
-          (s.zoneId === resolvedZoneId && (s.id === resolvedSpaceId || s.code === resolvedSpaceId)) ||
-          s.id === resolvedSpaceId ||
-          s.code === resolvedSpaceId
-      );
-      if (verifiedSpace) {
-        verifiedSpace.plate = cleanPlate;
-        verifiedSpace.status = 'occupied';
-        verifiedSpace.paymentStatus = 'paid';
-        if (safeInitialPhoto) verifiedSpace.photoUrl = safeInitialPhoto;
-        verifiedSpace.lastObservedAt = nowIso();
-        savePersistedWorkspaceState();
-        broadcastState();
-      }
-    }
+    savePersistedWorkspaceState();
+    broadcastState();
 
-    res.json({ ok: true, status, followUp });
+    res.json({
+      ok: true,
+      status,
+      followUp,
+      caseItem: unifiedCase,
+      postGraceViolationSuggested: isPostGraceUnpaid,
+    });
   });
 
   app.post('/api/hub/field/followups/:id/clear', (req, res) => {
@@ -9597,6 +10225,24 @@ async function startServer() {
         c.notes = isNotFound
           ? note?.trim() || 'Case ended on re-inspection: Vehicle not found (departed)'
           : note?.trim() || 'Closed on re-inspection: Vehicle verified compliant';
+        appendCaseLifecycle(c, {
+          action: isNotFound
+            ? 'Case Closed · Car Not Available (Departed)'
+            : 'Case Closed · Verified Compliant on Re-Inspection',
+          actor: item.inspector || 'Field Inspector',
+          actorRole: 'inspector',
+          stage: 'rejected',
+          details: c.notes,
+          timestamp: clearedAt,
+        });
+        if (note && note.trim()) {
+          appendCaseMessage(c, {
+            senderName: item.inspector || 'Field Inspector',
+            senderRole: 'inspector',
+            message: `[CLOSED · ${isNotFound ? 'CAR NOT AVAILABLE' : 'COMPLIANT'}] ${note.trim()}`,
+            timestamp: clearedAt,
+          });
+        }
         if (c.rmsMeta && isNotFound) {
           c.rmsMeta.closedReason = 'departed';
           c.rmsMeta.departedAt = clearedAt;
@@ -10235,6 +10881,19 @@ async function startServer() {
     c.settledAt = nowIso();
     c.settledAmountAed = paidAmount;
 
+    const operator = actor || 'Amro Ahmed';
+    appendCaseLifecycle(c, {
+      action:
+        settleMode === 'waived'
+          ? 'Fine Waived & Case Closed'
+          : `Fine Paid & Closed (AED ${paidAmount})`,
+      actor: operator,
+      actorRole: 'customer',
+      stage: 'confirmed',
+      details: `Settlement: ${settleMode.toUpperCase()} · AED ${paidAmount}`,
+      timestamp: c.settledAt,
+    });
+
     const space = spaces.find((s) => s.id === c.spaceId);
     if (space && settleMode !== 'waived') {
       space.status = 'occupied';
@@ -10244,7 +10903,6 @@ async function startServer() {
       space.paymentStatus = 'permit';
     }
 
-    const operator = actor || 'Amro Ahmed';
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
       operator,
@@ -10262,6 +10920,7 @@ async function startServer() {
       severity: 'info',
     });
 
+    savePersistedWorkspaceState();
     broadcastState();
     res.json({ ok: true, caseItem: c, state: computeState() });
   });
@@ -12214,13 +12873,17 @@ async function startServer() {
         const driverHtmlPath = path.join(__dirname, 'driver.html');
         const template = fs.readFileSync(driverHtmlPath, 'utf-8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+        res
+          .status(200)
+          .set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-store, no-cache, must-revalidate' })
+          .end(transformed);
       } catch (err) {
         next(err);
       }
     });
 
     app.use((req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       vite.middlewares(req, res, next);
     });
   } else {

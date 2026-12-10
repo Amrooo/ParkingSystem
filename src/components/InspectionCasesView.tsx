@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Ticket,
+  UserCheck,
   X,
 } from 'lucide-react';
 import type { InspectionCase, ParkingHubState } from '../types/parkingHub';
@@ -30,6 +31,7 @@ import { TRANSLATIONS, isRtlLanguage, pickLang, type Language } from '../i18n/tr
 import { getExactViolationLabel, getExactViolationTags } from '../utils/violationLabel';
 import { PatrolRobotSvgIcon, UaeLicensePlate } from './UaePlateAndDossier';
 import { authFetch } from '../utils/authClient';
+import { CaseHistoryAndChatPanel } from './CaseHistoryAndChatPanel';
 
 interface InspectionCasesViewProps {
   state: ParkingHubState;
@@ -484,6 +486,9 @@ export function InspectionCasesView({
   const [violationTypeInput, setViolationTypeInput] =
     useState<InspectionCase['violationType']>('Non-payment');
   const [updatingViolationType, setUpdatingViolationType] = useState(false);
+  const [dispatchPickerOpen, setDispatchPickerOpen] = useState(false);
+  const [dispatchTab, setDispatchTab] = useState<'inspectors' | 'robots' | 'patrols'>('inspectors');
+  const [dispatchBusyId, setDispatchBusyId] = useState<string | null>(null);
   const [verifyFeedback, setVerifyFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -681,25 +686,104 @@ export function InspectionCasesView({
     }
   };
 
-  const handleDispatchReinspect = async () => {
+  const handleDispatchSpecificRobot = async (robotId: string) => {
     if (!selectedCase) return;
-    const candidate =
-      state.robots.find((r) => r.zoneId === selectedCase.zoneId && r.status !== 'offline') ||
-      state.robots.find((r) => r.status !== 'offline') ||
-      state.robots[0];
-    if (!candidate) return;
+    setDispatchBusyId(robotId);
     setSubmitting(true);
+    setAuditNotice(null);
     try {
       await onDispatchRobot({
-        robotId: candidate.id,
+        robotId,
         taskType: 'reinspect',
         targetZoneId: selectedCase.zoneId,
         targetSpaceId: selectedCase.spaceId,
         caseId: selectedCase.id,
       });
+      setDispatchPickerOpen(false);
+      setAuditNotice(
+        isAr
+          ? `تم توجيه الروبوت ${robotId} لإعادة فحص الحالة ${selectedCase.id}.`
+          : `Robot ${robotId} dispatched to inspect case ${selectedCase.id}.`
+      );
+    } catch (err) {
+      setAuditNotice(err instanceof Error ? err.message : 'Unable to dispatch robot');
     } finally {
+      setDispatchBusyId(null);
       setSubmitting(false);
     }
+  };
+
+  const handleDispatchSpecificInspector = async (inspectorId: string) => {
+    if (!selectedCase) return;
+    setDispatchBusyId(inspectorId);
+    setSubmitting(true);
+    setAuditNotice(null);
+    try {
+      const res = await authFetch(
+        `/api/hub/cases/${encodeURIComponent(selectedCase.id)}/dispatch-inspector`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inspectorId,
+            note: notesInput.trim() || undefined,
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Dispatch failed (HTTP ${res.status})`);
+      setDispatchPickerOpen(false);
+      setAuditNotice(
+        isAr
+          ? `تم إرسال مهمة التفتيش وتنبيه فوري إلى المفتش ${data.inspector?.nameAr || data.inspector?.name || inspectorId} (${data.incident?.id || ''}).`
+          : `Inspection task & live alert sent to Inspector ${data.inspector?.name || inspectorId} (${data.incident?.id || ''}).`
+      );
+      await onRefreshState?.();
+    } catch (err) {
+      setAuditNotice(err instanceof Error ? err.message : 'Unable to dispatch inspector');
+    } finally {
+      setDispatchBusyId(null);
+      setSubmitting(false);
+    }
+  };
+
+  const handleDispatchSpecificPatrol = async (patrolId: string) => {
+    if (!selectedCase) return;
+    setDispatchBusyId(patrolId);
+    setSubmitting(true);
+    setAuditNotice(null);
+    try {
+      const res = await authFetch(
+        `/api/hub/cases/${encodeURIComponent(selectedCase.id)}/dispatch-patrol`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            patrolId,
+            note: notesInput.trim() || undefined,
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Patrol dispatch failed (HTTP ${res.status})`);
+      setDispatchPickerOpen(false);
+      setAuditNotice(
+        isAr
+          ? `تم توجيه دورية المسح الذكي ${data.patrolId || patrolId} لفحص الحالة ${selectedCase.id}.`
+          : `Mobile ANPR Patrol ${data.patrolId || patrolId} dispatched to inspect case ${selectedCase.id}.`
+      );
+      await onRefreshState?.();
+    } catch (err) {
+      setAuditNotice(err instanceof Error ? err.message : 'Unable to dispatch patrol');
+    } finally {
+      setDispatchBusyId(null);
+      setSubmitting(false);
+    }
+  };
+
+  const handleDispatchReinspect = async () => {
+    if (!selectedCase) return;
+    setDispatchPickerOpen(true);
   };
 
   const handleReplayRmsScenario = async (scenario: 'arrival' | 'departure' | 'pod_violation') => {
@@ -1169,12 +1253,16 @@ export function InspectionCasesView({
                 </p>
                 {!['confirmed', 'rejected'].includes(selectedCase.stage) && (
                   <button
+                    type="button"
                     onClick={handleDispatchReinspect}
                     disabled={submitting}
-                    className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                    className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#0054A6] to-teal-600 hover:brightness-110 text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
                   >
+                    <UserCheck className="w-3.5 h-3.5" />
                     <Bot className="w-3.5 h-3.5" />
-                    <span>{t.inspDispatchNowBtn}</span>
+                    <span>
+                      {isAr ? 'توجيه مفتش أو روبوت' : 'Dispatch Inspector / Robot'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -1580,6 +1668,15 @@ export function InspectionCasesView({
                   )}
                   <button
                     type="button"
+                    onClick={() => setDispatchPickerOpen(true)}
+                    disabled={submitting || auditActionBusy}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-sky-400/70 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-[#0054A6] dark:text-sky-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'توجيه للتفتيش' : 'Dispatch'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleDecision('reject')}
                     disabled={submitting || auditActionBusy}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
@@ -1608,6 +1705,15 @@ export function InspectionCasesView({
                 </>
               )}
             </div>
+          </div>
+
+          {/* Persistent Case Communication Chat (Admin/Ops <-> Inspector) & Start-to-End Lifecycle Log */}
+          <div className="pt-2">
+            <CaseHistoryAndChatPanel
+              caseItem={selectedCase}
+              lang={lang}
+              currentRole="ops"
+            />
           </div>
         </div>
       </div>
@@ -2205,6 +2311,389 @@ export function InspectionCasesView({
           </AnimatePresence>,
           document.body
         )}
+
+      {/* Animated 3-Tab Dispatch Inspection Order Popup (Inspectors · Robots · Patrols) with 3D Icons */}
+      {typeof document !== 'undefined' &&
+        dispatchPickerOpen &&
+        selectedCase &&
+        (() => {
+          const caseZone = state.zones.find((z) => z.id === selectedCase.zoneId);
+          const caseAreaId = caseZone?.areaId;
+          const caseAreaName = caseZone?.areaName || caseZone?.name || selectedCase.zoneId;
+
+          // Strictly area-scoped roster: max 2 Inspectors (logged-in first), 1 Robot, 1 Patrol
+          const allInspectors = state.fieldInspectors || [];
+          const areaMatchedInspectors = allInspectors.filter(
+            (ins) =>
+              ins.isLoggedIn ||
+              ins.zoneId === selectedCase.zoneId ||
+              (caseAreaId && ins.areaId === caseAreaId)
+          );
+          const inspectorPool = areaMatchedInspectors.length > 0 ? areaMatchedInspectors : allInspectors;
+          const areaInspectors = [...inspectorPool]
+            .sort((a, b) => {
+              const aLogged = a.isLoggedIn ? 1 : 0;
+              const bLogged = b.isLoggedIn ? 1 : 0;
+              if (aLogged !== bLogged) return bLogged - aLogged;
+              const aZone = a.zoneId === selectedCase.zoneId ? 1 : 0;
+              const bZone = b.zoneId === selectedCase.zoneId ? 1 : 0;
+              if (aZone !== bZone) return bZone - aZone;
+              const aAvail = a.status === 'available' ? 1 : 0;
+              const bAvail = b.status === 'available' ? 1 : 0;
+              return bAvail - aAvail;
+            })
+            .slice(0, 2);
+
+          const areaRobots = [
+            ...(state.robots.filter((r) => r.zoneId === selectedCase.zoneId) || []),
+            ...(state.robots.filter((r) => r.zoneId !== selectedCase.zoneId) || []),
+          ].slice(0, 1);
+
+          const patrolCode = `PATROL-${caseZone?.code || selectedCase.zoneId}`;
+          const areaPatrols = [
+            {
+              id: patrolCode,
+              name: isAr ? `دورية المسح الذكي · ${caseZone?.code || selectedCase.zoneId}` : `Mobile ANPR Patrol · ${caseZone?.code || selectedCase.zoneId}`,
+              areaLabel: caseAreaName,
+              zoneId: selectedCase.zoneId,
+              vehicle: 'SAAED Smart Patrol SUV · 360° ANPR',
+              status: 'available' as const,
+            },
+          ];
+
+          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols', size = 36) => {
+            if (kind === 'inspectors') {
+              return (
+                <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className="drop-shadow-md shrink-0">
+                  <defs>
+                    <linearGradient id="insShieldGrad" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#38BDF8" />
+                      <stop offset="0.5" stopColor="#0054A6" />
+                      <stop offset="1" stopColor="#0F2942" />
+                    </linearGradient>
+                    <linearGradient id="insGloss" x1="12" y1="6" x2="36" y2="28" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#FFFFFF" stopOpacity="0.55" />
+                      <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M24 4L40 10V23C40 33.2 33.1 41.3 24 44C14.9 41.3 8 33.2 8 23V10L24 4Z" fill="url(#insShieldGrad)" stroke="#BAE6FD" strokeWidth="1.5" />
+                  <path d="M24 6.5L37.5 11.5V22.5C37.5 26 36.2 29.5 34 32.5C30 22 18 18 10.5 21V11.5L24 6.5Z" fill="url(#insGloss)" />
+                  <circle cx="24" cy="18.5" r="5" fill="#FFFFFF" />
+                  <path d="M15.5 31.5C15.5 27.6 19.3 25 24 25C28.7 25 32.5 27.6 32.5 31.5" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+                </svg>
+              );
+            }
+            if (kind === 'robots') {
+              return (
+                <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className="drop-shadow-md shrink-0">
+                  <defs>
+                    <linearGradient id="robBodyGrad" x1="8" y1="8" x2="40" y2="42" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#34D399" />
+                      <stop offset="0.55" stopColor="#059669" />
+                      <stop offset="1" stopColor="#064E3B" />
+                    </linearGradient>
+                    <linearGradient id="robVisorGrad" x1="14" y1="18" x2="34" y2="28" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#0F172A" />
+                      <stop offset="1" stopColor="#1E293B" />
+                    </linearGradient>
+                  </defs>
+                  <rect x="22" y="5" width="4" height="6" rx="2" fill="#6EE7B7" />
+                  <circle cx="24" cy="5" r="3" fill="#A7F3D0" />
+                  <rect x="9" y="11" width="30" height="24" rx="9" fill="url(#robBodyGrad)" stroke="#A7F3D0" strokeWidth="1.5" />
+                  <rect x="14" y="17" width="20" height="10" rx="5" fill="url(#robVisorGrad)" />
+                  <circle cx="20" cy="22" r="2.6" fill="#38BDF8" />
+                  <circle cx="28" cy="22" r="2.6" fill="#38BDF8" />
+                  <rect x="14" y="37" width="7" height="5" rx="2.5" fill="#0F172A" />
+                  <rect x="27" y="37" width="7" height="5" rx="2.5" fill="#0F172A" />
+                </svg>
+              );
+            }
+            return (
+              <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className="drop-shadow-md shrink-0">
+                <defs>
+                  <linearGradient id="patCarGrad" x1="6" y1="12" x2="42" y2="40" gradientUnits="userSpaceOnUse">
+                    <stop stopColor="#FBBF24" />
+                    <stop offset="0.55" stopColor="#D97706" />
+                    <stop offset="1" stopColor="#92400E" />
+                  </linearGradient>
+                </defs>
+                <rect x="18" y="8" width="12" height="5" rx="2.5" fill="#EF4444" stroke="#FEF08A" strokeWidth="1.2" />
+                <path d="M12 22L16 14H32L36 22H12Z" fill="#0F172A" stroke="#FDE68A" strokeWidth="1.2" />
+                <rect x="7" y="21" width="34" height="13" rx="5" fill="url(#patCarGrad)" stroke="#FEF3C7" strokeWidth="1.4" />
+                <circle cx="15" cy="34" r="4.5" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.5" />
+                <circle cx="33" cy="34" r="4.5" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.5" />
+                <rect x="19" y="25" width="10" height="4" rx="1.5" fill="#FFFFFF" fillOpacity="0.9" />
+              </svg>
+            );
+          };
+
+          const tabDefs: Array<{
+            id: 'inspectors' | 'robots' | 'patrols';
+            label: string;
+            count: number;
+            maxCap: number;
+          }> = [
+            {
+              id: 'inspectors',
+              label: isAr ? 'المفتشون' : 'Inspectors',
+              count: areaInspectors.length,
+              maxCap: 2,
+            },
+            {
+              id: 'robots',
+              label: isAr ? 'الروبوتات' : 'Robots',
+              count: areaRobots.length,
+              maxCap: 1,
+            },
+            {
+              id: 'patrols',
+              label: isAr ? 'الدوريات' : 'Patrols',
+              count: areaPatrols.length,
+              maxCap: 1,
+            },
+          ];
+
+          return createPortal(
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[1200] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => !dispatchBusyId && setDispatchPickerOpen(false)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+              >
+                {/* Header */}
+                <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-50 to-white dark:from-slate-900 dark:to-[#0F172A]">
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span>{isAr ? 'توجيه أمر تفتيش للحالة' : 'Dispatch Inspection Order'}</span>
+                      <span className="px-2 py-0.5 rounded-md bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300 font-mono text-[10.5px] font-extrabold">
+                        {selectedCase.id}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      {caseAreaName} · <span className="font-mono font-bold">{selectedCase.plate}</span> ·{' '}
+                      <span className="font-mono">{selectedCase.spaceId}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={Boolean(dispatchBusyId)}
+                    onClick={() => setDispatchPickerOpen(false)}
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Animated 3-Tab Switcher with 3D Icons */}
+                <div className="px-4 pt-3.5 pb-2">
+                  <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                    {tabDefs.map((tb) => {
+                      const active = dispatchTab === tb.id;
+                      return (
+                        <button
+                          key={tb.id}
+                          type="button"
+                          onClick={() => setDispatchTab(tb.id)}
+                          className={`relative py-2.5 px-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                            active
+                              ? 'text-slate-900 dark:text-white'
+                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="dispatchOrderActiveTab"
+                              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                              className="absolute inset-0 rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200/80 dark:border-slate-700"
+                            />
+                          )}
+                          <div className="relative z-10">{render3DIcon(tb.id, 34)}</div>
+                          <div className="relative z-10 flex items-center gap-1 text-[11px] font-extrabold">
+                            <span>{tb.label}</span>
+                            <span className="px-1.5 py-0.2 rounded-full bg-slate-200/80 dark:bg-slate-700 text-[9.5px] font-mono">
+                              {tb.count}/{tb.maxCap}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Animated Tab Content Body */}
+                <div className="px-4 pb-5 pt-2 min-h-[210px]">
+                  <AnimatePresence mode="wait">
+                    {dispatchTab === 'inspectors' && (
+                      <motion.div
+                        key="tab-inspectors"
+                        initial={{ opacity: 0, x: -12 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 12 }}
+                        transition={{ duration: 0.18 }}
+                        className="space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1">
+                          <span className="font-bold">
+                            {isAr
+                              ? `مفتشو منطقة ${caseAreaName} (الحد الأقصى 2)`
+                              : `Assigned Inspectors · ${caseAreaName} (Max 2)`}
+                          </span>
+                          <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                            {areaInspectors.filter((i) => i.isLoggedIn).length}{' '}
+                            {isAr ? 'متصل الآن' : 'Logged In'}
+                          </span>
+                        </div>
+                        {areaInspectors.map((ins) => {
+                          const isBusyThis = dispatchBusyId === ins.id;
+                          return (
+                            <div
+                              key={ins.id}
+                              className={`p-3 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+                                ins.isLoggedIn
+                                  ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/25'
+                                  : 'border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                {render3DIcon('inspectors', 38)}
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                      {isAr ? ins.nameAr || ins.name : ins.name}
+                                    </span>
+                                    {ins.isLoggedIn && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-200 animate-pulse" />
+                                        {isAr ? 'متصل الآن' : 'Logged In'}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {ins.id} · {ins.email}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={Boolean(dispatchBusyId)}
+                                onClick={() => void handleDispatchSpecificInspector(ins.id)}
+                                className="min-h-[38px] px-3.5 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-110 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                {isBusyThis ? '...' : isAr ? 'إرسال مهمة' : 'Assign Task'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </motion.div>
+                    )}
+
+                    {dispatchTab === 'robots' && (
+                      <motion.div
+                        key="tab-robots"
+                        initial={{ opacity: 0, x: -12 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 12 }}
+                        transition={{ duration: 0.18 }}
+                        className="space-y-2.5"
+                      >
+                        <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 px-1">
+                          {isAr
+                            ? `روبوت التفتيش المخصص لمنطقة ${caseAreaName} (1 روبوت)`
+                            : `Assigned Autonomous Robot · ${caseAreaName} (1 Unit)`}
+                        </div>
+                        {areaRobots.map((r) => {
+                          const isOnline = r.status !== 'offline';
+                          const isBusyThis = dispatchBusyId === r.id;
+                          return (
+                            <div
+                              key={r.id}
+                              className="p-3.5 rounded-2xl border border-emerald-200/90 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/20 flex items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                {render3DIcon('robots', 40)}
+                                <div className="min-w-0">
+                                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                    {r.name}
+                                  </div>
+                                  <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {r.id} · {r.zoneId} · Battery {Math.round((r.battery1 + r.battery2) / 2)}%
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!isOnline || Boolean(dispatchBusyId)}
+                                onClick={() => void handleDispatchSpecificRobot(r.id)}
+                                className="min-h-[38px] px-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                {isBusyThis ? '...' : isAr ? 'توجيه الروبوت' : 'Dispatch Robot'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </motion.div>
+                    )}
+
+                    {dispatchTab === 'patrols' && (
+                      <motion.div
+                        key="tab-patrols"
+                        initial={{ opacity: 0, x: -12 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 12 }}
+                        transition={{ duration: 0.18 }}
+                        className="space-y-2.5"
+                      >
+                        <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 px-1">
+                          {isAr
+                            ? `دورية المسح الذكي المخصصة لمنطقة ${caseAreaName} (1 دورية)`
+                            : `Assigned Mobile ANPR Patrol · ${caseAreaName} (1 Unit)`}
+                        </div>
+                        {areaPatrols.map((pt) => {
+                          const isBusyThis = dispatchBusyId === pt.id;
+                          return (
+                            <div
+                              key={pt.id}
+                              className="p-3.5 rounded-2xl border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 flex items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                {render3DIcon('patrols', 40)}
+                                <div className="min-w-0">
+                                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                    {pt.name}
+                                  </div>
+                                  <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {pt.id} · {pt.vehicle}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={Boolean(dispatchBusyId)}
+                                onClick={() => void handleDispatchSpecificPatrol(pt.id)}
+                                className="min-h-[38px] px-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                {isBusyThis ? '...' : isAr ? 'توجيه الدورية' : 'Dispatch Patrol'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            </motion.div>,
+            document.body
+          );
+        })()}
     </div>
   );
 }

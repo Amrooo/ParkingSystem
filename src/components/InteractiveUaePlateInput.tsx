@@ -135,69 +135,108 @@ export function InteractiveUaePlateInput({
       ? 'bg-gradient-to-b from-[#FFFBEB] via-[#FEF9C3] to-[#FEF08A]'
       : 'bg-gradient-to-b from-[#FFFFFF] via-[#F8FAFC] to-[#EEF2F6]';
 
+  const isNumericCodeEmirate = emirate === 'AD' || emirate === 'SHJ';
+  const codeOptions: string[] = isNumericCodeEmirate
+    ? ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '50']
+    : ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'];
+  const normalizedCode = code.trim().toUpperCase();
+  const effectiveCodeOptions =
+    normalizedCode && !codeOptions.includes(normalizedCode)
+      ? [normalizedCode, ...codeOptions]
+      : codeOptions;
+
   return (
     <div className="space-y-3">
-      {/* Top Controls: Styled Emirate Dropdown + Category Dropdown + Reset */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-        <div className="sm:col-span-6">
-          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+      {/* Top Controls: Clean Single-Row 3 Dropdowns (Emirate · Category · Code) + Compact Clear */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
             {pickLang(lang, {
-              en: 'Emirate Plate Style',
-              ar: 'إمارة وشكل اللوحة',
+              en: 'Select Emirate, Category & Plate Code',
+              ar: 'اختر الإمارة والفئة ورمز اللوحة',
             })}
-          </label>
-          <div className="relative group">
-            <span
-              className={`pointer-events-none absolute top-1/2 -translate-y-1/2 start-3 w-2.5 h-2.5 rounded-full ${theme.accentBg} ring-2 ring-white dark:ring-slate-900 shadow-xs`}
-            />
-            <select
-              value={emirate}
-              onChange={(e) => onChangeEmirate(e.target.value as EmirateShortCode)}
-              className="w-full min-h-[44px] appearance-none ps-8 pe-9 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-[#0054A6]/60 focus:border-[#0054A6] focus:ring-2 focus:ring-[#0054A6]/15 shadow-2xs text-xs font-extrabold text-slate-900 dark:text-white transition-all cursor-pointer outline-none"
-            >
-              {UAE_EMIRATE_OPTIONS.map((em) => (
-                <option key={em.code} value={em.code}>
-                  {em.code} — {isRtl ? em.nameAr : em.nameEn}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-3 w-4 h-4 text-slate-400 group-hover:text-[#0054A6] transition-colors" />
-          </div>
-        </div>
-
-        <div className="sm:col-span-4">
-          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-            {pickLang(lang, { en: 'Plate Category', ar: 'فئة اللوحة' })}
-          </label>
-          <div className="relative group">
-            <select
-              value={category}
-              onChange={(e) => onChangeCategory(e.target.value)}
-              className="w-full min-h-[44px] appearance-none ps-3.5 pe-9 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-[#0054A6]/60 focus:border-[#0054A6] focus:ring-2 focus:ring-[#0054A6]/15 shadow-2xs text-xs font-bold text-slate-900 dark:text-white transition-all cursor-pointer outline-none"
-            >
-              <option value="Private">{pickLang(lang, { en: 'Private', ar: 'خصوصي' })}</option>
-              <option value="Commercial">{pickLang(lang, { en: 'Commercial', ar: 'تجاري' })}</option>
-              <option value="Taxi">{pickLang(lang, { en: 'Taxi', ar: 'أجرة' })}</option>
-              <option value="Government">{pickLang(lang, { en: 'Government', ar: 'حكومي' })}</option>
-              <option value="Classic">{pickLang(lang, { en: 'Classic', ar: 'كلاسيكي' })}</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-3 w-4 h-4 text-slate-400 group-hover:text-[#0054A6] transition-colors" />
-          </div>
-        </div>
-
-        {onReset && (
-          <div className="sm:col-span-2">
+          </span>
+          {onReset && (
             <button
               type="button"
               onClick={onReset}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-slate-300 shadow-2xs text-xs font-bold text-slate-600 dark:text-slate-300 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10.5px] font-bold text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
               title={pickLang(lang, { en: 'Clear plate fields', ar: 'مسح حقول اللوحة' })}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3 h-3" />
               <span>{pickLang(lang, { en: 'Clear', ar: 'مسح' })}</span>
             </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 items-end">
+          {/* Dropdown 1: Emirate */}
+          <div className="min-w-0">
+            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1 truncate">
+              {pickLang(lang, { en: 'Emirate', ar: 'الإمارة' })}
+            </label>
+            <div className="relative group">
+              <span
+                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 start-2.5 w-2 h-2 rounded-full ${theme.accentBg} ring-2 ring-white dark:ring-slate-900 shadow-xs`}
+              />
+              <select
+                value={emirate}
+                onChange={(e) => onChangeEmirate(e.target.value as EmirateShortCode)}
+                className="w-full min-h-[42px] appearance-none ps-6 pe-6 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-[#0054A6]/60 focus:border-[#0054A6] focus:ring-2 focus:ring-[#0054A6]/15 shadow-2xs text-[11px] sm:text-xs font-extrabold text-slate-900 dark:text-white transition-all cursor-pointer outline-none truncate"
+              >
+                {UAE_EMIRATE_OPTIONS.map((em) => (
+                  <option key={em.code} value={em.code}>
+                    {em.code} · {isRtl ? em.nameAr : em.nameEn}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400 group-hover:text-[#0054A6] transition-colors" />
+            </div>
           </div>
-        )}
+
+          {/* Dropdown 2: Plate Category */}
+          <div className="min-w-0">
+            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1 truncate">
+              {pickLang(lang, { en: 'Category', ar: 'الفئة' })}
+            </label>
+            <div className="relative group">
+              <select
+                value={category}
+                onChange={(e) => onChangeCategory(e.target.value)}
+                className="w-full min-h-[42px] appearance-none ps-2.5 pe-6 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-[#0054A6]/60 focus:border-[#0054A6] focus:ring-2 focus:ring-[#0054A6]/15 shadow-2xs text-[11px] sm:text-xs font-bold text-slate-900 dark:text-white transition-all cursor-pointer outline-none truncate"
+              >
+                <option value="Private">{pickLang(lang, { en: 'Private', ar: 'خصوصي' })}</option>
+                <option value="Commercial">{pickLang(lang, { en: 'Commercial', ar: 'تجاري' })}</option>
+                <option value="Taxi">{pickLang(lang, { en: 'Taxi', ar: 'أجرة' })}</option>
+                <option value="Government">{pickLang(lang, { en: 'Government', ar: 'حكومي' })}</option>
+                <option value="Classic">{pickLang(lang, { en: 'Classic', ar: 'كلاسيكي' })}</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400 group-hover:text-[#0054A6] transition-colors" />
+            </div>
+          </div>
+
+          {/* Dropdown 3: Plate Code */}
+          <div className="min-w-0">
+            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1 truncate">
+              {pickLang(lang, { en: 'Plate Code', ar: 'الرمز' })}
+            </label>
+            <div className="relative group">
+              <select
+                value={normalizedCode}
+                onChange={(e) => onChangeCode(e.target.value)}
+                className="w-full min-h-[42px] appearance-none ps-2.5 pe-6 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-[#0054A6]/60 focus:border-[#0054A6] focus:ring-2 focus:ring-[#0054A6]/15 shadow-2xs text-[11px] sm:text-xs font-mono font-extrabold text-slate-900 dark:text-white transition-all cursor-pointer outline-none truncate"
+              >
+                <option value="">{pickLang(lang, { en: '— Code', ar: '— الرمز' })}</option>
+                {effectiveCodeOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400 group-hover:text-[#0054A6] transition-colors" />
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Interactive Physical Emirate License Plate Frame (Always LTR inside the plate) */}

@@ -227,6 +227,7 @@ export function ParkingMapLocator({
   const [tileOffline, setTileOffline] = useState(false);
   const [showSectionScanLayer, setShowSectionScanLayer] = useState(true);
   const [bayFilter, setBayFilter] = useState<'ALL' | 'FREE' | 'EV' | 'POD'>('ALL');
+  const [focusedAreaZoneId, setFocusedAreaZoneId] = useState<string | null>(null);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -456,91 +457,139 @@ export function ParkingMapLocator({
       routeLineRef.current = null;
     }
 
-    // 1. Driver Location Marker
-    const pinLabel = pinSource === 'gps' ? (isAr ? 'موقعي' : 'You') : isAr ? 'موقعك' : 'Your Pin';
-    const driverIcon = L.divIcon({
-      className: '',
-      iconSize: [70, 44],
-      iconAnchor: [35, 36],
-      html: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:none;">
-        <div style="padding:2px 8px;border-radius:8px;background:#0F172A;color:#fff;font-size:10px;font-weight:700;border:1.5px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.2);white-space:nowrap;margin-bottom:4px;">${escapeHtml(
-          pinLabel
-        )}</div>
-        <div style="width:16px;height:16px;border-radius:9999px;background:#4A9F72;border:2.5px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.28);"></div>
-      </div>`,
-    });
-    L.marker([driverPin.lat, driverPin.lng], { icon: driverIcon, zIndexOffset: 200 }).addTo(overlay);
+    // Determine Single-Area Full-View vs Multi-Area Overview (P Sign Flags Only)
+    const isSingleArea = rankedZones.length === 1;
+    const effectiveFocusedId = isSingleArea
+      ? rankedZones[0]?.zone.id || null
+      : focusedAreaZoneId && rankedZones.some((r) => r.zone.id === focusedAreaZoneId)
+        ? focusedAreaZoneId
+        : null;
+    const isMultiAreaOverview = rankedZones.length > 1 && !effectiveFocusedId;
+    const focusedItem = effectiveFocusedId
+      ? rankedZones.find((r) => r.zone.id === effectiveFocusedId) || activeZoneMeta
+      : null;
 
-    // 1.5 Parking Section Polygons + LiDAR / Camera Scan Coverage Ring
-    if (showSectionScanLayer) {
+    const getAreaBounds = (item: (typeof rankedZones)[number]): L.LatLngBounds => {
+      const pts: [number, number][] = [];
+      for (const p of getZonePolygonCoords(item.zone)) pts.push(p);
+      const parkable = item.allSpaces.filter((s) => s.type !== 'Restricted');
+      parkable.forEach((sp, idx) => {
+        const c = getBayCoords(sp, item.zone, idx, parkable.length || 1);
+        pts.push([c.lat, c.lng]);
+      });
+      if (pts.length === 0) pts.push([item.coords.lat, item.coords.lng]);
+      return L.latLngBounds(pts);
+    };
+
+    // Only show Driver GPS Pin if user explicitly requested GPS or tapped map
+    if (pinSource === 'gps') {
+      const pinLabel = isAr ? 'موقعي' : 'You';
+      const driverIcon = L.divIcon({
+        className: '',
+        iconSize: [70, 44],
+        iconAnchor: [35, 36],
+        html: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:none;">
+          <div style="padding:2px 8px;border-radius:8px;background:#0F172A;color:#fff;font-size:10px;font-weight:700;border:1.5px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.2);white-space:nowrap;margin-bottom:4px;">${escapeHtml(
+            pinLabel
+          )}</div>
+          <div style="width:16px;height:16px;border-radius:9999px;background:#4A9F72;border:2.5px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.28);"></div>
+        </div>`,
+      });
+      L.marker([driverPin.lat, driverPin.lng], { icon: driverIcon, zIndexOffset: 200 }).addTo(overlay);
+    }
+
+    if (isMultiAreaOverview) {
+      // MULTI-AREA ZOOMED-OUT OVERVIEW: Show ONLY clean "P" Park Sign Flag markers
       rankedZones.forEach((item) => {
-        const isSelected = activeZoneMeta?.zone.id === item.zone.id;
-        const polyCoords = getZonePolygonCoords(item.zone);
-        const sectionColor = isSelected ? '#4A9F72' : item.freeCount > 0 ? '#0EA5E9' : '#E11D48';
+        const hasFree = item.freeCount > 0;
+        const signBg = hasFree ? '#0054A6' : '#E11D48';
+        const pillBg = hasFree ? '#4A9F72' : '#E11D48';
+        const freeWord = isAr ? 'شاغر' : 'free';
 
-        const poly = L.polygon(polyCoords, {
-          color: sectionColor,
-          weight: isSelected ? 2.5 : 1.5,
-          dashArray: isSelected ? undefined : '5 5',
-          fillColor: sectionColor,
-          fillOpacity: isSelected ? 0.16 : 0.06,
-        }).addTo(overlay);
-
-        poly.on('click', () => {
-          onSelectRecommendationRef.current(item.zone.id, item.bestBay?.id || 'AUTO');
+        const pFlagIcon = L.divIcon({
+          className: '',
+          iconSize: [126, 56],
+          iconAnchor: [63, 52],
+          html: `<div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;">
+            <div style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:14px;background:#FFFFFF;border:2px solid ${signBg};box-shadow:0 10px 22px rgba(15,23,42,0.24);white-space:nowrap;">
+              <div style="width:26px;height:26px;border-radius:8px;background:${signBg};color:#FFFFFF;font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:inset 0 1px 0 rgba(255,255,255,0.25);">P</div>
+              <div style="display:flex;flex-direction:column;line-height:1.15;text-align:start;">
+                <span style="font-size:11px;font-weight:800;color:#0F172A;max-width:84px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.zone.name || item.zone.code)}</span>
+                <span style="font-size:9.5px;font-weight:800;color:${pillBg};">${item.freeCount} ${escapeHtml(freeWord)}</span>
+              </div>
+            </div>
+            <div style="width:3px;height:10px;background:${signBg};border-radius:0 0 2px 2px;"></div>
+            <div style="width:10px;height:4px;border-radius:9999px;background:rgba(15,23,42,0.32);"></div>
+          </div>`,
         });
 
-        // Active section LiDAR / Camera Coverage Perimeter Ring
-        if (isSelected) {
-          L.circle([item.coords.lat, item.coords.lng], {
-            radius: 175,
-            color: '#0EA5E9',
-            weight: 1.5,
-            dashArray: '6 6',
-            fillColor: '#0EA5E9',
-            fillOpacity: 0.05,
-            interactive: false,
-          }).addTo(overlay);
-        }
+        const flagMarker = L.marker([item.coords.lat, item.coords.lng], {
+          icon: pFlagIcon,
+          zIndexOffset: 150,
+        }).addTo(overlay);
+
+        flagMarker.on('click', () => {
+          setFocusedAreaZoneId(item.zone.id);
+          onSelectRecommendationRef.current(item.zone.id, item.bestBay?.id || 'AUTO');
+          const targetBounds = getAreaBounds(item);
+          map.flyToBounds(targetBounds, { padding: [26, 26], maxZoom: 19, duration: 0.7 });
+        });
       });
 
-      // Individual bay slot markers & live RMS vehicleBbox footprints inside focused section
-      if (activeZoneMeta && activeZoneMeta.allSpaces.length > 0) {
-        const total = activeZoneMeta.allSpaces.length;
-        activeZoneMeta.allSpaces.forEach((bay, idx) => {
-          if (bayFilter === 'FREE' && (bay.status !== 'free' || bay.type === 'Restricted')) return;
+      const overviewKey = `OVERVIEW|${rankedZones.map((r) => r.zone.id).join(',')}`;
+      if (lastFitKeyRef.current !== overviewKey && rankedZones.length > 0) {
+        lastFitKeyRef.current = overviewKey;
+        const allBounds = L.latLngBounds(rankedZones.map((r) => [r.coords.lat, r.coords.lng] as [number, number]));
+        map.fitBounds(allBounds, { padding: [56, 56], maxZoom: 15, animate: true });
+      }
+      return;
+    }
+
+    // FOCUSED SINGLE PARKING AREA VIEW (full area coverage + clean parkable slots)
+    if (focusedItem) {
+      const polyCoords = getZonePolygonCoords(focusedItem.zone);
+      L.polygon(polyCoords, {
+        color: '#4A9F72',
+        weight: 2.5,
+        fillColor: '#4A9F72',
+        fillOpacity: 0.14,
+        interactive: false,
+      }).addTo(overlay);
+
+      if (showSectionScanLayer && focusedItem.allSpaces.length > 0) {
+        const parkableSpaces = focusedItem.allSpaces.filter((s) => s.type !== 'Restricted');
+        const total = parkableSpaces.length;
+        parkableSpaces.forEach((bay, idx) => {
+          if (bayFilter === 'FREE' && bay.status !== 'free') return;
           if (bayFilter === 'EV' && bay.type !== 'EV') return;
           if (bayFilter === 'POD' && bay.type !== 'POD') return;
 
-          const bayCoords = getBayCoords(bay, activeZoneMeta.zone, idx, total);
-          const isChosenBay =
-            (selectedBayId && selectedBayId !== 'AUTO' && (bay.id === selectedBayId || bay.code === selectedBayId)) ||
-            ((!selectedBayId || selectedBayId === 'AUTO') && activeZoneMeta.bestBay?.id === bay.id);
-
-          let bayColor = '#64748B';
-          if (bay.status === 'violation' || bay.type === 'Restricted') bayColor = '#E11D48';
+          const bayCoords = getBayCoords(bay, focusedItem.zone, idx, total);
+          let bayColor = '#0284C7';
+          if (bay.status === 'violation') bayColor = '#E11D48';
+          else if (bay.paymentStatus === 'expired') bayColor = '#EA580C';
+          else if (bay.status === 'awaiting_review') bayColor = '#F59E0B';
           else if (bay.status === 'free' && bay.type === 'EV') bayColor = '#0284C7';
           else if (bay.status === 'free' && bay.type === 'POD') bayColor = '#6366F1';
           else if (bay.status === 'free') bayColor = '#10B981';
 
-          // Render live 4-corner RMS robot vehicleBbox footprint when detected on an occupied bay
           if (Array.isArray(bay.vehicleBbox) && bay.vehicleBbox.length >= 3 && bay.status !== 'free') {
             const ring: [number, number][] = bay.vehicleBbox.map((pt) => [pt.lat, pt.lng]);
             L.polygon(ring, {
               color: bay.status === 'violation' ? '#E11D48' : '#0EA5E9',
-              weight: 2,
+              weight: 1.8,
               fillColor: bay.status === 'violation' ? '#F43F5E' : '#38BDF8',
-              fillOpacity: 0.32,
+              fillOpacity: 0.28,
               interactive: false,
             }).addTo(overlay);
           }
 
           const dot = L.circleMarker([bayCoords.lat, bayCoords.lng], {
-            radius: isChosenBay ? 7.5 : 5,
-            color: isChosenBay ? '#0F172A' : '#FFFFFF',
-            weight: isChosenBay ? 2.5 : 1.5,
+            radius: 5,
+            color: '#FFFFFF',
+            weight: 1.5,
             fillColor: bayColor,
-            fillOpacity: 0.95,
+            fillOpacity: 0.96,
           }).addTo(overlay);
 
           const statusTxt =
@@ -551,137 +600,24 @@ export function ParkingMapLocator({
                 : isAr ? 'مشغول' : 'Occupied';
 
           dot.bindPopup(
-            `<div style="font-family:system-ui,sans-serif;min-width:140px;">
+            `<div style="font-family:system-ui,sans-serif;min-width:130px;">
               <div style="font-weight:800;font-size:12px;color:#0F172A;">Bay ${escapeHtml(bay.code)} · ${escapeHtml(
               bay.type
             )}</div>
               <div style="font-size:11px;font-weight:700;color:${bayColor};margin-top:2px;">${escapeHtml(statusTxt)}</div>
-              <div style="font-size:10px;color:#64748B;margin-top:2px;">${escapeHtml(
-                bay.sourceSystem
-              )} (${bay.confidence}% live scan)</div>
             </div>`
           );
-
-          if (bay.status === 'free' && bay.type !== 'Restricted') {
-            dot.on('click', () => {
-              onSelectRecommendationRef.current(activeZoneMeta.zone.id, bay.id);
-            });
-          }
         });
       }
-    }
 
-    // 2. Parking Zone Flag Markers
-    rankedZones.forEach((item) => {
-      const isSelected = activeZoneMeta?.zone.id === item.zone.id;
-      const hasFree = item.freeCount > 0;
-      const bg = isSelected ? '#4A9F72' : hasFree ? '#FFFFFF' : '#E11D48';
-      const fg = isSelected || !hasFree ? '#FFFFFF' : '#0F172A';
-      const badgeBg = isSelected ? '#FFFFFF' : hasFree ? '#4A9F72' : '#FFFFFF';
-      const badgeFg = isSelected ? '#4A9F72' : hasFree ? '#FFFFFF' : '#E11D48';
-      const subFg = isSelected ? '#ECFDF5' : hasFree ? '#4A9F72' : '#FFE4E6';
-      const freeWord = isAr ? 'شاغر' : 'free';
-
-      const zoneIcon = L.divIcon({
-        className: '',
-        iconSize: [110, 38],
-        iconAnchor: [55, 19],
-        html: `<div style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:12px;background:${bg};color:${fg};border:1.5px solid ${
-          isSelected ? '#FFFFFF' : hasFree ? '#E2E8F0' : '#F43F5E'
-        };box-shadow:0 8px 18px rgba(15,23,42,0.16);white-space:nowrap;cursor:pointer;transform:${
-          isSelected ? 'scale(1.06)' : 'scale(1)'
-        };">
-          <div style="width:20px;height:20px;border-radius:6px;background:${badgeBg};color:${badgeFg};font-weight:900;font-size:11px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">P</div>
-          <div style="display:flex;flex-direction:column;line-height:1.15;text-align:start;">
-            <span style="font-family:monospace;font-size:11px;font-weight:800;">${escapeHtml(item.zone.code)}</span>
-            <span style="font-size:10px;font-weight:700;color:${subFg};">${item.freeCount} ${escapeHtml(
-        freeWord
-      )}</span>
-          </div>
-        </div>`,
-      });
-
-      const marker = L.marker([item.coords.lat, item.coords.lng], {
-        icon: zoneIcon,
-        zIndexOffset: isSelected ? 150 : 50,
-      }).addTo(overlay);
-
-      marker.bindPopup(
-        `<div style="min-width:170px;font-family:system-ui,sans-serif;">
-          <div style="font-weight:700;font-size:12px;color:#0F172A;">${escapeHtml(item.zone.name)} (${escapeHtml(
-          item.zone.code
-        )})</div>
-          <div style="font-size:11px;color:#64748B;margin-top:2px;">${escapeHtml(
-            item.zone.address || item.zone.category
-          )}</div>
-          <div style="font-size:11px;font-weight:700;color:#4A9F72;margin-top:4px;">${item.freeCount}/${
-          item.totalCount
-        } ${isAr ? 'مواقف شاغرة' : 'free bays available'}</div>
-          <div style="font-size:11px;font-family:monospace;color:#475569;margin-top:2px;">${
-            item.zone.tariffPeakAed
-          } AED/hr · ${escapeHtml(formatDistance(item.distanceMeters, isAr))}</div>
-        </div>`
-      );
-
-      marker.on('click', () => {
-        onSelectRecommendationRef.current(item.zone.id, item.bestBay?.id || 'AUTO');
-      });
-    });
-
-    // 3. Recommended Bay Pin + Route Polyline
-    const activeBayObj =
-      (selectedBayId && selectedBayId !== 'AUTO'
-        ? activeZoneMeta?.allSpaces.find((s) => s.id === selectedBayId || s.code === selectedBayId)
-        : undefined) || activeZoneMeta?.bestBay;
-
-    const bayLabelCode =
-      activeBayObj?.code || activeZoneMeta?.zone.code || '';
-
-    if (activeZoneMeta && activeBayObj) {
-      const bayIdx = Math.max(0, activeZoneMeta.allSpaces.findIndex((s) => s.id === activeBayObj.id));
-      const bayPos = getBayCoords(activeBayObj, activeZoneMeta.zone, bayIdx, activeZoneMeta.allSpaces.length || 1);
-      const bayIcon = L.divIcon({
-        className: '',
-        iconSize: [86, 26],
-        iconAnchor: [43, 13],
-        html: `<div style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:8px;background:#0F172A;color:#fff;font-family:monospace;font-size:10px;font-weight:700;border:1.5px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.22);white-space:nowrap;">Bay ${escapeHtml(
-          bayLabelCode
-        )}</div>`,
-      });
-      L.marker([bayPos.lat, bayPos.lng], { icon: bayIcon, zIndexOffset: 120 })
-        .on('click', () =>
-          onSelectRecommendationRef.current(activeZoneMeta.zone.id, activeBayObj.id)
-        )
-        .addTo(overlay);
-    }
-
-    if (destinationCoords) {
-      const line = L.polyline(
-        [
-          [driverPin.lat, driverPin.lng],
-          [destinationCoords.lat, destinationCoords.lng],
-        ],
-        {
-          color: '#4A9F72',
-          weight: 4.5,
-          opacity: 0.92,
-          dashArray: '8 6',
-        }
-      ).addTo(map);
-      routeLineRef.current = line;
-
-      // Only fit viewport when user switches zone or updates pin (never snap user back during manual zoom or SSE refresh)
-      const fitKey = `${activeZoneMeta?.zone.id || ''}|${driverPin.lat.toFixed(4)},${driverPin.lng.toFixed(4)}`;
+      const fitKey = `FOCUS|${focusedItem.zone.id}|${rankedZones.length}`;
       if (lastFitKeyRef.current !== fitKey) {
         lastFitKeyRef.current = fitKey;
-        const bounds = L.latLngBounds([
-          [driverPin.lat, driverPin.lng],
-          [destinationCoords.lat, destinationCoords.lng],
-        ]);
-        map.fitBounds(bounds, { padding: [54, 54], maxZoom: 16, animate: true });
+        const areaBounds = getAreaBounds(focusedItem);
+        map.fitBounds(areaBounds, { padding: [24, 24], maxZoom: 19, animate: true });
       }
     }
-  }, [rankedZones, activeZoneMeta, selectedBayId, driverPin, pinSource, destinationCoords, isAr, showSectionScanLayer, bayFilter]);
+  }, [rankedZones, activeZoneMeta, selectedBayId, driverPin, pinSource, destinationCoords, isAr, showSectionScanLayer, bayFilter, focusedAreaZoneId]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -843,6 +779,20 @@ export function ParkingMapLocator({
                   </button>
                 ))}
               </div>
+
+              {rankedZones.length > 1 && focusedAreaZoneId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    lastFitKeyRef.current = '';
+                    setFocusedAreaZoneId(null);
+                  }}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10.5px] font-bold shadow-xs border bg-slate-900 text-white border-slate-700 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                >
+                  <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span>{isAr ? 'كل المواقف' : 'All Areas'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
