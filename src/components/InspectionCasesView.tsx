@@ -12,9 +12,12 @@ import {
   Clock,
   CreditCard,
   FastForward,
+  FileCode2,
+  History,
   Loader2,
   MapPin,
   Maximize2,
+  MessageSquare,
   PauseCircle,
   RotateCcw,
   ScanLine,
@@ -309,6 +312,7 @@ export function InspectionCasesView({
   const [rmsReplayNotice, setRmsReplayNotice] = useState<string | null>(null);
   const [showRmsJson, setShowRmsJson] = useState(false);
   const [showRmsSimulator, setShowRmsSimulator] = useState(false);
+  const [detailTab, setDetailTab] = useState<'review' | 'chat' | 'telemetry'>('review');
 
   useEffect(() => {
     if (initialSelectedCaseId) {
@@ -322,8 +326,16 @@ export function InspectionCasesView({
     const grace = state.cases.filter((c) =>
       ['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m'].includes(c.stage)
     ).length;
-    const resolved = state.cases.filter((c) => c.stage === 'rejected').length;
+    const resolved = state.cases.filter((c) => ['confirmed', 'rejected'].includes(c.stage)).length;
     return { total, violations, grace, resolved };
+  }, [state.cases]);
+
+  const violationTypeCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of state.cases) {
+      counts[c.violationType] = (counts[c.violationType] || 0) + 1;
+    }
+    return counts;
   }, [state.cases]);
 
   const filteredCases = useMemo(() => {
@@ -372,7 +384,10 @@ export function InspectionCasesView({
   }, [state.cases, stageFilter, zoneFilter, violationFilter, searchQuery, sortBy]);
 
   const selectedCase =
-    state.cases.find((c) => c.id === selectedId) || filteredCases[0] || state.cases[0];
+    filteredCases.find((c) => c.id === selectedId) ||
+    filteredCases[0] ||
+    state.cases.find((c) => c.id === selectedId) ||
+    state.cases[0];
 
   const clearEligibleCount = useMemo(
     () =>
@@ -1107,82 +1122,167 @@ export function InspectionCasesView({
         </div>
       </div>
 
-      <div className="p-4 space-y-5">
-        {/* 0m -> 5m -> 10m Grace Period & Re-Inspection Workflow (Gradient Bordered) */}
-        <div
-          className={`p-[1.5px] rounded-[17.5px] ${
-            selectedIsViolation
-              ? 'bg-gradient-to-r from-red-500/85 via-[#E11D48]/75 to-red-700/80'
-              : 'bg-gradient-to-br from-sky-300/65 via-slate-200/80 to-teal-300/60 dark:from-sky-500/40 dark:via-slate-700 dark:to-emerald-500/35'
-          }`}
-        >
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-              <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                {selectedCase.paymentCheckSummary}
-              </div>
-              {['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m'].includes(
-                selectedCase.stage
-              ) && (
-                <button
-                  onClick={() => onAdvanceGrace(selectedCase.id)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl bg-gradient-to-r from-[#0054A6] to-[#0284C7] hover:from-[#0284C7] hover:to-[#0369A1] text-white shadow-sm shadow-sky-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
-                >
-                  <FastForward className="w-3.5 h-3.5" />
-                  <span>{t.inspAdvanceGraceBtn}</span>
-                </button>
-              )}
-            </div>
+      {/* Clean Workspace Sub-Navigation Tabs inside Case Detail */}
+      <div className="px-4 py-2 bg-slate-50/90 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+        <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700">
+          <button
+            type="button"
+            onClick={() => setDetailTab('review')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              detailTab === 'review'
+                ? 'bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-[#0054A6]" />
+            <span>{isAr ? 'الأدلة والقرار' : 'Evidence & Audit'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDetailTab('chat')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              detailTab === 'chat'
+                ? 'bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-sky-600" />
+            <span>{isAr ? 'المحادثة وسجل الحالة' : 'Chat & Case Log'}</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300">
+              {(selectedCase.communications?.length || 0) + (selectedCase.lifecycleLog?.length || 0)}
+            </span>
+          </button>
+          {selectedCase.rmsMeta && (
+            <button
+              type="button"
+              onClick={() => setDetailTab('telemetry')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                detailTab === 'telemetry'
+                  ? 'bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <FileCode2 className="w-3.5 h-3.5 text-slate-500" />
+              <span>{isAr ? 'بيانات RMS' : 'RMS Telemetry'}</span>
+            </button>
+          )}
+        </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs">
-              {[
-                {
-                  step: t.inspStep1Title,
-                  desc: t.inspStep1Desc,
-                  active: graceStepIndex >= 0,
-                },
-                {
-                  step: t.inspStep2Title,
-                  desc: t.inspStep2Desc,
-                  active: graceStepIndex >= 1,
-                },
-                {
-                  step: t.inspStep3Title,
-                  desc: t.inspStep3Desc,
-                  active: graceStepIndex >= 2,
-                },
-                {
-                  step: t.inspStep4Title,
-                  desc: t.inspStep4Desc,
-                  active: graceStepIndex >= 3,
-                },
-              ].map((s, idx) => (
-                <div
-                  key={s.step}
-                  className={`p-[1px] rounded-[13px] ${
-                    s.active
-                      ? selectedIsViolation
-                        ? 'bg-gradient-to-br from-red-500/80 via-[#E11D48]/60 to-rose-600/75'
-                        : 'bg-gradient-to-br from-sky-400/75 via-blue-400/45 to-teal-400/65'
-                      : 'bg-gradient-to-br from-slate-200/80 to-slate-300/60 dark:from-slate-800 dark:to-slate-700'
-                  }`}
-                >
-                  <div
-                    className={`h-full p-2.5 rounded-xl ${
-                      s.active
-                        ? 'bg-white dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 shadow-2xs'
-                        : 'bg-slate-100/85 dark:bg-slate-900/70 text-slate-500'
-                    }`}
-                  >
-                    <div className="font-bold">
-                      0{idx + 1}. {s.step}
-                    </div>
-                    <div className="mt-0.5 text-[11px] opacity-85">{s.desc}</div>
-                  </div>
-                </div>
-              ))}
+        {/* Compact inline 4-step stage pill strip */}
+        <div className="hidden sm:flex items-center gap-1.5 text-[10.5px] font-bold">
+          {[
+            { label: isAr ? '1. رصد' : '1. Capture', active: graceStepIndex >= 0 },
+            { label: isAr ? '2. مهلة' : '2. Grace', active: graceStepIndex >= 1 },
+            { label: isAr ? '3. إعادة فحص' : '3. Re-Inspect', active: graceStepIndex >= 2 },
+            { label: isAr ? '4. تدقيق' : '4. Audit', active: graceStepIndex >= 3 },
+          ].map((st) => (
+            <span
+              key={st.label}
+              className={`px-2 py-0.5 rounded-full border ${
+                st.active
+                  ? selectedIsViolation
+                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                    : 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-[#0054A6] dark:text-sky-300'
+                  : 'bg-white/70 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-400'
+              }`}
+            >
+              {st.label}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="p-4 space-y-4">
+        {detailTab === 'chat' ? (
+          <CaseHistoryAndChatPanel
+            caseItem={selectedCase}
+            lang={lang}
+            currentRole="ops"
+          />
+        ) : detailTab === 'telemetry' && selectedCase.rmsMeta ? (
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs font-mono space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bot className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
+                <span className="font-sans font-extrabold text-sm text-slate-900 dark:text-white">
+                  {isAr
+                    ? 'بيانات بروتوكول الروبوت (RMS 1.0.0-draft.6)'
+                    : 'RMS Contract Telemetry (1.0.0-draft.6)'}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-sky-500/12 text-[#0054A6] dark:text-sky-300 text-[10.5px] font-bold">
+                  {selectedCase.rmsMeta.closedReason === 'departed'
+                    ? 'Departure · occupancy=free'
+                    : selectedCase.rmsMeta.rawViolationTypes?.length
+                      ? `violation.submitted (${selectedCase.rmsMeta.rawViolationTypes.join(', ')})`
+                      : 'nonpayment.submitted (occupied)'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRmsJson((v) => !v)}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-sans font-bold text-[#0054A6] dark:text-sky-400 hover:border-[#0054A6] cursor-pointer"
+              >
+                {showRmsJson ? (isAr ? 'إخفاء JSON' : 'Hide JSON') : (isAr ? 'عرض JSON' : 'Show Raw JSON')}
+              </button>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
+                <div className="text-[10px] text-slate-400 uppercase font-sans font-bold">Encounter / Client</div>
+                <div className="truncate mt-0.5 font-bold">{selectedCase.rmsMeta.encounterId || '—'}</div>
+                <div className="text-[10px] text-slate-400">{selectedCase.rmsMeta.integrationClientId || 'rms-ajman-01'}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
+                <div className="text-[10px] text-slate-400 uppercase font-sans font-bold">RMS Operator Review</div>
+                <div className="truncate mt-0.5 font-bold">{selectedCase.rmsMeta.operatorReview || 'unreviewed'}</div>
+                <div className="text-[10px] text-slate-400">
+                  {selectedCase.rmsMeta.territoryId || 'pilot'} (rev {selectedCase.rmsMeta.mapRevision ?? 1})
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
+                <div className="text-[10px] text-slate-400 uppercase font-sans font-bold">Integrity / SHA-256</div>
+                <div className="truncate mt-0.5 font-bold">
+                  {selectedCase.initialObservation.sha256 ? selectedCase.initialObservation.sha256.slice(0, 16) + '…' : selectedCase.rmsMeta.provenance || 'live'}
+                </div>
+              </div>
+            </div>
+            {showRmsJson && (
+              <pre
+                dir="ltr"
+                className="p-3 rounded-xl bg-slate-950 text-emerald-300 text-[10.5px] overflow-x-auto max-h-72 leading-relaxed"
+              >
+                {JSON.stringify(
+                  {
+                    message_id: selectedCase.rmsMeta.messageId,
+                    encounterId: selectedCase.rmsMeta.encounterId,
+                    contractVersion: selectedCase.rmsMeta.contractVersion || '1.0.0-draft.6',
+                    violationTypes: selectedCase.rmsMeta.rawViolationTypes || [],
+                    spaceId: selectedCase.spaceId,
+                    plate: selectedCase.plate,
+                  },
+                  null,
+                  2
+                )}
+              </pre>
+            )}
           </div>
+        ) : (
+        <>
+        {/* Compact Payment Summary + Advance Grace Bar */}
+        <div className="px-3.5 py-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-relaxed">
+            {selectedCase.paymentCheckSummary}
+          </div>
+          {['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m'].includes(
+            selectedCase.stage
+          ) && (
+            <button
+              onClick={() => onAdvanceGrace(selectedCase.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <FastForward className="w-3.5 h-3.5" />
+              <span>{t.inspAdvanceGraceBtn}</span>
+            </button>
+          )}
         </div>
 
         {/* Real Capture Evidence Photo(s) — Never inject dummy stock photos */}
@@ -1269,139 +1369,6 @@ export function InspectionCasesView({
             </div>
           )}
         </div>
-
-        {selectedCase.rmsMeta && (
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-[11px] font-mono space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Bot className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400" />
-                <span className="font-sans font-extrabold text-xs text-slate-800 dark:text-slate-100">
-                  {isAr
-                    ? 'بيانات بروتوكول الروبوت (RMS 1.0.0-draft.6)'
-                    : 'RMS Contract Telemetry (1.0.0-draft.6)'}
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-sky-500/12 text-[#0054A6] dark:text-sky-300 text-[10px] font-bold">
-                  {selectedCase.rmsMeta.closedReason === 'departed'
-                    ? 'Departure · occupancy=free'
-                    : selectedCase.rmsMeta.rawViolationTypes?.length
-                      ? `violation.submitted (${selectedCase.rmsMeta.rawViolationTypes.join(', ')})`
-                      : 'nonpayment.submitted (occupied)'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-slate-500 dark:text-slate-400">
-                  {selectedCase.rmsMeta.integrationClientId || 'rms-ajman-01'} ·{' '}
-                  {selectedCase.rmsMeta.territoryId || 'pilot'} (rev{' '}
-                  {selectedCase.rmsMeta.mapRevision ?? 1})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowRmsJson((v) => !v)}
-                  className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-sans font-bold text-[#0054A6] dark:text-sky-400 hover:border-[#0054A6] cursor-pointer"
-                >
-                  {showRmsJson
-                    ? isAr
-                      ? 'إخفاء JSON'
-                      : 'Hide JSON'
-                    : isAr
-                      ? 'عرض رسالة RMS'
-                      : 'Inspect JSON'}
-                </button>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-slate-600 dark:text-slate-300">
-              <div className="truncate">
-                <span className="text-slate-400">encounter:</span>{' '}
-                {selectedCase.rmsMeta.encounterId?.slice(0, 14) || '—'}
-              </div>
-              <div className="truncate">
-                <span className="text-slate-400">rmsReview:</span>{' '}
-                {selectedCase.rmsMeta.operatorReview || 'unreviewed'}
-                {selectedCase.rmsMeta.rawViolationTypes?.length
-                  ? ` (${selectedCase.rmsMeta.rawViolationTypes.join(', ')})`
-                  : ''}
-              </div>
-              <div className="truncate">
-                {selectedCase.rmsMeta.departedAt ? (
-                  <span className="text-emerald-600 dark:text-emerald-400">
-                    departed: {selectedCase.rmsMeta.departedAt.slice(11, 19)} UTC
-                  </span>
-                ) : selectedCase.initialObservation.sha256 ? (
-                  <span>
-                    sha256: {selectedCase.initialObservation.sha256.slice(0, 12)}…
-                  </span>
-                ) : (
-                  <span>provenance: {selectedCase.rmsMeta.provenance || 'live'}</span>
-                )}
-              </div>
-            </div>
-            {showRmsJson && (
-              <pre
-                dir="ltr"
-                className="p-2.5 rounded-xl bg-slate-950 text-emerald-300 text-[10.5px] overflow-x-auto max-h-56 leading-relaxed"
-              >
-                {JSON.stringify(
-                  {
-                    message_id: selectedCase.rmsMeta.messageId,
-                    chat_id: selectedCase.rmsMeta.encounterId,
-                    data: {
-                      contractVersion: selectedCase.rmsMeta.contractVersion || '1.0.0-draft.6',
-                      integrationClientId: selectedCase.rmsMeta.integrationClientId || 'rms-ajman-01',
-                      messageType: selectedCase.rmsMeta.rawViolationTypes?.length
-                        ? 'violation.submitted'
-                        : 'nonpayment.submitted',
-                      payload: {
-                        original: {
-                          eventId: selectedCase.rmsMeta.eventId,
-                          encounterId: selectedCase.rmsMeta.encounterId,
-                          territoryId: selectedCase.rmsMeta.territoryId,
-                          mapRevision: selectedCase.rmsMeta.mapRevision ?? 1,
-                          operatorReview: selectedCase.rmsMeta.operatorReview,
-                          violationTypes: selectedCase.rmsMeta.rawViolationTypes || [],
-                          slotObservations: [
-                            {
-                              slotId: selectedCase.spaceId,
-                              occupancy:
-                                selectedCase.rmsMeta.closedReason === 'departed'
-                                  ? 'free'
-                                  : 'occupied',
-                              parkingState:
-                                selectedCase.rmsMeta.closedReason === 'departed'
-                                  ? 'unknown'
-                                  : 'parked',
-                              bindingStatus: 'reliable',
-                            },
-                          ],
-                          vehicle:
-                            selectedCase.rmsMeta.closedReason === 'departed'
-                              ? null
-                              : {
-                                  numberText: selectedCase.rawPlate,
-                                  plateFormatted: selectedCase.plate,
-                                  identityStatus: 'reliable',
-                                  vehicle_bbox: selectedSpace?.vehicleBbox || undefined,
-                                },
-                          photos: selectedCase.initialObservation.sha256
-                            ? [
-                                {
-                                  viewType: 'plate',
-                                  sha256: selectedCase.initialObservation.sha256,
-                                  facesMasked: selectedCase.initialObservation.facesMasked ?? true,
-                                  capturedAt: selectedCase.initialObservation.timestamp,
-                                },
-                              ]
-                            : [],
-                        },
-                      },
-                    },
-                  },
-                  null,
-                  2
-                )}
-              </pre>
-            )}
-          </div>
-        )}
 
         {/* Plate Correction & Decision Controls */}
         <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-4">
@@ -1706,219 +1673,101 @@ export function InspectionCasesView({
               )}
             </div>
           </div>
-
-          {/* Persistent Case Communication Chat (Admin/Ops <-> Inspector) & Start-to-End Lifecycle Log */}
-          <div className="pt-2">
-            <CaseHistoryAndChatPanel
-              caseItem={selectedCase}
-              lang={lang}
-              currentRole="ops"
-            />
-          </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );
 
   return (
     <div className="space-y-4">
-      {/* Top Interactive Parking Ticket Alerts KPI & Quick Filter Strip with Gradient Borders */}
+      {/* Clean Interactive KPI & Stage Filter Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div
-          className={`p-[1.5px] rounded-[17.5px] transition-all ${
-            stageFilter === 'all'
-              ? 'bg-gradient-to-br from-[#0054A6] via-sky-400 to-cyan-500 shadow-sm shadow-sky-500/20'
-              : 'bg-gradient-to-br from-sky-300/70 via-slate-200/85 to-teal-300/60 dark:from-sky-500/40 dark:via-slate-700 dark:to-teal-500/40'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setStageFilter('all')}
-            className={`w-full h-full text-start p-3.5 rounded-2xl backdrop-blur-xl transition-all cursor-pointer ${
-              stageFilter === 'all'
-                ? 'bg-white dark:bg-[#111827]'
-                : 'bg-white/90 dark:bg-[#111827]/90 hover:bg-white'
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
-              <span>{isAr ? 'إجمالي تنبيهات التذاكر' : 'All Ticket Alerts'}</span>
-              <Ticket className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
-            </div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-              {alertCounts.total}
-            </div>
-          </button>
-        </div>
-
-        {/* Violation KPI Wrapped in Sleek Red Gradient Border (No Red Bg Shadow) */}
-        <div
-          className={`rounded-[17.5px] transition-all ${
-            stageFilter === 'violations'
-              ? 'p-[2px] bg-gradient-to-r from-red-600 via-[#E11D48] to-[#9F1239] shadow-xs'
-              : 'p-[1.5px] bg-gradient-to-r from-red-500/85 via-[#E11D48]/80 to-red-700/85 hover:from-red-600 hover:to-[#9F1239] shadow-none'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setStageFilter('violations')}
-            className={`w-full h-full text-start p-3.5 rounded-2xl transition-all cursor-pointer ${
-              stageFilter === 'violations'
-                ? 'bg-white dark:bg-[#111827]'
-                : 'bg-white/95 dark:bg-[#111827]/95 hover:bg-white dark:hover:bg-[#111827]'
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs font-bold text-[#E11D48] dark:text-rose-400">
-              <span>{isAr ? 'تنبيهات المخالفات' : 'Violation Alerts'}</span>
-              <ShieldAlert className="w-4 h-4" />
-            </div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-[#E11D48] dark:text-rose-400">
-              {alertCounts.violations}
-            </div>
-          </button>
-        </div>
-
-        <div
-          className={`p-[1.5px] rounded-[17.5px] transition-all ${
-            stageFilter === 'grace'
-              ? 'bg-gradient-to-br from-amber-500 via-orange-400 to-rose-400 shadow-sm shadow-amber-500/20'
-              : 'bg-gradient-to-br from-amber-300/70 via-slate-200/85 to-orange-300/60 dark:from-amber-500/40 dark:via-slate-700 dark:to-orange-500/40'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setStageFilter('grace')}
-            className={`w-full h-full text-start p-3.5 rounded-2xl backdrop-blur-xl transition-all cursor-pointer ${
-              stageFilter === 'grace'
-                ? 'bg-white dark:bg-[#111827]'
-                : 'bg-white/90 dark:bg-[#111827]/90 hover:bg-white'
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs font-bold text-amber-600 dark:text-amber-400">
-              <span>{isAr ? 'تنبيهات فترة المهلة' : 'Grace Check Alerts'}</span>
-              <Clock className="w-4 h-4" />
-            </div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-              {alertCounts.grace}
-            </div>
-          </button>
-        </div>
-
-        <div
-          className={`p-[1.5px] rounded-[17.5px] transition-all ${
-            stageFilter === 'resolved'
-              ? 'bg-gradient-to-br from-emerald-500 via-teal-400 to-cyan-500 shadow-sm shadow-emerald-500/20'
-              : 'bg-gradient-to-br from-emerald-300/70 via-slate-200/85 to-teal-300/60 dark:from-emerald-500/40 dark:via-slate-700 dark:to-teal-500/40'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setStageFilter('resolved')}
-            className={`w-full h-full text-start p-3.5 rounded-2xl backdrop-blur-xl transition-all cursor-pointer ${
-              stageFilter === 'resolved'
-                ? 'bg-white dark:bg-[#111827]'
-                : 'bg-white/90 dark:bg-[#111827]/90 hover:bg-white'
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400">
-              <span>{isAr ? 'مكتمل / ملتزم' : 'Resolved & Closed'}</span>
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-              {alertCounts.resolved}
-            </div>
-          </button>
-        </div>
-      </div>
-
-      {/* Collapsible RMS 1.0.0-draft.6 Scenario Replay Bar — keeps cases & evidence photos above the fold */}
-      <div className="rounded-2xl bg-white/95 dark:bg-[#111827]/95 border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
         <button
           type="button"
-          onClick={() => setShowRmsSimulator((prev) => !prev)}
-          aria-expanded={showRmsSimulator}
-          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-start hover:bg-slate-50/80 dark:hover:bg-slate-900/60 transition-colors cursor-pointer"
+          onClick={() => setStageFilter('all')}
+          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            stageFilter === 'all'
+              ? 'bg-white dark:bg-[#111827] border-[#0054A6] ring-2 ring-[#0054A6]/15 shadow-xs'
+              : 'bg-white/95 dark:bg-[#111827]/95 border-slate-200/90 dark:border-slate-800 hover:border-sky-300 dark:hover:border-slate-700'
+          }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-6 h-6 rounded-lg bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-400 flex items-center justify-center shrink-0">
-              <Bot className="w-3.5 h-3.5" />
-            </span>
-            <span className="text-xs font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
-              {isAr
-                ? 'محاكاة رسائل روبوت RMS (1.0.0-draft.6)'
-                : 'RMS Test Scenarios (1.0.0-draft.6)'}
-            </span>
-            {rmsReplayNotice && (
-              <span className="hidden sm:inline text-[11px] font-medium text-emerald-700 dark:text-emerald-300 truncate">
-                · {rmsReplayNotice}
-              </span>
-            )}
+          <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
+            <span>{isAr ? 'إجمالي الحالات' : 'All Cases'}</span>
+            <Ticket className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
           </div>
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
-            <span>
-              {showRmsSimulator
-                ? isAr
-                  ? 'إخفاء'
-                  : 'Hide'
-                : isAr
-                  ? 'اختبار'
-                  : 'Replay'}
-            </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                showRmsSimulator ? 'rotate-180' : ''
-              }`}
-            />
-          </span>
+          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+            {alertCounts.total}
+          </div>
         </button>
 
-        {showRmsSimulator && (
-          <div className="px-3.5 pb-3 pt-1 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              {rmsReplayNotice ||
-                (isAr
-                  ? 'اختبر وصول المركبة أو مغادرتها أو مخالفة ذوي الهمم مباشرة في قائمة الحالات'
-                  : 'Replay Arrival, Departure (free), or Accessible Violation payloads straight into this Cases queue')}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={rmsReplayBusy !== null}
-                onClick={() => void handleReplayRmsScenario('arrival')}
-                className="px-2.5 py-1.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 border border-sky-500/30 text-[11px] font-bold text-[#0054A6] dark:text-sky-300 cursor-pointer disabled:opacity-50"
-              >
-                {rmsReplayBusy === 'arrival' ? '...' : '1. Arrival · RAK M 88041 (PU_16)'}
-              </button>
-              <button
-                type="button"
-                disabled={rmsReplayBusy !== null}
-                onClick={() => void handleReplayRmsScenario('departure')}
-                className="px-2.5 py-1.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-50"
-              >
-                {rmsReplayBusy === 'departure' ? '...' : '2. Departure · Free (PU_16)'}
-              </button>
-              <button
-                type="button"
-                disabled={rmsReplayBusy !== null}
-                onClick={() => void handleReplayRmsScenario('pod_violation')}
-                className="px-2.5 py-1.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/30 text-[11px] font-bold text-[#E11D48] dark:text-rose-300 cursor-pointer disabled:opacity-50"
-              >
-                {rmsReplayBusy === 'pod_violation' ? '...' : '3. POD Violation · RAK M 88041 (PU_12)'}
-              </button>
-            </div>
+        <button
+          type="button"
+          onClick={() => setStageFilter('violations')}
+          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            stageFilter === 'violations'
+              ? 'bg-white dark:bg-[#111827] border-[#E11D48] ring-2 ring-[#E11D48]/15 shadow-xs'
+              : 'bg-white/95 dark:bg-[#111827]/95 border-rose-200/80 dark:border-rose-900/60 hover:border-rose-400'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-[#E11D48] dark:text-rose-400">
+            <span>{isAr ? 'تنبيهات المخالفات' : 'Violation Alerts'}</span>
+            <ShieldAlert className="w-4 h-4" />
           </div>
-        )}
+          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-[#E11D48] dark:text-rose-400">
+            {alertCounts.violations}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStageFilter('grace')}
+          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            stageFilter === 'grace'
+              ? 'bg-white dark:bg-[#111827] border-amber-500 ring-2 ring-amber-500/15 shadow-xs'
+              : 'bg-white/95 dark:bg-[#111827]/95 border-amber-200/80 dark:border-amber-900/50 hover:border-amber-400'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-amber-600 dark:text-amber-400">
+            <span>{isAr ? 'فترة المهلة والمراقبة' : 'Grace & Monitoring'}</span>
+            <Clock className="w-4 h-4" />
+          </div>
+          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+            {alertCounts.grace}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStageFilter('resolved')}
+          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            stageFilter === 'resolved'
+              ? 'bg-white dark:bg-[#111827] border-emerald-500 ring-2 ring-emerald-500/15 shadow-xs'
+              : 'bg-white/95 dark:bg-[#111827]/95 border-emerald-200/80 dark:border-emerald-900/50 hover:border-emerald-400'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400">
+            <span>{isAr ? 'مكتمل ومغلق' : 'Resolved & Closed'}</span>
+            <CheckCircle2 className="w-4 h-4" />
+          </div>
+          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+            {alertCounts.resolved}
+          </div>
+        </button>
       </div>
 
-      {/* Main Split Inspection & Ticket Alerts Workbench */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* Main Split Inspection & Cases Workbench */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Left Queue List — Sticky on desktop, clean single-elevation border */}
         <div
           className={`xl:col-span-4 xl:sticky xl:top-0 ${
             mobileShowDetail ? 'hidden xl:block' : 'block'
-          } rounded-[24px] bg-white/95 dark:bg-[#111827]/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden`}
+          } rounded-2xl bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden`}
         >
           <div>
-            <div className="p-3.5 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5">
+            <div className="p-3 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5">
+              {/* Row 1: Search + Count + Reset */}
               <div className="flex items-center gap-2">
                 <div className="relative flex-1 min-w-0">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
@@ -1927,10 +1776,10 @@ export function InspectionCasesView({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t.inspSearchPlaceholder}
-                    className="w-full ps-8 pe-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    className="w-full ps-8 pe-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0054A6]/25 focus:border-[#0054A6]"
                   />
                 </div>
-                <span className="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                <span className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300 tabular-nums shrink-0">
                   {filteredCases.length}
                 </span>
                 {hasFilters && (
@@ -1938,23 +1787,22 @@ export function InspectionCasesView({
                     type="button"
                     onClick={resetAlertFilters}
                     title={isAr ? 'إعادة ضبط الفلاتر' : 'Reset filters'}
-                    className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+                    className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
 
-              {/* Ticket Alert Stage Tabs */}
-              <div className="grid grid-cols-6 gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800">
+              {/* Row 2: Clean 5-Tab Stage Switcher */}
+              <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-xl border border-slate-200/70 dark:border-slate-800">
                 {(
                   [
                     ['all', t.inspFilterAll],
-                    ['violations', isAr ? 'مخالفات' : 'Violations'],
                     ['open', t.inspFilterOpen],
                     ['returned', isAr ? 'مُعاد' : 'Returned'],
-                    ['disputed', isAr ? 'اعتراضات' : 'Appeals'],
-                    ['resolved', isAr ? 'مكتمل' : 'Closed'],
+                    ['disputed', isAr ? 'اعتراض' : 'Appeals'],
+                    ['resolved', isAr ? 'مغلق' : 'Closed'],
                   ] as const
                 ).map(([k, label]) => (
                   <button
@@ -1962,13 +1810,11 @@ export function InspectionCasesView({
                     type="button"
                     title={label}
                     onClick={() => setStageFilter(k)}
-                    className={`min-w-0 truncate py-1.5 px-1 text-[11px] font-bold rounded-lg transition-all duration-200 cursor-pointer ${
+                    className={`min-w-0 truncate py-1.5 px-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
                       stageFilter === k
-                        ? k === 'violations'
-                          ? 'bg-gradient-to-r from-[#E11D48] to-[#BE123C] text-white shadow-xs'
-                          : k === 'returned' || k === 'disputed'
+                        ? k === 'returned' || k === 'disputed'
                           ? 'bg-amber-600 text-white shadow-xs'
-                          : 'bg-gradient-to-r from-[#0054A6] to-[#0284C7] text-white shadow-xs'
+                          : 'bg-[#0054A6] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
@@ -1993,58 +1839,14 @@ export function InspectionCasesView({
                 </button>
               )}
 
-              {/* Separate Violation Types Quick Pill Bar (mirrored with Inspector System) */}
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                {(
-                  [
-                    'ALL',
-                    'Non-payment',
-                    'Overstay',
-                    'POD misuse',
-                    'EV non-charging',
-                    'Restricted zone',
-                    'Double parking',
-                  ] as Array<'ALL' | InspectionCase['violationType']>
-                ).map((vt) => {
-                  const vtCount =
-                    vt === 'ALL'
-                      ? state.cases.length
-                      : state.cases.filter((c) => c.violationType === vt).length;
-                  const activeVt = violationFilter === vt;
-                  return (
-                    <button
-                      key={vt}
-                      type="button"
-                      onClick={() => setViolationFilter(vt)}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                        activeVt
-                          ? vt === 'ALL'
-                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                            : 'bg-rose-600 text-white shadow-xs'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      <span>{vt === 'ALL' ? (isAr ? 'الكل' : 'All Types') : vt}</span>
-                      <span
-                        className={`px-1 rounded-full font-mono text-[9px] ${
-                          activeVt ? 'bg-white/20 text-white dark:text-slate-900' : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
-                        }`}
-                      >
-                        {vtCount}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Zone + Violation Type + Sort Alert Filters */}
+              {/* Row 3: Unified Zone + Violation Type (with live counts) + Sort Dropdowns */}
               <div className="grid grid-cols-3 gap-1.5">
                 <div className="relative">
                   <select
                     value={zoneFilter}
                     onChange={(e) => setZoneFilter(e.target.value)}
                     aria-label={isAr ? 'تصفية المنطقة' : 'Filter zone'}
-                    className="w-full appearance-none ps-2.5 pe-8 py-1.5 text-[11px] rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                    className="w-full appearance-none ps-2.5 pe-7 py-2 text-[11px] rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0054A6]/25 focus:border-[#0054A6]"
                   >
                     <option value="ALL">{isAr ? 'كل المناطق' : 'All Zones'}</option>
                     {state.zones.map((z) => (
@@ -2053,7 +1855,7 @@ export function InspectionCasesView({
                       </option>
                     ))}
                   </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" />
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute end-2 top-1/2 -translate-y-1/2" />
                 </div>
 
                 <div className="relative">
@@ -2063,16 +1865,31 @@ export function InspectionCasesView({
                       setViolationFilter(e.target.value as 'ALL' | InspectionCase['violationType'])
                     }
                     aria-label={isAr ? 'نوع المخالفة' : 'Filter violation type'}
-                    className="w-full appearance-none ps-2.5 pe-8 py-1.5 text-[11px] rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                    className="w-full appearance-none ps-2.5 pe-7 py-2 text-[11px] rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0054A6]/25 focus:border-[#0054A6]"
                   >
-                    <option value="ALL">{isAr ? 'كل التنبيهات' : 'All Alerts'}</option>
-                    <option value="Non-payment">{isAr ? 'عدم سداد' : 'Non-payment'}</option>
-                    <option value="Overstay">{isAr ? 'تجاوز الوقت' : 'Overstay'}</option>
-                    <option value="POD misuse">{isAr ? 'موقف أصحاب الهمم' : 'POD misuse'}</option>
-                    <option value="EV non-charging">{isAr ? 'موقف شحن كهربائي' : 'EV non-charging'}</option>
-                    <option value="Restricted zone">{isAr ? 'منطقة محظورة' : 'Restricted zone'}</option>
+                    <option value="ALL">
+                      {isAr ? `كل الأنواع (${state.cases.length})` : `All Types (${state.cases.length})`}
+                    </option>
+                    <option value="Non-payment">
+                      {isAr ? 'عدم سداد' : 'Non-payment'} ({violationTypeCounts['Non-payment'] || 0})
+                    </option>
+                    <option value="Overstay">
+                      {isAr ? 'تجاوز الوقت' : 'Overstay'} ({violationTypeCounts['Overstay'] || 0})
+                    </option>
+                    <option value="POD misuse">
+                      {isAr ? 'أصحاب الهمم' : 'POD misuse'} ({violationTypeCounts['POD misuse'] || 0})
+                    </option>
+                    <option value="EV non-charging">
+                      {isAr ? 'شحن كهربائي' : 'EV non-charging'} ({violationTypeCounts['EV non-charging'] || 0})
+                    </option>
+                    <option value="Restricted zone">
+                      {isAr ? 'منطقة محظورة' : 'Restricted zone'} ({violationTypeCounts['Restricted zone'] || 0})
+                    </option>
+                    <option value="Double parking">
+                      {isAr ? 'وقوف مزدوج' : 'Double parking'} ({violationTypeCounts['Double parking'] || 0})
+                    </option>
                   </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" />
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute end-2 top-1/2 -translate-y-1/2" />
                 </div>
 
                 <div className="relative">
@@ -2080,12 +1897,12 @@ export function InspectionCasesView({
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as 'newest' | 'grace')}
                     aria-label={isAr ? 'ترتيب الحالات' : 'Sort alerts'}
-                    className="w-full appearance-none ps-2.5 pe-8 py-1.5 text-[11px] rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                    className="w-full appearance-none ps-2.5 pe-7 py-2 text-[11px] rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0054A6]/25 focus:border-[#0054A6]"
                   >
                     <option value="newest">{isAr ? 'الأحدث' : 'Newest'}</option>
                     <option value="grace">{isAr ? 'أولوية المهلة' : 'Urgent Grace'}</option>
                   </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" />
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute end-2 top-1/2 -translate-y-1/2" />
                 </div>
               </div>
             </div>
@@ -2107,90 +1924,86 @@ export function InspectionCasesView({
                       type="button"
                       onClick={() => {
                         setSelectedId(item.id);
+                        setDetailTab('review');
                         setMobileShowDetail(true);
                       }}
-                      className={`w-full text-start p-3 rounded-2xl border transition-all cursor-pointer ${
-                        violationAlert
-                          ? active
-                            ? 'border-rose-500 bg-rose-50/50 dark:bg-rose-950/25 ring-1 ring-rose-500/30 shadow-2xs'
-                            : 'border-rose-200/90 dark:border-rose-900/60 bg-white dark:bg-[#111827] hover:border-rose-400 hover:bg-rose-50/30 dark:hover:bg-slate-900'
-                          : active
-                            ? 'border-[#0054A6] bg-sky-50/75 dark:bg-sky-950/35 ring-1 ring-[#0054A6]/25 shadow-2xs'
-                            : 'border-slate-200/85 dark:border-slate-800 bg-white dark:bg-[#111827] hover:border-sky-300 dark:hover:border-slate-700 hover:bg-slate-50/70 dark:hover:bg-slate-900'
+                      className={`w-full text-start p-2.5 rounded-xl border transition-all cursor-pointer flex items-center gap-2.5 ${
+                        active
+                          ? violationAlert
+                            ? 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/30 ring-1 ring-rose-500/25 shadow-2xs'
+                            : 'border-[#0054A6] bg-sky-50/80 dark:bg-sky-950/35 ring-1 ring-[#0054A6]/25 shadow-2xs'
+                          : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#111827] hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/70 dark:hover:bg-slate-900'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="px-1.5 py-0.5 rounded-md bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300 font-mono text-[10.5px] font-extrabold tabular-nums">
-                            {item.id}
-                          </span>
-                          {item.rmsMeta && (
-                            <span className="px-1.5 py-0.2 rounded bg-sky-500/12 text-[#0054A6] dark:text-sky-300 font-mono text-[9.5px] font-bold shrink-0">
-                              {item.rmsMeta.closedReason === 'departed' ? 'RMS · Free' : 'RMS 1.0'}
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className={`inline-flex items-center gap-1 font-bold text-[11px] ${
-                            violationAlert
-                              ? 'text-[#E11D48] dark:text-rose-400'
-                              : item.stage === 'rejected'
-                                ? 'text-slate-500 dark:text-slate-400'
-                                : 'text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {violationAlert ? (
-                            <ShieldAlert className="w-3 h-3 shrink-0" />
-                          ) : (
-                            <AlertTriangle className="w-3 h-3 shrink-0 opacity-75" />
-                          )}
-                          <span>{stageLabels[item.stage]}</span>
-                        </span>
-                      </div>
-
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <UaeLicensePlate plate={item.plate} size="sm" />
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-mono font-semibold tabular-nums">
-                          {item.zoneId} · {item.spaceId}
-                        </span>
-                      </div>
-
-                      <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold ${
-                            violationAlert
-                              ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {getExactViolationLabel(item, undefined, lang)}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {item.stage !== 'rejected' && typeof item.fineAed === 'number' && item.fineAed > 0 && (
-                            <span className="font-mono text-[10.5px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
-                              AED {item.fineAed}
-                            </span>
-                          )}
-                          {item.graceRemainingSec > 0 && !['confirmed', 'rejected'].includes(item.stage) && (
-                            <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                              {formatSec(item.graceRemainingSec)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {cardThumbUrl && (
-                        <div className="mt-2 relative rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700/80 bg-slate-950 h-20">
+                      {/* Compact Side Evidence Thumbnail */}
+                      {cardThumbUrl ? (
+                        <div className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-950 shrink-0">
                           <img
                             src={cardThumbUrl}
                             alt={`Evidence ${item.id}`}
                             className="w-full h-full object-cover"
                           />
-                          <span className="absolute bottom-1 start-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9px] font-bold">
-                            {item.id} · {item.violationType}
-                          </span>
+                        </div>
+                      ) : (
+                        <div className="w-14 h-14 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 flex items-center justify-center text-slate-400 shrink-0">
+                          <CameraOff className="w-4 h-4" />
                         </div>
                       )}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-[#0054A6]/10 text-[#0054A6] dark:text-sky-300 font-mono text-[10px] font-extrabold tabular-nums truncate">
+                            {item.id}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-bold text-[10px] shrink-0 ${
+                              violationAlert
+                                ? 'text-[#E11D48] dark:text-rose-400'
+                                : item.stage === 'rejected'
+                                  ? 'text-slate-500 dark:text-slate-400'
+                                  : item.stage === 'confirmed'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {stageLabels[item.stage]}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                            {item.plate}
+                          </span>
+                          <span className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono font-semibold shrink-0">
+                            {item.zoneId} · {item.spaceId}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold truncate ${
+                              violationAlert
+                                ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {getExactViolationLabel(item, undefined, lang)}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {(item.communications?.length || 0) > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400">
+                                <MessageSquare className="w-3 h-3" />
+                                {item.communications!.length}
+                              </span>
+                            )}
+                            {item.stage !== 'rejected' && typeof item.fineAed === 'number' && item.fineAed > 0 && (
+                              <span className="font-mono text-[10px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                                AED {item.fineAed}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     </button>
                   );
 
