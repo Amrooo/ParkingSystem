@@ -4447,9 +4447,15 @@ function reconcileWorkspacePlateAndPhotoConsistency() {
     }
   }
 
-  // 4. Reconcile occupied spaces so space.plate, space.vehicleType, and space.photoUrl ALWAYS match each other
+  // 4. Reconcile spaces: strip stale photos from free bays & align occupied bays with photo ground truth
   for (const sp of spaces) {
-    if (sp.status === 'free') continue;
+    if (sp.status === 'free') {
+      if (!sp.plate && sp.photoUrl) {
+        sp.photoUrl = undefined;
+        repairedCount += 1;
+      }
+      continue;
+    }
     const photoTruth = lookupVerifiedPhotoGroundTruth(sp.photoUrl);
     if (photoTruth) {
       if (sp.plate !== photoTruth.plate || sp.vehicleType !== photoTruth.vehicleMakeModel) {
@@ -4490,6 +4496,29 @@ function reconcileWorkspacePlateAndPhotoConsistency() {
           repairedCount += 1;
         }
       }
+    }
+  }
+
+  // 5. Reconcile zone bayMix counts strictly from parkable slots (excluding Restricted no-parking areas)
+  for (const z of zones) {
+    if (!z.bayMix) continue;
+    const zBays = spaces.filter((s) => s.zoneId === z.id && s.type !== 'Restricted');
+    const nextMix = {
+      standard: zBays.filter((s) => s.type === 'Standard').length,
+      ev: zBays.filter((s) => s.type === 'EV').length,
+      pod: zBays.filter((s) => s.type === 'POD').length,
+      premium: zBays.filter((s) => s.type === 'Premium').length,
+      loading: zBays.filter((s) => s.type === 'Loading').length,
+    };
+    if (
+      z.bayMix.standard !== nextMix.standard ||
+      z.bayMix.ev !== nextMix.ev ||
+      z.bayMix.pod !== nextMix.pod ||
+      z.bayMix.premium !== nextMix.premium ||
+      z.bayMix.loading !== nextMix.loading
+    ) {
+      z.bayMix = nextMix;
+      repairedCount += 1;
     }
   }
 
