@@ -2174,69 +2174,34 @@ export function InspectionCasesView({
             },
           ];
 
-          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols', size = 36) => {
-            if (kind === 'inspectors') {
-              return (
-                <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className="drop-shadow-md shrink-0">
-                  <defs>
-                    <linearGradient id="insShieldGrad" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#38BDF8" />
-                      <stop offset="0.5" stopColor="#0054A6" />
-                      <stop offset="1" stopColor="#0F2942" />
-                    </linearGradient>
-                    <linearGradient id="insGloss" x1="12" y1="6" x2="36" y2="28" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#FFFFFF" stopOpacity="0.55" />
-                      <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M24 4L40 10V23C40 33.2 33.1 41.3 24 44C14.9 41.3 8 33.2 8 23V10L24 4Z" fill="url(#insShieldGrad)" stroke="#BAE6FD" strokeWidth="1.5" />
-                  <path d="M24 6.5L37.5 11.5V22.5C37.5 26 36.2 29.5 34 32.5C30 22 18 18 10.5 21V11.5L24 6.5Z" fill="url(#insGloss)" />
-                  <circle cx="24" cy="18.5" r="5" fill="#FFFFFF" />
-                  <path d="M15.5 31.5C15.5 27.6 19.3 25 24 25C28.7 25 32.5 27.6 32.5 31.5" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
-                </svg>
-              );
-            }
-            if (kind === 'robots') {
-              return (
-                <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className="drop-shadow-md shrink-0">
-                  <defs>
-                    <linearGradient id="robBodyGrad" x1="8" y1="8" x2="40" y2="42" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#34D399" />
-                      <stop offset="0.55" stopColor="#059669" />
-                      <stop offset="1" stopColor="#064E3B" />
-                    </linearGradient>
-                    <linearGradient id="robVisorGrad" x1="14" y1="18" x2="34" y2="28" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#0F172A" />
-                      <stop offset="1" stopColor="#1E293B" />
-                    </linearGradient>
-                  </defs>
-                  <rect x="22" y="5" width="4" height="6" rx="2" fill="#6EE7B7" />
-                  <circle cx="24" cy="5" r="3" fill="#A7F3D0" />
-                  <rect x="9" y="11" width="30" height="24" rx="9" fill="url(#robBodyGrad)" stroke="#A7F3D0" strokeWidth="1.5" />
-                  <rect x="14" y="17" width="20" height="10" rx="5" fill="url(#robVisorGrad)" />
-                  <circle cx="20" cy="22" r="2.6" fill="#38BDF8" />
-                  <circle cx="28" cy="22" r="2.6" fill="#38BDF8" />
-                  <rect x="14" y="37" width="7" height="5" rx="2.5" fill="#0F172A" />
-                  <rect x="27" y="37" width="7" height="5" rx="2.5" fill="#0F172A" />
-                </svg>
-              );
-            }
+          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols', size = 40) => {
+            const srcMap: Record<'inspectors' | 'robots' | 'patrols', { src: string; alt: string }> = {
+              inspectors: {
+                src: '/assets/icons/dispatch-inspector-3d.png',
+                alt: isAr ? 'المفتش الميداني' : 'Field Inspector',
+              },
+              robots: {
+                src: '/assets/icons/dispatch-robot-3d.png',
+                alt: isAr ? 'روبوت التفتيش الذكي' : 'Autonomous Patrol Robot',
+              },
+              patrols: {
+                src: '/assets/icons/dispatch-patrol-3d.png',
+                alt: isAr ? 'دورية المسح الذكي' : 'Smart ANPR Patrol SUV',
+              },
+            };
+            const item = srcMap[kind];
             return (
-              <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className="drop-shadow-md shrink-0">
-                <defs>
-                  <linearGradient id="patCarGrad" x1="6" y1="12" x2="42" y2="40" gradientUnits="userSpaceOnUse">
-                    <stop stopColor="#FBBF24" />
-                    <stop offset="0.55" stopColor="#D97706" />
-                    <stop offset="1" stopColor="#92400E" />
-                  </linearGradient>
-                </defs>
-                <rect x="18" y="8" width="12" height="5" rx="2.5" fill="#EF4444" stroke="#FEF08A" strokeWidth="1.2" />
-                <path d="M12 22L16 14H32L36 22H12Z" fill="#0F172A" stroke="#FDE68A" strokeWidth="1.2" />
-                <rect x="7" y="21" width="34" height="13" rx="5" fill="url(#patCarGrad)" stroke="#FEF3C7" strokeWidth="1.4" />
-                <circle cx="15" cy="34" r="4.5" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.5" />
-                <circle cx="33" cy="34" r="4.5" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.5" />
-                <rect x="19" y="25" width="10" height="4" rx="1.5" fill="#FFFFFF" fillOpacity="0.9" />
-              </svg>
+              <div
+                style={{ width: size, height: size }}
+                className="rounded-xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0"
+              >
+                <img
+                  src={item.src}
+                  alt={item.alt}
+                  className="w-full h-full object-contain p-0.5 select-none pointer-events-none"
+                  loading="eager"
+                />
+              </div>
             );
           };
 
@@ -2328,7 +2293,7 @@ export function InspectionCasesView({
                               className="absolute inset-0 rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200/80 dark:border-slate-700"
                             />
                           )}
-                          <div className="relative z-10">{render3DIcon(tb.id, 34)}</div>
+                          <div className="relative z-10">{render3DIcon(tb.id, 42)}</div>
                           <div className="relative z-10 flex items-center gap-1 text-[11px] font-extrabold">
                             <span>{tb.label}</span>
                             <span className="px-1.5 py-0.2 rounded-full bg-slate-200/80 dark:bg-slate-700 text-[9.5px] font-mono">

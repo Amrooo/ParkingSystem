@@ -332,7 +332,7 @@ export function SubsystemEmblem({
         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         onClick={onClick}
         className={`group relative w-full text-start flex items-center ${
-          collapsed ? 'justify-center p-1.5' : 'gap-2.5 px-2.5 py-1.5 hover:translate-x-0.5 rtl:hover:-translate-x-0.5'
+          collapsed ? 'justify-center py-2.5 px-1.5' : 'gap-2.5 px-2.5 py-2.5 hover:translate-x-0.5 rtl:hover:-translate-x-0.5'
         } rounded-xl border transition-all duration-200 cursor-pointer ${
           isActive
             ? 'bg-white dark:bg-slate-900/95 border-sky-300/85 dark:border-sky-500/50 shadow-[0_6px_18px_rgba(0,84,166,0.09)]'
