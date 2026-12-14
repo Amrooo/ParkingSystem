@@ -246,6 +246,8 @@ export interface InspectionCase {
   disputedBy?: string | null;
   disputeReason?: string | null;
   confidenceGateReview?: boolean;
+  towingRequired?: boolean;
+  exceptionReason?: string | null;
   fineAed?: number;
   settlementStatus?: 'unpaid' | 'paid_early' | 'paid_full' | 'waived';
   settledAt?: string | null;
@@ -789,6 +791,43 @@ export interface RegisteredVehicleRecord {
   unpaidFinesCount: number;
 }
 
+export interface ObservedVehiclePlateHistory {
+  rawPlate: string;
+  correctedPlate: string;
+  correctedBy: string;
+  correctedAt: string;
+}
+
+export interface ObservedVehicleRecord {
+  id: string;
+  plate: string;
+  rawPlate?: string;
+  plateCorrected: boolean;
+  plateHistory: ObservedVehiclePlateHistory[];
+  emirateCode?: string;
+  vehicleModel?: string;
+  zoneId: string;
+  areaId?: string;
+  spaceId: string;
+  spaceType?: ParkingSpace['type'];
+  status: 'paid' | 'grace' | 'under_review' | 'violation' | 'expired' | 'rejected' | 'departed';
+  source: 'robot_rms' | 'field_inspector' | 'customer_app' | 'anpr_camera';
+  sourceId?: string;
+  confidence?: number;
+  lowConfidenceException?: boolean;
+  towingRequired?: boolean;
+  photoUrl?: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  freshness: 'fresh' | 'stale';
+  scanCount: number;
+  caseIds: string[];
+  activeCaseId?: string;
+  activeViolationType?: InspectionCase['violationType'];
+  fineAed?: number;
+  summary?: string;
+}
+
 export interface ParkingHubState {
   updatedAt: string;
   parkingAreas?: ParkingArea[];
@@ -808,6 +847,7 @@ export interface ParkingHubState {
   fieldFollowUps?: FieldFollowUp[];
   fieldInspectors?: FieldInspectorUnit[];
   opsIncidents?: OpsIncident[];
+  observedVehicles?: ObservedVehicleRecord[];
   partnerKeyMeta?: PartnerKeySummary;
   rmsInspectionRequests?: RmsInspectionRequest[];
   driverReceipts?: DriverReceipt[];

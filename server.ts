@@ -35,6 +35,7 @@ import type {
   DriverReceipt,
   DriverVehicle,
   EntityAnalyticsSummary,
+  ObservedVehicleRecord,
   EntityType,
   FieldFollowUp,
   FieldInspectorUnit,
@@ -2424,6 +2425,236 @@ function applyConfigToSystem(cfg: ParkingSystemConfig, actor = 'Amro Ahmed') {
   });
 }
 
+function isTowableViolationType(vType: InspectionCase['violationType']): boolean {
+  return vType === 'POD misuse' || vType === 'Restricted zone' || vType === 'Double parking';
+}
+
+function buildUnifiedObservedVehicles(filterAreaId?: string): ObservedVehicleRecord[] {
+  const STALE_MS = 30 * 60_000;
+  const nowMs = Date.now();
+  const map = new Map<string, ObservedVehicleRecord>();
+
+  const areaForZone = (zId: string) => zones.find((z) => z.id === zId)?.areaId || 'PA-01';
+  const matchesArea = (zId: string) => {
+    if (!filterAreaId || filterAreaId === 'ALL') return true;
+    return areaForZone(zId) === filterAreaId;
+  };
+
+  const upsert = (
+    rawInputPlate: string,
+    zoneId: string,
+    patch: Partial<ObservedVehicleRecord> & {
+      rawPlateCandidate?: string;
+      correctedBy?: string;
+      correctedAt?: string;
+      caseId?: string;
+    }
+  ) => {
+    const canonicalPlate = normalizeCanonicalPlate(rawInputPlate);
+    if (!canonicalPlate) return;
+    if (!matchesArea(zoneId)) return;
+    const fp = plateFingerprint(canonicalPlate);
+    const key = `${fp}|${zoneId}`;
+    const existing = map.get(key);
+    const seenAt = patch.lastSeenAt || nowIso();
+    const isFresh = nowMs - new Date(seenAt).getTime() <= STALE_MS;
+
+    if (!existing) {
+      const rawDiffers = Boolean(
+        patch.rawPlateCandidate && plateFingerprint(patch.rawPlateCandidate) !== fp
+      );
+      const history = rawDiffers
+        ? [
+            {
+              rawPlate: patch.rawPlateCandidate!,
+              correctedPlate: canonicalPlate,
+              correctedBy: patch.correctedBy || 'System ANPR Correction',
+              correctedAt: patch.correctedAt || seenAt,
+            },
+          ]
+        : [];
+      map.set(key, {
+        id: `VEH-${fp}-${zoneId}`,
+        plate: canonicalPlate,
+        rawPlate: patch.rawPlateCandidate || canonicalPlate,
+        plateCorrected: rawDiffers,
+        plateHistory: history,
+        emirateCode: canonicalPlate.split(/\s+/)[0] || undefined,
+        vehicleModel: patch.vehicleModel,
+        zoneId,
+        areaId: areaForZone(zoneId),
+        spaceId: patch.spaceId || '—',
+        spaceType: patch.spaceType || 'Standard',
+        status: patch.status || 'under_review',
+        source: patch.source || 'robot_rms',
+        sourceId: patch.sourceId,
+        confidence: patch.confidence,
+        lowConfidenceException: patch.lowConfidenceException,
+        towingRequired: patch.towingRequired,
+        photoUrl: patch.photoUrl,
+        firstSeenAt: patch.firstSeenAt || seenAt,
+        lastSeenAt: seenAt,
+        freshness: isFresh ? 'fresh' : 'stale',
+        scanCount: 1,
+        caseIds: patch.caseId ? [patch.caseId] : [],
+        activeCaseId: patch.activeCaseId,
+        activeViolationType: patch.activeViolationType,
+        fineAed: patch.fineAed,
+        summary: patch.summary,
+      });
+      return;
+    }
+
+    existing.scanCount += 1;
+    if (new Date(seenAt).getTime() > new Date(existing.lastSeenAt).getTime()) {
+      existing.lastSeenAt = seenAt;
+      existing.freshness = nowMs - new Date(seenAt).getTime() <= STALE_MS ? 'fresh' : 'stale';
+      if (patch.spaceId && patch.spaceId !== '—') existing.spaceId = patch.spaceId;
+      if (patch.spaceType) existing.spaceType = patch.spaceType;
+    }
+    if (patch.firstSeenAt && new Date(patch.firstSeenAt).getTime() < new Date(existing.firstSeenAt).getTime()) {
+      existing.firstSeenAt = patch.firstSeenAt;
+    }
+    if (patch.photoUrl && (!existing.photoUrl || patch.photoUrl.startsWith('data:image/'))) {
+      existing.photoUrl = patch.photoUrl;
+    }
+    if (patch.vehicleModel && !existing.vehicleModel) existing.vehicleModel = patch.vehicleModel;
+    if (patch.caseId && !existing.caseIds.includes(patch.caseId)) {
+      existing.caseIds.unshift(patch.caseId);
+    }
+    if (patch.activeCaseId) existing.activeCaseId = patch.activeCaseId;
+    if (patch.activeViolationType) existing.activeViolationType = patch.activeViolationType;
+    if (typeof patch.fineAed === 'number' && patch.fineAed > 0) existing.fineAed = patch.fineAed;
+    if (patch.towingRequired) existing.towingRequired = true;
+    if (patch.lowConfidenceException) existing.lowConfidenceException = true;
+    if (patch.summary && !existing.summary) existing.summary = patch.summary;
+
+    // Priority status merge: violation > under_review > grace > expired > paid > rejected > departed
+    const rank: Record<ObservedVehicleRecord['status'], number> = {
+      violation: 7,
+      under_review: 6,
+      grace: 5,
+      expired: 4,
+      paid: 3,
+      rejected: 2,
+      departed: 1,
+    };
+    if (patch.status && rank[patch.status] > rank[existing.status]) {
+      existing.status = patch.status;
+    }
+
+    if (patch.rawPlateCandidate && plateFingerprint(patch.rawPlateCandidate) !== fp) {
+      existing.plateCorrected = true;
+      existing.rawPlate = patch.rawPlateCandidate;
+      if (!existing.plateHistory.some((h) => h.rawPlate === patch.rawPlateCandidate)) {
+        existing.plateHistory.push({
+          rawPlate: patch.rawPlateCandidate,
+          correctedPlate: canonicalPlate,
+          correctedBy: patch.correctedBy || 'System ANPR Correction',
+          correctedAt: patch.correctedAt || seenAt,
+        });
+      }
+    }
+  };
+
+  // 1. All Robot (RMS) & Field Inspector Cases (using corrected canonical plate)
+  for (const c of cases) {
+    const sp = spaces.find((s) => s.id === c.spaceId || s.code === c.spaceId);
+    const isRobot = Boolean(c.rmsMeta) || c.initialObservation?.sourceType === 'Robot';
+    const isActive = !['confirmed', 'rejected'].includes(c.stage);
+    const derivedStatus: ObservedVehicleRecord['status'] =
+      c.stage === 'confirmed'
+        ? 'violation'
+        : c.stage === 'rejected'
+          ? c.rmsMeta?.closedReason === 'departed'
+            ? 'departed'
+            : 'rejected'
+          : ['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m'].includes(c.stage)
+            ? 'grace'
+            : 'under_review';
+    const conf = c.anprVerification?.confidence ?? c.initialObservation?.confidence ?? 0.96;
+    const rawCandidate = c.anprVerification?.previousPlate || c.rawPlate;
+    upsert(c.plate, c.zoneId, {
+      rawPlateCandidate: rawCandidate,
+      correctedBy: c.decisionBy || (c.anprVerification?.applied ? 'System ANPR Verification' : undefined),
+      correctedAt: c.anprVerification?.verifiedAt || c.decisionAt || c.initialObservation?.timestamp,
+      vehicleModel: c.anprVerification?.vehicleMakeModel || sp?.vehicleType || undefined,
+      spaceId: sp?.code || c.spaceId,
+      spaceType: sp?.type || 'Standard',
+      status: derivedStatus,
+      source: isRobot ? 'robot_rms' : 'field_inspector',
+      sourceId: c.initialObservation?.sourceId,
+      confidence: conf,
+      lowConfidenceException: conf < 0.9 || Boolean(c.confidenceGateReview),
+      towingRequired: isTowableViolationType(c.violationType) && c.stage !== 'rejected',
+      photoUrl: c.repeatObservation?.imageUrl || c.initialObservation?.imageUrl || sp?.photoUrl,
+      firstSeenAt: c.initialObservation?.timestamp || nowIso(),
+      lastSeenAt: c.decisionAt || c.repeatObservation?.timestamp || c.initialObservation?.timestamp || nowIso(),
+      caseId: c.id,
+      activeCaseId: isActive ? c.id : undefined,
+      activeViolationType: c.stage !== 'rejected' ? c.violationType : undefined,
+      fineAed: c.stage !== 'rejected' ? c.fineAed : 0,
+      summary: c.paymentCheckSummary,
+    });
+  }
+
+  // 2. Open Field Inspector Grace Follow-ups
+  for (const fu of fieldFollowUps) {
+    if (fu.status !== 'open') continue;
+    const sp = spaces.find((s) => s.id === fu.spaceId || s.code === fu.spaceId);
+    upsert(fu.plate, fu.zoneId, {
+      spaceId: sp?.code || fu.spaceId,
+      spaceType: sp?.type || 'Standard',
+      status: 'grace',
+      source: 'field_inspector',
+      sourceId: fu.inspector,
+      photoUrl: fu.reinspectPhotoUrl || fu.initialPhotoUrl || sp?.photoUrl,
+      firstSeenAt: fu.openedAt,
+      lastSeenAt: fu.openedAt,
+      caseId: fu.caseId,
+      activeCaseId: fu.caseId,
+      summary: fu.note || '5-minute field grace period active',
+    });
+  }
+
+  // 3. Live Occupied / Expired Bays (Customer App, Robot, or Field Inspector)
+  for (const sp of spaces) {
+    if (!sp.plate || sp.status === 'free') continue;
+    const derivedStatus: ObservedVehicleRecord['status'] =
+      sp.paymentStatus === 'expired'
+        ? 'expired'
+        : sp.paymentStatus === 'paid' || sp.paymentStatus === 'permit'
+          ? 'paid'
+          : sp.paymentStatus === 'grace_period'
+            ? 'grace'
+            : sp.status === 'violation'
+              ? 'violation'
+              : 'under_review';
+    const src: ObservedVehicleRecord['source'] =
+      sp.sourceSystem === 'RMS'
+        ? 'robot_rms'
+        : sp.sourceSystem === 'ANPR'
+          ? 'field_inspector'
+          : 'customer_app';
+    upsert(sp.plate, sp.zoneId, {
+      vehicleModel: sp.vehicleType || undefined,
+      spaceId: sp.code,
+      spaceType: sp.type,
+      status: derivedStatus,
+      source: src,
+      sourceId: sp.sourceId || undefined,
+      photoUrl: sp.photoUrl,
+      firstSeenAt: sp.lastObservedAt || nowIso(),
+      lastSeenAt: sp.lastObservedAt || nowIso(),
+      summary: `Live bay ${sp.code} (${sp.paymentStatus})`,
+    });
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime()
+  );
+}
+
 function computeState(): ParkingHubState {
   const parkableSpaces = spaces.filter((s) => s.type !== 'Restricted');
   const safeTotalSpaces = Math.max(1, parkableSpaces.length);
@@ -2588,6 +2819,7 @@ function computeState(): ParkingHubState {
       return { ...ins, isLoggedIn };
     }),
     opsIncidents: opsIncidents.slice(0, 80),
+    observedVehicles: buildUnifiedObservedVehicles(),
     partnerKeyMeta: getPartnerKeyMeta(),
     rmsInspectionRequests: rmsInspectionRequests.slice(0, 40),
     driverReceipts: driverReceipts.slice(0, 40),
@@ -8157,8 +8389,27 @@ async function startServer() {
       recentCitations,
       areaCases,
       customerPaidSessions,
+      observedVehicles: buildUnifiedObservedVehicles(requestedAreaId || undefined),
       finesConfig: activeCfg.fines,
     });
+  });
+
+  // SOW 5.9: Search & Vehicle History by Plate Number or Parking Slot ID
+  app.get('/api/hub/vehicles/search', (req, res) => {
+    const q = String(req.query?.q || '').trim().toLowerCase();
+    const areaId = typeof req.query?.areaId === 'string' ? req.query.areaId : undefined;
+    const all = buildUnifiedObservedVehicles(areaId);
+    const results = q
+      ? all.filter(
+          (v) =>
+            v.plate.toLowerCase().includes(q) ||
+            (v.rawPlate && v.rawPlate.toLowerCase().includes(q)) ||
+            v.spaceId.toLowerCase().includes(q) ||
+            v.zoneId.toLowerCase().includes(q) ||
+            v.caseIds.some((id) => id.toLowerCase().includes(q))
+        )
+      : all;
+    res.json({ ok: true, total: results.length, vehicles: results });
   });
 
   app.post('/api/field/status', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
