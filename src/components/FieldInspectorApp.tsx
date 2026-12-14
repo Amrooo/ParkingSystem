@@ -26,6 +26,7 @@ import type {
   FieldInspectorUnit,
   IncidentOutcome,
   InspectionCase,
+  ObservedVehicleRecord,
   OpsIncident,
   ParkingArea,
   ParkingSpace,
@@ -159,6 +160,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [followUps, setFollowUps] = useState<FieldFollowUp[]>([]);
   const [returnedCases, setReturnedCases] = useState<InspectionCase[]>([]);
   const [areaCases, setAreaCases] = useState<InspectionCase[]>([]);
+  const [observedVehicles, setObservedVehicles] = useState<ObservedVehicleRecord[]>([]);
   const [customerPaidSessions, setCustomerPaidSessions] = useState<CustomerPaidSessionItem[]>([]);
   const [inspectorNotifications, setInspectorNotifications] = useState<ClientPortalNotification[]>([]);
   const [resubmitNotes, setResubmitNotes] = useState<Record<string, string>>({});
@@ -449,6 +451,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       setReturnedCases(Array.isArray(data.returnedCases) ? data.returnedCases : []);
       setRecentCitations(Array.isArray(data.recentCitations) ? data.recentCitations : []);
       setAreaCases(Array.isArray(data.areaCases) ? data.areaCases : []);
+      setObservedVehicles(Array.isArray(data.observedVehicles) ? data.observedVehicles : []);
       setCustomerPaidSessions(Array.isArray(data.customerPaidSessions) ? data.customerPaidSessions : []);
       if (data.finesConfig) {
         setFinesConfig(data.finesConfig);
@@ -3057,6 +3060,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               followUps={followUps}
               recentCitations={recentCitations}
               returnedCases={returnedCases}
+              observedVehicles={observedVehicles}
               myTasks={myTasks}
               notifications={inspectorNotifications}
               nowMs={nowMs}

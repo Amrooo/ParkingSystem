@@ -30,6 +30,7 @@ import {
 import type {
   FieldFollowUp,
   InspectionCase,
+  ObservedVehicleRecord,
   OpsIncident,
   ParkingArea,
   ParkingSpace,
@@ -648,6 +649,7 @@ interface ArchiveViewProps {
   followUps: FieldFollowUp[];
   recentCitations: InspectionCase[];
   returnedCases: InspectionCase[];
+  observedVehicles?: ObservedVehicleRecord[];
   myTasks: OpsIncident[];
   notifications: ClientPortalNotification[];
   nowMs: number;
@@ -678,6 +680,7 @@ export function InspectorVehiclesArchiveView({
   followUps,
   recentCitations,
   returnedCases,
+  observedVehicles = [],
   myTasks,
   notifications,
   nowMs,
@@ -832,14 +835,14 @@ export function InspectorVehiclesArchiveView({
       if (fu.inspector) p.inspectorName = fu.inspector;
       p.summary = expired
         ? pickLang(lang, {
-            en: '10-minute grace expired — ready to re-inspect & submit violation',
-            ar: 'انتهت مهلة الـ 10 دقائق — جاهز لإعادة الفحص وتسجيل المخالفة',
+            en: '5-minute grace expired — auto-flagged as violation suggestion',
+            ar: 'انتهت مهلة الـ 5 دقائق — تم التحويل تلقائياً لمخالفة مقترحة',
           })
         : pickLang(lang, {
-            en: 'In 10-minute grace period — monitoring for payment or departure',
-            ar: 'في فترة السماح (10 دقائق) — قيد المتابعة للدفع أو المغادرة',
+            en: 'In 5-minute grace period — monitoring for payment or departure',
+            ar: 'في فترة السماح (5 دقائق) — قيد المتابعة للدفع أو المغادرة',
           });
-      addUniquePhoto(p, fu.initialPhotoUrl, pickLang(lang, { en: 'Initial 10m Photo', ar: 'صورة بدء المهلة' }), fu.openedAt);
+      addUniquePhoto(p, fu.initialPhotoUrl, pickLang(lang, { en: 'Initial Grace Photo', ar: 'صورة بدء المهلة' }), fu.openedAt);
       addUniquePhoto(
         p,
         fu.reinspectPhotoUrl,
@@ -848,21 +851,25 @@ export function InspectorVehiclesArchiveView({
       );
     }
 
-    // 3. Under Review (Sent to Operations Audit) & Violated Vehicles (in Inspector's Operating Area)
+    // 3. All Robot (RMS) & Field Inspector Cases (including initial_capture & 5m grace, using system-corrected canonical plate)
     const dedupCasesMap = new Map<string, InspectionCase>();
     for (const c of [...areaCases, ...returnedCases, ...recentCitations]) {
       if (!dedupCasesMap.has(c.id)) dedupCasesMap.set(c.id, c);
     }
     for (const c of dedupCasesMap.values()) {
-      if (!['awaiting_review', 'returned', 'confirmed', 'disputed'].includes(c.stage)) continue;
+      if (c.stage === 'rejected') continue;
       if (!isInOperatingArea(c.zoneId)) continue;
       const ts = c.initialObservation?.timestamp || c.decisionAt || new Date().toISOString();
+      const isRobotSrc = Boolean(c.rmsMeta) || c.initialObservation?.sourceType === 'Robot';
       const p = ensureProfile(c.plate, `CASE:${c.id}`, {
         zoneId: c.zoneId,
         spaceId: c.spaceId,
         timestamp: ts,
-        sourceLabel:
-          c.stage === 'awaiting_review' || c.stage === 'returned' ? 'Operations Audit' : 'Confirmed Violation',
+        sourceLabel: isRobotSrc
+          ? 'Robot (RMS)'
+          : c.stage === 'awaiting_review' || c.stage === 'returned'
+            ? 'Operations Audit'
+            : 'Field Inspector',
       });
       if (c.stage === 'returned') {
         p.returnedCase = c;
@@ -888,6 +895,39 @@ export function InspectorVehiclesArchiveView({
         c.repeatObservation?.imageUrl,
         pickLang(lang, { en: 'Re-Inspection Evidence', ar: 'صورة إعادة الفحص' }),
         c.repeatObservation?.timestamp
+      );
+    }
+
+    // 3b. Unified Backend Observed Vehicles (every Robot or Inspector triggered plate after system correction)
+    for (const ov of observedVehicles) {
+      if (!isInOperatingArea(ov.zoneId, ov.areaId)) continue;
+      if (ov.status === 'departed' || ov.status === 'rejected') continue;
+      const p = ensureProfile(ov.plate, ov.id, {
+        zoneId: ov.zoneId,
+        areaId: ov.areaId,
+        spaceId: ov.spaceId,
+        spaceType: ov.spaceType === 'POD' || ov.spaceType === 'EV' || ov.spaceType === 'Restricted' ? ov.spaceType : 'Standard',
+        timestamp: ov.lastSeenAt,
+        sourceLabel:
+          ov.source === 'robot_rms'
+            ? 'Robot (RMS)'
+            : ov.source === 'field_inspector'
+              ? 'Field Inspector'
+              : 'Customer App',
+      });
+      if (ov.vehicleModel && !p.vehicleMakeModel) p.vehicleMakeModel = ov.vehicleModel;
+      if (ov.status === 'paid' && p.paymentStatus === 'unknown') p.paymentStatus = 'paid';
+      if (ov.status === 'violation') p.hasViolation = true;
+      if (ov.plateCorrected && ov.rawPlate) {
+        p.summary = `${p.summary ? `${p.summary} · ` : ''}Corrected from ${ov.rawPlate}`;
+      }
+      addUniquePhoto(
+        p,
+        ov.photoUrl,
+        ov.source === 'robot_rms'
+          ? pickLang(lang, { en: 'Robot Capture Photo', ar: 'صورة الروبوت' })
+          : pickLang(lang, { en: 'Inspector Photo', ar: 'صورة المفتش' }),
+        ov.lastSeenAt
       );
     }
 

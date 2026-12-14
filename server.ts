@@ -8389,7 +8389,9 @@ async function startServer() {
       recentCitations,
       areaCases,
       customerPaidSessions,
-      observedVehicles: buildUnifiedObservedVehicles(requestedAreaId || undefined),
+      observedVehicles: buildUnifiedObservedVehicles(
+        typeof req.query?.areaId === 'string' ? req.query.areaId : undefined
+      ),
       finesConfig: activeCfg.fines,
     });
   });

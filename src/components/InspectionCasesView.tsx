@@ -313,6 +313,8 @@ export function InspectionCasesView({
   const [showRmsJson, setShowRmsJson] = useState(false);
   const [showRmsSimulator, setShowRmsSimulator] = useState(false);
   const [detailTab, setDetailTab] = useState<'review' | 'chat' | 'telemetry'>('review');
+  const [vehiclesDrawerOpen, setVehiclesDrawerOpen] = useState(false);
+  const [vehicleRegistrySearch, setVehicleRegistrySearch] = useState('');
 
   useEffect(() => {
     if (initialSelectedCaseId) {
@@ -1058,6 +1060,24 @@ export function InspectionCasesView({
                   </span>
                 </span>
               )}
+              {(selectedCase.towingRequired ||
+                ['POD misuse', 'Restricted zone', 'Double parking'].includes(selectedCase.violationType)) &&
+                selectedCase.stage !== 'rejected' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold uppercase">
+                    <AlertTriangle className="w-3 h-3" />
+                    <span>{isAr ? 'فوري / سحب مركبة' : 'Immediate · Towing Eligible'}</span>
+                  </span>
+                )}
+              {((selectedCase.initialObservation?.confidence ?? 1) < 0.9 || selectedCase.confidenceGateReview) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-500/15 border border-indigo-400/40 text-indigo-800 dark:text-indigo-300 text-[10px] font-extrabold">
+                  <ScanLine className="w-3 h-3" />
+                  <span>
+                    {isAr
+                      ? `مراجعة ثقة ANPR (${Math.round((selectedCase.initialObservation?.confidence ?? 0) * 100)}%)`
+                      : `Low ANPR Confidence (${Math.round((selectedCase.initialObservation?.confidence ?? 0) * 100)}%) · Manual Review`}
+                  </span>
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1682,8 +1702,8 @@ export function InspectionCasesView({
 
   return (
     <div className="space-y-4">
-      {/* Clean Interactive KPI & Stage Filter Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Clean Interactive KPI & Stage Filter Strip + Unified Observed Vehicles Registry Button (SOW 5.9) */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <button
           type="button"
           onClick={() => setStageFilter('all')}
@@ -1755,7 +1775,179 @@ export function InspectionCasesView({
             {alertCounts.resolved}
           </div>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setVehiclesDrawerOpen(true)}
+          className="col-span-2 lg:col-span-1 text-start p-3.5 rounded-2xl border border-sky-200/90 dark:border-sky-900/70 bg-gradient-to-br from-sky-50/90 to-white dark:from-sky-950/40 dark:to-[#111827] hover:border-[#0054A6] transition-all cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-[#0054A6] dark:text-sky-400">
+            <span>{isAr ? 'سجل المركبات المرصودة' : 'Vehicles Grid (All)'}</span>
+            <Search className="w-4 h-4" />
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+              {state.observedVehicles?.length || 0}
+            </span>
+            <span className="text-[10px] font-bold text-[#0054A6] dark:text-sky-300">
+              {isAr ? 'روبوت + مفتش ↗' : 'Robot + Inspector ↗'}
+            </span>
+          </div>
+        </button>
       </div>
+
+      {/* Unified Observed Vehicles Grid Modal (SOW 5.9: Search by Plate or Slot ID across Robot + Inspector + Customer) */}
+      {vehiclesDrawerOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[1250] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setVehiclesDrawerOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl max-h-[86vh] flex flex-col rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/90 dark:bg-slate-900">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    {isAr
+                      ? 'سجل المركبات الموحّد (الروبوت + المفتش + التطبيق بعد التصحيح)'
+                      : 'Unified Vehicles Grid (Robot RMS + Field Inspector + Customer · Corrected Plates)'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isAr
+                      ? 'ابحث برقم اللوحة أو رقم الموقف لعرض الصور، حداثة الرصد، والتاريخ الكامل'
+                      : 'Search by plate number, raw plate, slot ID, or case ID — synced automatically after system plate correction'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVehiclesDrawerOpen(false)}
+                  className="w-8 h-8 rounded-xl bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={vehicleRegistrySearch}
+                    onChange={(e) => setVehicleRegistrySearch(e.target.value)}
+                    placeholder={
+                      isAr
+                        ? 'بحث برقم اللوحة (مثال: AJM B 76271) أو رقم الموقف (PU_3)...'
+                        : 'Search by Plate Number (e.g. AJM B 76271), Slot ID (PU_3), or Case ID...'
+                    }
+                    className="w-full ps-9 pe-4 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]/25 focus:border-[#0054A6]"
+                  />
+                </div>
+              </div>
+
+              <div className="p-4 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3">
+                {(state.observedVehicles || [])
+                  .filter((v) => {
+                    const q = vehicleRegistrySearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      v.plate.toLowerCase().includes(q) ||
+                      (v.rawPlate && v.rawPlate.toLowerCase().includes(q)) ||
+                      v.spaceId.toLowerCase().includes(q) ||
+                      v.zoneId.toLowerCase().includes(q) ||
+                      v.caseIds.some((id) => id.toLowerCase().includes(q))
+                    );
+                  })
+                  .map((v) => (
+                    <div
+                      key={v.id}
+                      className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 flex gap-3 items-start"
+                    >
+                      {v.photoUrl ? (
+                        <img
+                          src={v.photoUrl}
+                          alt={v.plate}
+                          className="w-16 h-16 rounded-xl object-cover border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                          <CameraOff className="w-4 h-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                          <span className="font-mono text-xs font-black text-slate-900 dark:text-white">
+                            {v.plate}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              v.source === 'robot_rms'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                : v.source === 'field_inspector'
+                                  ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            }`}
+                          >
+                            {v.source === 'robot_rms'
+                              ? 'Robot (RMS)'
+                              : v.source === 'field_inspector'
+                                ? 'Field Inspector'
+                                : 'Customer App'}
+                          </span>
+                        </div>
+                        {v.plateCorrected && v.rawPlate && (
+                          <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
+                            ✓ Corrected from raw: {v.rawPlate}
+                          </div>
+                        )}
+                        <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 flex items-center gap-2 flex-wrap">
+                          <span>
+                            {v.zoneId} · {v.spaceId}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold ${
+                              v.freshness === 'fresh'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            {v.freshness === 'fresh' ? 'Fresh Scan' : 'Stale'} ·{' '}
+                            {new Date(v.lastSeenAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 uppercase">
+                            {v.status.replace('_', ' ')}
+                          </span>
+                          {v.towingRequired && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-[10px] font-bold">
+                              Towing
+                            </span>
+                          )}
+                          {v.caseIds.slice(0, 2).map((cid) => (
+                            <button
+                              key={cid}
+                              type="button"
+                              onClick={() => {
+                                setSelectedId(cid);
+                                setVehiclesDrawerOpen(false);
+                                setMobileShowDetail(true);
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-[#0054A6]/12 hover:bg-[#0054A6] text-[#0054A6] hover:text-white font-mono text-[10px] font-bold cursor-pointer transition-colors"
+                            >
+                              {cid}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Main Split Inspection & Cases Workbench */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">

@@ -1127,7 +1127,7 @@ export default function App() {
                     setSidebarOpen(false);
                   }}
                   className={`group relative w-full text-start flex items-center ${
-                    sidebarCollapsed ? 'justify-center py-2.5 px-1.5' : 'gap-2.5 px-2.5 py-2.5'
+                    sidebarCollapsed ? 'justify-center py-3.5 px-1.5' : 'gap-2.5 px-2.5 py-3.5'
                   } rounded-xl border transition-all duration-200 cursor-pointer ${
                     active
                       ? `bg-white dark:bg-slate-900/95 ${item.activeBorder}`
