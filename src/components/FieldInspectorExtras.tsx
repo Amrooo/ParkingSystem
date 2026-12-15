@@ -120,6 +120,14 @@ export function InspectorSideDrawer({
       setSection(initialSection);
     }
   }, [open, initialSection]);
+
+  // Fast 3-second live polling while chat drawer is open (ensures instant voice sync on HTTPS LAN devices)
+  React.useEffect(() => {
+    if (!open || (section !== 'ops_chat' && section !== 'support_chat')) return;
+    onRefreshComms();
+    const id = window.setInterval(() => onRefreshComms(), 3000);
+    return () => window.clearInterval(id);
+  }, [open, section, onRefreshComms]);
   const [chatText, setChatText] = useState('');
   const [sending, setSending] = useState(false);
   const [expandedLibId, setExpandedLibId] = useState<string | null>(null);

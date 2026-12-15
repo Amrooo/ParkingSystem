@@ -494,12 +494,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       return;
     }
     let cancelled = false;
+    const origAnpr = scanDetails?.detected ? scanDetails.formattedPlate || '' : '';
+    const wasModified =
+      Boolean(origAnpr) &&
+      Boolean(formattedCheckPlate) &&
+      normalizePlateKey(origAnpr) !== normalizePlateKey(formattedCheckPlate);
     void stampEvidencePhoto(rawFinePhoto, {
       areaId: selectedAreaId,
       zoneId: checkZoneId,
       slotId: checkSpaceId,
       inspectorId: inspector?.id || user.inspectorId || user.id,
       plate: formattedCheckPlate,
+      originalPlate: wasModified ? origAnpr : undefined,
+      modifiedBy: wasModified ? `${user.fullName} (${inspector?.id || user.inspectorId || 'INS'})` : undefined,
       timestampIso: finePhotoCapturedAt || new Date().toISOString(),
     }).then((stamped) => {
       if (!cancelled) setFinePhoto(stamped);
@@ -516,7 +523,9 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     inspector?.id,
     user.inspectorId,
     user.id,
+    user.fullName,
     formattedCheckPlate,
+    scanDetails,
   ]);
 
   // Keep selected zone aligned when inspector switches Parking Area
@@ -1147,8 +1156,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 reasoning: rec.reasoning || 'Auto-extracted from vehicle evidence photo',
                 photoDataUrl,
               });
-              // Stamp the photo with the extracted plate and automatically validate compliance
-              const stampedForCheck = await stampEvidencePhoto(photoDataUrl, {
+              // Stamp the photo with the extracted plate — DO NOT auto-log or auto-inquire until inspector confirms/modifies & clicks Inquiry
+              const stampedForPreview = await stampEvidencePhoto(photoDataUrl, {
                 areaId: selectedAreaId,
                 zoneId: checkZoneId,
                 slotId: checkSpaceId,
@@ -1156,63 +1165,29 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 plate: detectedFullPlate,
                 timestampIso: new Date().toISOString(),
               });
-              setFinePhoto(stampedForCheck);
+              setFinePhoto(stampedForPreview);
               autoValidated = true;
-              await runPlateComplianceCheck(detectedFullPlate, {
-                zoneId: checkZoneId || zones[0]?.id,
-                spaceId: checkSpaceId,
-                spaceType: checkSpaceType,
-                photoUrlOverride: stampedForCheck,
-              });
+              showToast(
+                'ok',
+                pickLang(lang, {
+                  en: `ANPR read ${detectedFullPlate} — review or modify if needed, then click Inquiry to create & log the case.`,
+                  ar: `قرأ النظام ${detectedFullPlate} — راجع أو عدّل اللوحة ثم اضغط استعلام لتسجيل الحالة.`,
+                })
+              );
             }
           }
         }
-        // Fallback: if ANPR couldn't read the plate from the photo, but a plate is already typed in the frame, auto-validate it immediately
-        if (!autoValidated && formattedCheckPlate && plateNumber.trim()) {
-          const stampedForExisting = await stampEvidencePhoto(photoDataUrl, {
-            areaId: selectedAreaId,
-            zoneId: checkZoneId,
-            slotId: checkSpaceId,
-            inspectorId: inspector?.id || user.inspectorId || user.id,
-            plate: formattedCheckPlate,
-            timestampIso: new Date().toISOString(),
-          });
-          setFinePhoto(stampedForExisting);
-          autoValidated = true;
-          await runPlateComplianceCheck(formattedCheckPlate, {
-            zoneId: checkZoneId || zones[0]?.id,
-            spaceId: checkSpaceId,
-            spaceType: checkSpaceType,
-            photoUrlOverride: stampedForExisting,
-          });
-        } else if (!autoValidated) {
+        if (!autoValidated) {
           showToast(
             'err',
             pickLang(lang, {
-              en: 'Photo attached — plate could not be auto-read. Enter the plate number above to verify.',
-              ar: 'تم إرفاق الصورة — تعذر قراءة اللوحة تلقائياً. أدخل رقم اللوحة أعلاه للتحقق.',
+              en: 'Photo attached — enter the plate number above, then click Inquiry to log.',
+              ar: 'تم إرفاق الصورة — أدخل رقم اللوحة أعلاه ثم اضغط استعلام للتسجيل.',
             })
           );
         }
       } catch {
-        // Fallback on network/ANPR error if plate is already entered
-        if (!autoValidated && formattedCheckPlate && plateNumber.trim()) {
-          const stampedForExisting = await stampEvidencePhoto(photoDataUrl, {
-            areaId: selectedAreaId,
-            zoneId: checkZoneId,
-            slotId: checkSpaceId,
-            inspectorId: inspector?.id || user.inspectorId || user.id,
-            plate: formattedCheckPlate,
-            timestampIso: new Date().toISOString(),
-          });
-          setFinePhoto(stampedForExisting);
-          await runPlateComplianceCheck(formattedCheckPlate, {
-            zoneId: checkZoneId || zones[0]?.id,
-            spaceId: checkSpaceId,
-            spaceType: checkSpaceType,
-            photoUrlOverride: stampedForExisting,
-          });
-        }
+        // Keep photo attached; inspector will enter/verify plate and click Inquiry explicitly
       } finally {
         setExtractingPlateFromPhoto(false);
       }

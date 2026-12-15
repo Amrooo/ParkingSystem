@@ -4,6 +4,8 @@ export interface EvidenceStampMeta {
   slotId: string;
   inspectorId: string;
   plate?: string;
+  originalPlate?: string;
+  modifiedBy?: string;
   timestampIso?: string;
 }
 
@@ -127,6 +129,11 @@ export async function stampEvidencePhoto(
         const slotLabel = (meta.slotId || '—').toUpperCase();
         const inspectorLabel = (meta.inspectorId || 'INS-01').toUpperCase();
         const plateLabel = meta.plate?.trim() ? meta.plate.trim().toUpperCase() : 'UNSPECIFIED';
+        const modifiedLine = meta.modifiedBy
+          ? `PLATE MODIFIED BY: ${meta.modifiedBy.toUpperCase()}  |  NEW: ${plateLabel}${
+              meta.originalPlate ? ` (WAS: ${meta.originalPlate.toUpperCase()})` : ''
+            }`
+          : '';
 
         const padX = Math.max(12, Math.round(w * 0.025));
         const availW = Math.max(120, w - padX * 2);
@@ -147,9 +154,11 @@ export async function stampEvidencePhoto(
 
         const useStacked = r1Needed > availW || r2Needed > availW;
         const lineGap = Math.round(baseFont * 1.45);
-        const barH = useStacked
-          ? Math.max(74, Math.round(lineGap * 3 + 18))
-          : Math.max(58, Math.round(lineGap * 2 + 18));
+        const extraModH = modifiedLine ? Math.round(lineGap * 1.15) : 0;
+        const barH =
+          (useStacked
+            ? Math.max(74, Math.round(lineGap * 3 + 18))
+            : Math.max(58, Math.round(lineGap * 2 + 18))) + extraModH;
 
         // High-contrast dark evidence footer strip
         const grad = ctx.createLinearGradient(0, h - barH - 12, 0, h);
@@ -159,19 +168,21 @@ export async function stampEvidencePhoto(
         ctx.fillStyle = grad;
         ctx.fillRect(0, h - barH - 12, w, barH + 12);
 
-        // Crisp accent top hairline
-        ctx.fillStyle = '#38BDF8';
+        // Crisp accent top hairline (amber when plate was modified by inspector)
+        ctx.fillStyle = modifiedLine ? '#F59E0B' : '#38BDF8';
         ctx.fillRect(0, h - barH, w, 2);
 
         ctx.textBaseline = 'middle';
+        const contentTop = h - barH + 6;
+        const baseContentH = barH - extraModH - 8;
 
         if (useStacked) {
           // Portrait / narrow layout: 3 clean left-aligned rows — zero horizontal overlap possible
           const stackMain = Math.max(10, Math.min(baseFont, Math.round(w * 0.028)));
           const stackSub = Math.max(9.5, Math.round(stackMain * 0.88));
-          const y1 = h - barH + Math.round(barH * 0.22);
-          const y2 = h - barH + Math.round(barH * 0.52);
-          const y3 = h - barH + Math.round(barH * 0.82);
+          const y1 = contentTop + Math.round(baseContentH * 0.2);
+          const y2 = contentTop + Math.round(baseContentH * 0.52);
+          const y3 = contentTop + Math.round(baseContentH * 0.84);
 
           ctx.textAlign = 'left';
           ctx.font = `700 ${stackMain}px ui-monospace, SFMono-Regular, Menlo, monospace`;
@@ -186,8 +197,8 @@ export async function stampEvidencePhoto(
           ctx.fillText(`DATE/TIME: ${dateTimeStr}  |  SAAED VERIFIED`, padX, y3, availW);
         } else {
           // Landscape layout: 2 clean rows with guaranteed gap between left & right columns
-          const y1 = h - barH + Math.round(barH * 0.34);
-          const y2 = h - barH + Math.round(barH * 0.72);
+          const y1 = contentTop + Math.round(baseContentH * 0.32);
+          const y2 = contentTop + Math.round(baseContentH * 0.74);
 
           ctx.font = `700 ${baseFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
           ctx.textAlign = 'left';
@@ -206,6 +217,14 @@ export async function stampEvidencePhoto(
           ctx.textAlign = 'right';
           ctx.fillStyle = '#E2E8F0';
           ctx.fillText(row2Right, w - padX, y2, availW * 0.40);
+        }
+
+        if (modifiedLine) {
+          const yMod = h - Math.round(extraModH * 0.52);
+          ctx.font = `700 ${Math.max(10, subFont)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#FDBA74';
+          ctx.fillText(modifiedLine, padX, yMod, availW);
         }
 
         resolve(canvas.toDataURL('image/jpeg', 0.78));

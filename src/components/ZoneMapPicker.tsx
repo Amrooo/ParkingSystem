@@ -2035,15 +2035,51 @@ export function YandexGeoNetworkMap({
             if (isRestricted) {
               const reasonRaw = String(feat.props?.reason || 'Restricted').replace(/_/g, ' ');
               const tagText = `${feat.label || 'RZ'} · ${reasonRaw}`;
+              const cleanFeatLabel = String(feat.label || '').trim().toUpperCase();
+              const restrictedSpacesInZone = spaces.filter(
+                (s) => s.zoneId === z.id && s.type === 'Restricted'
+              );
+              let matchedRestricted = restrictedSpacesInZone.find(
+                (s) =>
+                  cleanFeatLabel &&
+                  (s.code.toUpperCase() === cleanFeatLabel || s.id.toUpperCase().endsWith(cleanFeatLabel))
+              );
+              if (!matchedRestricted && restrictedSpacesInZone.length > 0) {
+                // Nearest Restricted space by lat/lng fallback
+                matchedRestricted = restrictedSpacesInZone.reduce((best, cur) => {
+                  const dBest = Math.hypot((best.lat ?? cLat) - cLat, (best.lng ?? cLng) - cLng);
+                  const dCur = Math.hypot((cur.lat ?? cLat) - cLat, (cur.lng ?? cLng) - cLng);
+                  return dCur < dBest ? cur : best;
+                }, restrictedSpacesInZone[0]);
+              }
+
+              const triggerRestrictedClick = (e: L.LeafletMouseEvent) => {
+                L.DomEvent.stopPropagation(e);
+                if (matchedRestricted) {
+                  onSelectSpaceRef.current(matchedRestricted.id);
+                } else if (cleanFeatLabel) {
+                  onSelectSpaceRef.current(cleanFeatLabel);
+                }
+              };
+
+              poly.on('mouseover', () => {
+                poly.setStyle({ weight: 3.2, fillOpacity: 0.45 });
+              });
+              poly.on('mouseout', () => {
+                poly.setStyle({ weight: 2.4, fillOpacity: 0.3 });
+              });
+              poly.on('click', triggerRestrictedClick);
+
               const rIcon = L.divIcon({
                 className: '',
                 iconSize: [110, 20],
                 iconAnchor: [55, 10],
-                html: `<div style="display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:2px 6px;border-radius:6px;background:rgba(71,85,105,0.92);color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(51,65,85,0.35);border:1px solid rgba(255,255,255,0.65);">${escapeHtml(tagText)}</div>`,
+                html: `<div style="display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:2px 6px;border-radius:6px;background:rgba(71,85,105,0.92);color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(51,65,85,0.35);border:1px solid rgba(255,255,255,0.65);cursor:pointer;">${escapeHtml(tagText)}</div>`,
               });
-              L.marker([cLat, cLng], { icon: rIcon, pane: 'gpkgMarkerPane', interactive: true })
+              const rMarker = L.marker([cLat, cLng], { icon: rIcon, pane: 'gpkgMarkerPane', interactive: true })
                 .bindTooltip(tip, { direction: 'top', opacity: 1, className: 'saaed-map-tooltip' })
                 .addTo(gpkgGroup);
+              rMarker.on('click', triggerRestrictedClick);
             }
             void poly;
           }

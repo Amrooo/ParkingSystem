@@ -7,6 +7,7 @@ import {
   Camera,
   Car,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Eye,
@@ -1022,9 +1023,12 @@ export function InspectorVehiclesArchiveView({
       grace: 2,
       paid: 3,
     };
+    // Always put newest cases & most recently updated vehicles FIRST
     return result.sort((a, b) => {
-      if (priority[a.state] !== priority[b.state]) return priority[a.state] - priority[b.state];
-      return new Date(b.lastUpdatedAt).getTime() - new Date(a.lastUpdatedAt).getTime();
+      if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
+      const diff = new Date(b.lastUpdatedAt).getTime() - new Date(a.lastUpdatedAt).getTime();
+      if (diff !== 0) return diff;
+      return priority[a.state] - priority[b.state];
     });
   }, [
     customerPaidSessions,
@@ -1220,105 +1224,88 @@ export function InspectorVehiclesArchiveView({
           )}
         </div>
 
-        {/* Exact 4 Real Vehicle States Filter Pills + All + With Photos */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {(
-            [
-              ['all', pickLang(lang, { en: 'All', ar: 'الكل' }), counts.all],
-              ['paid', pickLang(lang, { en: 'Paid (Customer App)', ar: 'مدفوع' }), counts.paid],
-              ['grace', pickLang(lang, { en: 'Grace Period', ar: 'فترة السماح' }), counts.grace],
-              ['under_review', pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' }), counts.under_review],
-              ['violation', pickLang(lang, { en: 'Violated', ar: 'مخالفة' }), counts.violation],
-              ['photos', pickLang(lang, { en: 'With Photos', ar: 'مع صور' }), counts.photos],
-            ] as Array<[GridFilterKey, string, number]>
-          ).map(([key, label, count]) => {
-            const active = filter === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilter(key)}
-                className={`min-h-[36px] px-3 rounded-xl text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                  active
-                    ? key === 'violation'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : key === 'under_review'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : key === 'grace'
-                          ? 'bg-amber-600 text-white shadow-xs'
-                          : key === 'paid'
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-[#0054A6] text-white shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+        {/* Two Clean Dropdown Filters: Vehicle State + Violation Type */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              {pickLang(lang, { en: 'Vehicle State / Filter', ar: 'حالة المركبة' })}
+            </label>
+            <div className="relative">
+              <select
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as GridFilterKey)}
+                className="w-full h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
               >
-                <span>{label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold ${
-                    active ? 'bg-white/20 text-white' : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                <option value="all">
+                  {pickLang(lang, { en: 'All Vehicles', ar: 'جميع المركبات' })} ({counts.all})
+                </option>
+                <option value="paid">
+                  {pickLang(lang, { en: 'Paid (Customer App)', ar: 'مدفوع' })} ({counts.paid})
+                </option>
+                <option value="grace">
+                  {pickLang(lang, { en: 'Grace Period', ar: 'فترة السماح' })} ({counts.grace})
+                </option>
+                <option value="under_review">
+                  {pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' })} ({counts.under_review})
+                </option>
+                <option value="violation">
+                  {pickLang(lang, { en: 'Violated', ar: 'مخالفة' })} ({counts.violation})
+                </option>
+                <option value="photos">
+                  {pickLang(lang, { en: 'With Photos', ar: 'مع صور' })} ({counts.photos})
+                </option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
+            </div>
+          </div>
 
-        {/* Separate Violation Types Filter Bar (Mirrored with Admin & Operations) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-slate-100 dark:border-slate-800">
-          {(
-            [
-              'ALL',
-              'Non-payment',
-              'Overstay',
-              'POD misuse',
-              'EV non-charging',
-              'Restricted zone',
-              'Double parking',
-            ] as Array<'ALL' | InspectionCase['violationType']>
-          ).map((vt) => {
-            const vtCount =
-              vt === 'ALL'
-                ? unifiedProfiles.reduce((acc, p) => acc + p.citations.length, 0)
-                : unifiedProfiles.reduce(
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              {pickLang(lang, { en: 'Violation Type', ar: 'نوع المخالفة' })}
+            </label>
+            <div className="relative">
+              <select
+                value={violationTypeFilter}
+                onChange={(e) =>
+                  setViolationTypeFilter(e.target.value as 'ALL' | InspectionCase['violationType'])
+                }
+                className="w-full h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
+              >
+                <option value="ALL">
+                  {pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' })} (
+                  {unifiedProfiles.reduce((acc, p) => acc + p.citations.length, 0)})
+                </option>
+                {(
+                  [
+                    'Non-payment',
+                    'Overstay',
+                    'POD misuse',
+                    'EV non-charging',
+                    'Restricted zone',
+                    'Double parking',
+                  ] as InspectionCase['violationType'][]
+                ).map((vt) => {
+                  const vtCount = unifiedProfiles.reduce(
                     (acc, p) => acc + p.citations.filter((c) => c.violationType === vt).length,
                     0
                   );
-            const activeVt = violationTypeFilter === vt;
-            return (
-              <button
-                key={vt}
-                type="button"
-                onClick={() => setViolationTypeFilter(vt)}
-                className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  activeVt
-                    ? vt === 'ALL'
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                      : 'bg-rose-600 text-white shadow-xs'
-                    : 'bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-950/60'
-                }`}
-              >
-                <span>{vt === 'ALL' ? pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' }) : vt}</span>
-                <span
-                  className={`px-1 rounded-full font-mono text-[9.5px] ${
-                    activeVt
-                      ? 'bg-white/20 text-white dark:text-slate-900'
-                      : 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300'
-                  }`}
-                >
-                  {vtCount}
-                </span>
-              </button>
-            );
-          })}
+                  return (
+                    <option key={vt} value={vt}>
+                      {vt} ({vtCount})
+                    </option>
+                  );
+                })}
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Live Vehicles Grid */}
+      {/* Live Vehicles Grid (Compact Cards, Newest First) */}
       {filtered.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 border border-slate-200/80 dark:border-slate-800 text-center space-y-2">
-          <Car className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 border border-slate-200/80 dark:border-slate-800 text-center space-y-2">
+          <Car className="w-9 h-9 mx-auto text-slate-300 dark:text-slate-600" />
           <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
             {pickLang(lang, { en: 'No vehicles or notifications match this filter', ar: 'لا توجد مركبات أو إشعارات مطابقة لهذا الفلتر' })}
           </div>
@@ -1326,6 +1313,7 @@ export function InspectorVehiclesArchiveView({
             type="button"
             onClick={() => {
               setFilter('all');
+              setViolationTypeFilter('ALL');
               setSearch('');
             }}
             className="mt-1 px-4 py-2 rounded-xl bg-[#0054A6] text-white text-xs font-bold cursor-pointer"
@@ -1334,7 +1322,7 @@ export function InspectorVehiclesArchiveView({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
           {filtered.map((p) => {
             const badge = stateBadge(p);
             const followUpCd =
@@ -1354,9 +1342,9 @@ export function InspectorVehiclesArchiveView({
                     setSelectedProfileKey(p.key);
                   }
                 }}
-                className={`group text-start bg-white dark:bg-slate-900 rounded-2xl p-4 border ${badge.borderCls} hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3`}
+                className={`group text-start bg-white dark:bg-slate-900 rounded-xl p-2.5 border ${badge.borderCls} hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2`}
               >
-                <div className="space-y-2.5">
+                <div className="space-y-1.5">
                   {/* Top Badges Row */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">

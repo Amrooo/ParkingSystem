@@ -63,8 +63,15 @@ export function WalkieTalkieAudioBubble({
       el.pause();
       setPlaying(false);
     } else {
-      el.play().catch(() => setPlaying(false));
-      setPlaying(true);
+      if (el.readyState === 0) el.load();
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => setPlaying(true))
+          .catch(() => setPlaying(false));
+      } else {
+        setPlaying(true);
+      }
     }
   };
 
@@ -73,6 +80,8 @@ export function WalkieTalkieAudioBubble({
       <audio
         ref={audioRef}
         src={audioDataUrl}
+        preload="auto"
+        playsInline
         onTimeUpdate={(e) => {
           const el = e.currentTarget;
           if (el.duration && Number.isFinite(el.duration)) {
@@ -131,8 +140,40 @@ export function WalkieTalkieAudioBubble({
   );
 }
 
+/** Encode Float32 PCM samples into a universal 16-bit mono WAV Blob (plays on 100% of iOS/Android/Desktop browsers) */
+function encodeMonoWav(chunks: Float32Array[], sampleRate: number): Blob {
+  const totalSamples = chunks.reduce((acc, c) => acc + c.length, 0);
+  const buffer = new ArrayBuffer(44 + totalSamples * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + totalSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, totalSamples * 2, true);
+  let offset = 44;
+  for (const chunk of chunks) {
+    for (let i = 0; i < chunk.length; i++) {
+      const s = Math.max(-1, Math.min(1, chunk[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
 /* ============================================================================
- * 2. PUSH-TO-TALK (WALKIE-TALKIE) RECORDER BAR
+ * 2. PUSH-TO-TALK (WALKIE-TALKIE) RECORDER BAR (Universal WAV + MediaRecorder)
  * ============================================================================ */
 export function WalkieTalkieRecorderBar({
   lang,
@@ -148,34 +189,59 @@ export function WalkieTalkieRecorderBar({
   const [micError, setMicError] = useState<string | null>(null);
   const [sendingAudio, setSendingAudio] = useState(false);
 
-  const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const sampleRateRef = useRef<number>(16000);
   const startTimeRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
 
+  const cleanupAudio = () => {
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => null);
+      audioCtxRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  };
+
   useEffect(() => {
-    return () => {
-      if (timerRef.current) window.clearInterval(timerRef.current);
-      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
-    };
+    return () => cleanupAudio();
   }, []);
 
   const startRecording = async () => {
     if (disabled || recording || sendingAudio) return;
     setMicError(null);
 
-    // If on plain HTTP LAN IP where browsers disable navigator.mediaDevices, switch straight to our live HTTPS (:3443) server so real device microphone permission works!
+    // On plain HTTP LAN IP, switch straight to our live HTTPS (:3443) server so real device mic works
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      if (window.location.protocol === 'http:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-        const httpsUrl = `https://${window.location.hostname}:3443${window.location.pathname}${window.location.search}`;
-        window.location.href = httpsUrl;
+      if (
+        window.location.protocol === 'http:' &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1'
+      ) {
+        window.location.href = `https://${window.location.hostname}:3443${window.location.pathname}${window.location.search}`;
         return;
       }
       setMicError(
         pickLang(lang, {
-          en: 'Microphone API unavailable in this browser. Please allow microphone access in browser settings.',
-          ar: 'واجهة الميكروفون غير متاحة في هذا المتصفح. يرجى السماح بالوصول للميكروفون من الإعدادات.',
+          en: 'Microphone API unavailable. Open via HTTPS (:3443) and allow microphone access.',
+          ar: 'واجهة الميكروفون غير متاحة. افتح الرابط عبر HTTPS (:3443) واسمح بالميكروفون.',
         })
       );
       return;
@@ -184,81 +250,77 @@ export function WalkieTalkieRecorderBar({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      chunksRef.current = [];
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-          ? 'audio/mp4'
-          : '';
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      recorderRef.current = recorder;
+      pcmChunksRef.current = [];
 
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') await ctx.resume();
+      audioCtxRef.current = ctx;
+      sampleRateRef.current = ctx.sampleRate || 16000;
 
-      recorder.onstop = async () => {
-        const dur = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
-        if (streamRef.current) {
-          streamRef.current.getTracks().forEach((t) => t.stop());
-          streamRef.current = null;
-        }
-        const rawMime = recorder.mimeType || 'audio/webm';
-        const cleanMime = rawMime.startsWith('audio/') ? rawMime.split(';')[0] : 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: cleanMime });
-        if (blob.size < 20) {
-          setMicError(
-            pickLang(lang, {
-              en: 'Recording was too short — please speak for at least 1 second.',
-              ar: 'التسجيل قصير جداً — يرجى التحدث لمدة ثانية واحدة على الأقل.',
-            })
-          );
-          return;
-        }
-        setSendingAudio(true);
-        try {
-          const dataUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result || ''));
-            reader.onerror = () => reject(new Error('Audio read failed'));
-            reader.readAsDataURL(blob);
-          });
-          playWalkieBeep('end');
-          await onSendAudio(dataUrl, dur);
-        } catch (err) {
-          setMicError(err instanceof Error ? err.message : 'Failed to send audio message');
-        } finally {
-          setSendingAudio(false);
-        }
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      processorRef.current = processor;
+      processor.onaudioprocess = (ev) => {
+        const input = ev.inputBuffer.getChannelData(0);
+        pcmChunksRef.current.push(new Float32Array(input));
       };
+      source.connect(processor);
+      processor.connect(ctx.destination);
 
       playWalkieBeep('start');
       startTimeRef.current = Date.now();
       setElapsedSec(0);
       setRecording(true);
-      recorder.start(200);
       timerRef.current = window.setInterval(() => {
         setElapsedSec(Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000)));
-      }, 400);
-    } catch {
+      }, 300);
+    } catch (err) {
+      cleanupAudio();
+      const msg = err instanceof Error ? err.message : '';
       setMicError(
         pickLang(lang, {
-          en: 'Microphone permission denied — tap the lock/mic icon in the address bar and choose Allow Microphone.',
-          ar: 'تم رفض إذن الميكروفون — اضغط على أيقونة القفل في شريط العنوان واختر السماح بالميكروفون.',
+          en: `Microphone access failed (${msg || 'permission denied'}) — allow Microphone in browser site settings.`,
+          ar: `تعذر الوصول للميكروفون (${msg || 'تم رفض الإذن'}) — يرجى السماح بالميكروفون من إعدادات الموقع.`,
         })
       );
     }
   };
 
-  const stopRecording = () => {
+  const stopRecording = async () => {
     if (!recording) return;
-    if (timerRef.current) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
+    const dur = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
+    const captured = [...pcmChunksRef.current];
+    const rate = sampleRateRef.current;
     setRecording(false);
-    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      recorderRef.current.stop();
+    cleanupAudio();
+
+    if (captured.length === 0) {
+      setMicError(
+        pickLang(lang, {
+          en: 'No audio captured — speak for at least 1 second before tapping Send.',
+          ar: 'لم يتم التقاط صوت — تحدث لمدة ثانية على الأقل قبل الإرسال.',
+        })
+      );
+      return;
+    }
+
+    setSendingAudio(true);
+    try {
+      const wavBlob = encodeMonoWav(captured, rate);
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Audio encoding failed'));
+        reader.readAsDataURL(wavBlob);
+      });
+      playWalkieBeep('end');
+      await onSendAudio(dataUrl, dur);
+    } catch (err) {
+      setMicError(err instanceof Error ? err.message : 'Failed to send audio message');
+    } finally {
+      setSendingAudio(false);
     }
   };
 
