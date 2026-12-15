@@ -35,6 +35,7 @@ import type {
   DriverReceipt,
   DriverVehicle,
   EntityAnalyticsSummary,
+  IncomingGisArea,
   ObservedVehicleRecord,
   EntityType,
   FieldFollowUp,
@@ -2820,6 +2821,7 @@ function computeState(): ParkingHubState {
     }),
     opsIncidents: opsIncidents.slice(0, 80),
     observedVehicles: buildUnifiedObservedVehicles(),
+    incomingGisAreas: incomingGisAreas.slice(0, 50),
     partnerKeyMeta: getPartnerKeyMeta(),
     rmsInspectionRequests: rmsInspectionRequests.slice(0, 40),
     driverReceipts: driverReceipts.slice(0, 40),
@@ -4197,6 +4199,7 @@ interface PersistedWorkspaceSnapshot {
   driverProfiles?: DriverProfileSummary[];
   driverVehicles?: DriverVehicle[];
   paymentsPermits?: PaymentPermitRecord[];
+  incomingGisAreas?: IncomingGisArea[];
   counters?: {
     caseCounter?: number;
     eventCounter?: number;
@@ -4210,6 +4213,7 @@ interface PersistedWorkspaceSnapshot {
 
 const processedRmsMessageIds = new Set<string>();
 const deletedAreaIds = new Set<string>();
+const incomingGisAreas: IncomingGisArea[] = [];
 const rmsDeliveryJournal: Array<{
   journalId: number;
   receivedAt: string;
@@ -4309,6 +4313,7 @@ function savePersistedWorkspaceState() {
       driverProfiles: driverProfiles.slice(0, 100),
       driverVehicles: driverVehicles.slice(0, 200),
       paymentsPermits: paymentsPermits.slice(0, 120),
+      incomingGisAreas: incomingGisAreas.slice(0, 50),
       counters: {
         caseCounter,
         eventCounter,
@@ -4532,6 +4537,10 @@ function loadPersistedWorkspaceState() {
 
     if (Array.isArray(snap.driverVehicles)) {
       driverVehicles.splice(0, driverVehicles.length, ...snap.driverVehicles.slice(0, 200));
+    }
+
+    if (Array.isArray(snap.incomingGisAreas)) {
+      incomingGisAreas.splice(0, incomingGisAreas.length, ...snap.incomingGisAreas.slice(0, 50));
     }
 
     if (snap.driverWalletBalances && typeof snap.driverWalletBalances === 'object') {
@@ -8412,6 +8421,470 @@ async function startServer() {
         )
       : all;
     res.json({ ok: true, total: results.length, vehicles: results });
+  });
+
+  // =========================================================================
+  // ENTITY GIS INTEGRATION INGESTION & ACTIVATION (Any Partner Entity -> Admin Activation)
+  // =========================================================================
+  app.get('/api/hub/incoming-gis-areas', (_req, res) => {
+    res.json({ ok: true, incomingGisAreas });
+  });
+
+  app.post('/api/v1/integrations/gis-areas', (req, res) => {
+    const body = (req.body || {}) as Record<string, any>;
+    const areaName = String(body.areaName || body.name || '').trim();
+    if (!areaName) {
+      return res.status(400).json({ ok: false, error: 'areaName is required in GIS integration payload.' });
+    }
+    const sourceEntityName = String(body.sourceEntityName || body.entityName || 'Partner Entity').trim();
+    const sourceEntityId = String(body.sourceEntityId || body.entityId || 'ENT-EXTERNAL').trim();
+    const sourceVendor = String(body.sourceVendor || body.vendor || 'Guide Digital LiDAR').trim();
+    const emirate = String(body.emirate || 'Ajman').trim();
+    const mapRevision = Number.isFinite(Number(body.mapRevision)) ? Number(body.mapRevision) : 1;
+    const rawCode = String(body.areaCode || areaName.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'AREA');
+    const areaCode = rawCode.toUpperCase();
+    const zoneCode = String(body.zoneCode || `PZ_${areaCode.slice(0, 4)}`).toUpperCase();
+    const centerLat = Number.isFinite(Number(body.centerLat)) ? Number(body.centerLat) : 25.4112;
+    const centerLng = Number.isFinite(Number(body.centerLng)) ? Number(body.centerLng) : 55.4435;
+
+    // Parse either structured `slots[]` OR GeoJSON `features[]`
+    const parsedSlots: IncomingGisArea['slots'] = [];
+    if (Array.isArray(body.slots)) {
+      for (let i = 0; i < body.slots.length; i++) {
+        const s = body.slots[i];
+        if (!s) continue;
+        const t = String(s.type || 'Standard');
+        const safeType: ParkingSpace['type'] =
+          t === 'POD' || t === 'EV' || t === 'Premium' || t === 'Restricted' || t === 'Loading'
+            ? (t as ParkingSpace['type'])
+            : 'Standard';
+        parsedSlots.push({
+          code: String(s.code || s.id || `S_${i + 1}`),
+          type: safeType,
+          lat: Number.isFinite(Number(s.lat)) ? Number(s.lat) : centerLat + (i % 6) * 0.00004,
+          lng: Number.isFinite(Number(s.lng)) ? Number(s.lng) : centerLng + Math.floor(i / 6) * 0.00006,
+          polygon: Array.isArray(s.polygon) ? s.polygon : undefined,
+          rulesNote: typeof s.rulesNote === 'string' ? s.rulesNote : undefined,
+        });
+      }
+    } else if (Array.isArray(body.features)) {
+      body.features.forEach((f: any, idx: number) => {
+        const props = f?.properties || {};
+        const coords = f?.geometry?.coordinates;
+        let lat = centerLat;
+        let lng = centerLng;
+        let polygon: Array<{ lat: number; lng: number }> | undefined;
+        if (f?.geometry?.type === 'Point' && Array.isArray(coords) && coords.length >= 2) {
+          lng = Number(coords[0]);
+          lat = Number(coords[1]);
+        } else if (f?.geometry?.type === 'Polygon' && Array.isArray(coords?.[0])) {
+          polygon = coords[0].map((pt: number[]) => ({ lat: Number(pt[1]), lng: Number(pt[0]) }));
+          lat = polygon.reduce((s, p) => s + p.lat, 0) / Math.max(1, polygon.length);
+          lng = polygon.reduce((s, p) => s + p.lng, 0) / Math.max(1, polygon.length);
+        }
+        const rawT = String(props.slot_type || props.type || 'Standard');
+        const safeType: ParkingSpace['type'] = /pod|access/i.test(rawT)
+          ? 'POD'
+          : /ev|charg/i.test(rawT)
+            ? 'EV'
+            : /restrict|hydrant|no.?park/i.test(rawT)
+              ? 'Restricted'
+              : /premium/i.test(rawT)
+                ? 'Premium'
+                : 'Standard';
+        parsedSlots.push({
+          code: String(props.slot_id || props.code || `PU_${idx + 1}`),
+          type: safeType,
+          lat,
+          lng,
+          polygon,
+        });
+      });
+    }
+
+    const bayMix = {
+      standard: parsedSlots.filter((s) => s.type === 'Standard').length,
+      pod: parsedSlots.filter((s) => s.type === 'POD').length,
+      ev: parsedSlots.filter((s) => s.type === 'EV').length,
+      premium: parsedSlots.filter((s) => s.type === 'Premium').length,
+      restricted: parsedSlots.filter((s) => s.type === 'Restricted').length,
+    };
+
+    const layers: IncomingGisArea['layers'] = Array.isArray(body.layers) && body.layers.length > 0
+      ? body.layers
+      : [
+          { name: 'parking_slots_standard', kind: 'parking_slots', featureCount: bayMix.standard, rulesApplied: 'Standard Tariff · 5m/10m Grace' },
+          ...(bayMix.pod > 0 ? [{ name: 'parking_slots_pod', kind: 'parking_slots' as const, featureCount: bayMix.pod, rulesApplied: 'Zero-Grace · POD Permit Required' }] : []),
+          ...(bayMix.ev > 0 ? [{ name: 'parking_slots_ev', kind: 'parking_slots' as const, featureCount: bayMix.ev, rulesApplied: 'Active EV Charging Required' }] : []),
+          ...(bayMix.restricted > 0 ? [{ name: 'restricted_no_parking', kind: 'restricted_areas' as const, featureCount: bayMix.restricted, rulesApplied: 'Zero-Grace · Immediate Towing' }] : []),
+          { name: 'zone_boundary_lidar', kind: 'zones', featureCount: 1, rulesApplied: `Map Rev ${mapRevision}` },
+          { name: 'driving_lanes_centerline', kind: 'roads', featureCount: 2, rulesApplied: 'Robot Patrol Corridor' },
+        ];
+
+    const record: IncomingGisArea = {
+      id: `GIS-IN-${Date.now().toString().slice(-6)}`,
+      sourceEntityId,
+      sourceEntityName,
+      sourceVendor,
+      areaName,
+      areaNameAr: typeof body.areaNameAr === 'string' ? body.areaNameAr : undefined,
+      areaCode,
+      zoneCode,
+      emirate,
+      mapRevision,
+      receivedAt: nowIso(),
+      status: 'pending_activation',
+      centerLat,
+      centerLng,
+      boundary: Array.isArray(body.boundary) ? body.boundary : undefined,
+      layers,
+      slots: parsedSlots,
+      bayMix,
+      notes: typeof body.notes === 'string' ? body.notes : `Received via Entity GIS Integration API (${sourceVendor})`,
+    };
+
+    incomingGisAreas.unshift(record);
+    if (incomingGisAreas.length > 50) incomingGisAreas.length = 50;
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'system',
+      severity: 'info',
+      title: `New GIS Area Received · ${record.areaName}`,
+      titleAr: `وصول منطقة GIS جديدة · ${record.areaNameAr || record.areaName}`,
+      message: `${sourceEntityName} (${sourceVendor}) sent ${parsedSlots.length} GIS features (${bayMix.standard + bayMix.pod + bayMix.ev + bayMix.premium} parkable slots, ${bayMix.restricted} restricted). Select a Fines & Rules Template to activate.`,
+      messageAr: `أرسلت ${sourceEntityName} بيانات GIS (${parsedSlots.length} عنصر). اختر قالب الغرامات والقواعد لتفعيل المنطقة.`,
+      entityId: record.id,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, incomingArea: record });
+  });
+
+  app.post('/api/hub/incoming-gis-areas/simulate-entity-push', requireRoles('admin', 'ops'), (req, res) => {
+    const preset = String(req.body?.preset || 'ajman_corniche');
+    const isAlJurf = preset === 'al_jurf';
+    const baseLat = isAlJurf ? 25.4368 : 25.4142;
+    const baseLng = isAlJurf ? 55.5245 : 55.4316;
+    const slots: IncomingGisArea['slots'] = [];
+    for (let i = 1; i <= 14; i++) {
+      const col = (i - 1) % 7;
+      const row = Math.floor((i - 1) / 7);
+      const sLat = baseLat + row * 0.00014;
+      const sLng = baseLng + col * 0.000055;
+      const type: ParkingSpace['type'] =
+        i === 1 || i === 2 ? 'POD' : i === 3 || i === 4 ? 'EV' : 'Standard';
+      slots.push({
+        code: `${isAlJurf ? 'AJ' : 'AC'}_${i}`,
+        type,
+        lat: sLat,
+        lng: sLng,
+        polygon: [
+          { lat: sLat - 0.000022, lng: sLng - 0.000018 },
+          { lat: sLat - 0.000022, lng: sLng + 0.000018 },
+          { lat: sLat + 0.000022, lng: sLng + 0.000018 },
+          { lat: sLat + 0.000022, lng: sLng - 0.000018 },
+        ],
+      });
+    }
+    for (let r = 1; r <= 3; r++) {
+      const rLat = baseLat + 0.00028;
+      const rLng = baseLng + (r - 1) * 0.00012;
+      slots.push({
+        code: `RES_${r}`,
+        type: 'Restricted',
+        lat: rLat,
+        lng: rLng,
+        rulesNote: r === 1 ? 'Fire Hydrant Clearance' : 'No-Parking Crossroad Zone',
+        polygon: [
+          { lat: rLat - 0.000025, lng: rLng - 0.000035 },
+          { lat: rLat - 0.000025, lng: rLng + 0.000035 },
+          { lat: rLat + 0.000025, lng: rLng + 0.000035 },
+          { lat: rLat + 0.000025, lng: rLng - 0.000035 },
+        ],
+      });
+    }
+
+    const record: IncomingGisArea = {
+      id: `GIS-IN-${Date.now().toString().slice(-6)}`,
+      sourceEntityId: isAlJurf ? 'ENT-AJM-MUN' : 'ENT-GUIDE-DIG',
+      sourceEntityName: isAlJurf ? 'Ajman Municipality & Planning' : 'Guide Digital · Ajman Smart Mobility',
+      sourceVendor: 'Guide Digital LiDAR Scanner v2.4',
+      areaName: isAlJurf ? 'Al Jurf Commercial Plaza' : 'Ajman Corniche Sector B',
+      areaNameAr: isAlJurf ? 'ساحة الجرف التجارية' : 'كورنيش عجمان — القطاع ب',
+      areaCode: isAlJurf ? 'AJ-JURF' : 'AJ-CORN-B',
+      zoneCode: isAlJurf ? 'PZ_AJ2' : 'PZ_AC2',
+      emirate: 'Ajman',
+      mapRevision: 3,
+      receivedAt: nowIso(),
+      status: 'pending_activation',
+      centerLat: baseLat + 0.0001,
+      centerLng: baseLng + 0.00016,
+      boundary: [
+        { lat: baseLat - 0.00012, lng: baseLng - 0.0001 },
+        { lat: baseLat - 0.00012, lng: baseLng + 0.00046 },
+        { lat: baseLat + 0.00038, lng: baseLng + 0.00046 },
+        { lat: baseLat + 0.00038, lng: baseLng - 0.0001 },
+      ],
+      layers: [
+        { name: 'parking_slots_standard', kind: 'parking_slots', featureCount: 10, rulesApplied: 'Standard Tariff · Grace Period' },
+        { name: 'parking_slots_pod', kind: 'parking_slots', featureCount: 2, rulesApplied: 'Zero-Grace · POD Permit Required' },
+        { name: 'parking_slots_ev', kind: 'parking_slots', featureCount: 2, rulesApplied: 'EV Charging Only' },
+        { name: 'restricted_hydrant_crossroad', kind: 'restricted_areas', featureCount: 3, rulesApplied: 'Zero-Grace · Immediate Towing' },
+        { name: 'zone_lidar_polygon', kind: 'zones', featureCount: 1, rulesApplied: '3D LiDAR Geofence Rev 3' },
+        { name: 'patrol_corridor_lanes', kind: 'roads', featureCount: 2, rulesApplied: 'Autonomous Robot Route' },
+      ],
+      slots,
+      bayMix: { standard: 10, pod: 2, ev: 2, premium: 0, restricted: 3 },
+      notes: 'LiDAR-scanned GIS layers pushed via Entity Integration Webhook — awaiting Admin Fines & Rules Template assignment.',
+    };
+
+    incomingGisAreas.unshift(record);
+    if (incomingGisAreas.length > 50) incomingGisAreas.length = 50;
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, incomingArea: record });
+  });
+
+  app.post('/api/hub/incoming-gis-areas/:id/activate', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const item = incomingGisAreas.find((a) => a.id === req.params.id);
+    if (!item) return res.status(404).json({ ok: false, error: 'Incoming GIS area not found' });
+    if (item.status === 'activated') {
+      return res.status(409).json({ ok: false, error: 'This GIS area is already activated.' });
+    }
+
+    const configId = String(req.body?.configId || activeConfigId);
+    const chosenCfg = configs.find((c) => c.id === configId) || getActiveConfig();
+    const chosenEntity =
+      entities.find((e) => e.id === req.body?.entityId) ||
+      entities.find((e) => e.id === item.sourceEntityId) ||
+      entities[0];
+
+    const newAreaId = `PA-${String(parkingAreas.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
+    const uniqueZoneId = zones.some((z) => z.id === item.zoneCode)
+      ? `${item.zoneCode}_${Date.now().toString().slice(-3)}`
+      : item.zoneCode;
+
+    const parkableCount = item.slots.filter((s) => s.type !== 'Restricted').length;
+    const newArea: ParkingArea = {
+      id: newAreaId,
+      code: item.areaCode,
+      name: item.areaName,
+      nameAr: item.areaNameAr || item.areaName,
+      emirate: item.emirate,
+      city: item.emirate,
+      address: `${item.areaName}, ${item.emirate}, UAE`,
+      entityId: chosenEntity?.id,
+      entityName: chosenEntity?.name || item.sourceEntityName,
+      entityType: chosenEntity?.type,
+      lat: item.centerLat,
+      lng: item.centerLng,
+      zoneIds: [uniqueZoneId],
+      totalSpaces: parkableCount,
+      isCustom: true,
+      createdAt: nowIso(),
+    };
+    parkingAreas.push(newArea);
+
+    const newZone: ParkingZone = {
+      id: uniqueZoneId,
+      code: uniqueZoneId,
+      name: `${item.areaName} Zone`,
+      areaId: newAreaId,
+      areaName: item.areaName,
+      entityId: chosenEntity?.id,
+      entityName: chosenEntity?.name || item.sourceEntityName,
+      entityType: chosenEntity?.type,
+      district: item.emirate,
+      tariffPeakAed: chosenCfg.fines.nonPaymentAed >= 200 ? 8 : 6,
+      tariffOffPeakAed: 3,
+      maxStayHours: 4,
+      gracePeriodMinutes: chosenCfg.enforcement.initialGraceMin || TESTING_GRACE_MINUTES,
+      status: 'Open',
+      lat: item.centerLat,
+      lng: item.centerLng,
+      isCustom: true,
+      bayMix: {
+        standard: item.bayMix.standard,
+        ev: item.bayMix.ev,
+        pod: item.bayMix.pod,
+        premium: item.bayMix.premium,
+        loading: 0,
+      },
+      gisLayers: item.layers.map((l) => ({
+        name: l.name,
+        geometryType: l.kind === 'roads' ? 'LineString' : 'Polygon',
+        featureCount: l.featureCount,
+        category: l.kind,
+      })),
+    };
+    zones.push(newZone);
+
+    // Provision all GIS slots onto the live Digital Twin
+    item.slots.forEach((sl, idx) => {
+      const spId = `${uniqueZoneId}_${sl.code}`;
+      spaces.push({
+        id: spId,
+        zoneId: uniqueZoneId,
+        code: sl.code,
+        type: sl.type,
+        status: 'free',
+        plate: null,
+        vehicleType: null,
+        motionState: 'empty',
+        paymentStatus: 'na',
+        lastObservedAt: nowIso(),
+        sourceSystem: 'RMS',
+        sourceId: item.sourceVendor,
+        confidence: 0.99,
+        row: Math.floor(idx / 7),
+        col: idx % 7,
+        lat: sl.lat,
+        lng: sl.lng,
+        polygon: sl.polygon,
+      });
+    });
+
+    // Apply selected Fines & Rules Template to this new zone
+    chosenCfg.zoneConfigs[uniqueZoneId] = {
+      zoneId: uniqueZoneId,
+      enabled: true,
+      tariffPeakAed: newZone.tariffPeakAed,
+      tariffOffPeakAed: newZone.tariffOffPeakAed,
+      maxStayHours: 4,
+      gracePeriodMinutes: chosenCfg.enforcement.initialGraceMin || TESTING_GRACE_MINUTES,
+      robotPatrolIntervalMin: 10,
+      cameraAnprEnabled: true,
+    };
+
+    // Provision default Site VMS Camera slot for this parking area
+    cameras.push({
+      id: `CAM-${uniqueZoneId}-01`,
+      name: `${item.areaName} · Entry ANPR Cam`,
+      kind: 'Fixed ANPR',
+      zoneId: uniqueZoneId,
+      areaId: newAreaId,
+      x: 50,
+      y: 25,
+      lat: item.centerLat,
+      lng: item.centerLng,
+      status: 'online',
+      fps: 30,
+      bitrateKbps: 4200,
+      resolution: '3840x2160 (4K)',
+      streamProtocol: 'RTSP',
+      streamUrl: `rtsp://vms.saaed.ae:554/sites/${uniqueZoneId.toLowerCase()}/cam-01`,
+      vendor: item.sourceVendor,
+      anprEnabled: true,
+      coveredSpaces: item.slots.slice(0, 6).map((s) => `${uniqueZoneId}_${s.code}`),
+      feedImage: IMG_CAM_A,
+      lastFrameAt: nowIso(),
+    });
+
+    item.status = 'activated';
+    item.activatedAt = nowIso();
+    item.activatedBy = authUser.fullName;
+    item.activatedAreaId = newAreaId;
+    item.activatedZoneId = uniqueZoneId;
+    item.selectedConfigId = chosenCfg.id;
+    item.selectedEntityId = chosenEntity?.id;
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser.fullName,
+      action: `ACTIVATED GIS AREA ${item.areaName} (${uniqueZoneId}) with Rules Template ${chosenCfg.name} (${parkableCount} slots + ${item.bayMix.restricted} restricted)`,
+      timestamp: nowIso(),
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, incomingArea: item, area: newArea, zone: newZone });
+  });
+
+  app.post('/api/hub/incoming-gis-areas/:id/reject', requireRoles('admin', 'ops'), (req, res) => {
+    const item = incomingGisAreas.find((a) => a.id === req.params.id);
+    if (!item) return res.status(404).json({ ok: false, error: 'Incoming GIS area not found' });
+    item.status = 'rejected';
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, incomingArea: item });
+  });
+
+  // =========================================================================
+  // PER-PARKING-AREA CAMERAS MANAGEMENT (VMS) & LIVE STREAM INTEGRATION
+  // =========================================================================
+  app.post('/api/hub/zones/:zoneId/cameras', requireRoles('admin', 'ops'), (req, res) => {
+    const z = zones.find((item) => item.id === req.params.zoneId);
+    if (!z) return res.status(404).json({ ok: false, error: `Zone ${req.params.zoneId} not found` });
+    const body = (req.body || {}) as Record<string, any>;
+    const name = String(body.name || '').trim();
+    if (!name) return res.status(400).json({ ok: false, error: 'Camera name is required' });
+
+    const kind: CameraUnit['kind'] = ['Fixed ANPR', 'PTZ Dome', 'Vehicle-Mounted', 'Facility Entry'].includes(body.kind)
+      ? body.kind
+      : 'Fixed ANPR';
+    const streamProtocol: CameraUnit['streamProtocol'] = ['RTSP', 'HLS', 'WebRTC', 'HTTP-MJPEG'].includes(
+      body.streamProtocol
+    )
+      ? body.streamProtocol
+      : 'RTSP';
+    const camId = `CAM-${z.code}-${String(cameras.filter((c) => c.zoneId === z.id).length + 1).padStart(2, '0')}`;
+    const newCam: CameraUnit = {
+      id: camId,
+      name,
+      kind,
+      zoneId: z.id,
+      areaId: z.areaId,
+      x: 50,
+      y: 40,
+      lat: Number.isFinite(Number(body.lat)) ? Number(body.lat) : z.lat,
+      lng: Number.isFinite(Number(body.lng)) ? Number(body.lng) : z.lng,
+      status: 'online',
+      fps: Number.isFinite(Number(body.fps)) ? Number(body.fps) : 30,
+      bitrateKbps: 4200,
+      resolution: String(body.resolution || '3840x2160 (4K)'),
+      streamProtocol,
+      streamUrl: String(
+        body.streamUrl || `rtsp://vms.saaed.ae:554/sites/${z.code.toLowerCase()}/${camId.toLowerCase()}`
+      ).trim(),
+      vendor: String(body.vendor || 'Hikvision / Axis Smart VMS').trim(),
+      anprEnabled: body.anprEnabled !== false,
+      coveredSpaces: Array.isArray(body.coveredSpaces) ? body.coveredSpaces : [],
+      feedImage: typeof body.feedImage === 'string' && body.feedImage.trim() ? body.feedImage.trim() : IMG_CAM_A,
+      lastFrameAt: nowIso(),
+    };
+    cameras.push(newCam);
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, camera: newCam });
+  });
+
+  app.patch('/api/hub/cameras/:id/stream', requireRoles('admin', 'ops'), (req, res) => {
+    const cam = cameras.find((c) => c.id === req.params.id);
+    if (!cam) return res.status(404).json({ ok: false, error: 'Camera not found' });
+    const body = (req.body || {}) as Record<string, any>;
+    if (typeof body.streamUrl === 'string') cam.streamUrl = body.streamUrl.trim();
+    if (['RTSP', 'HLS', 'WebRTC', 'HTTP-MJPEG'].includes(body.streamProtocol)) {
+      cam.streamProtocol = body.streamProtocol;
+    }
+    if (typeof body.anprEnabled === 'boolean') cam.anprEnabled = body.anprEnabled;
+    if (typeof body.resolution === 'string' && body.resolution.trim()) cam.resolution = body.resolution.trim();
+    if (['online', 'maintenance', 'offline'].includes(body.status)) cam.status = body.status;
+    cam.lastFrameAt = nowIso();
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, camera: cam });
+  });
+
+  app.delete('/api/hub/cameras/:id', requireRoles('admin', 'ops'), (req, res) => {
+    const idx = cameras.findIndex((c) => c.id === req.params.id);
+    if (idx < 0) return res.status(404).json({ ok: false, error: 'Camera not found' });
+    const [removed] = cameras.splice(idx, 1);
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, removed });
   });
 
   app.post('/api/field/status', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
