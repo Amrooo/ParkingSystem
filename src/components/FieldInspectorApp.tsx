@@ -31,6 +31,7 @@ import type {
   InspectionCase,
   InspectorDirectChatMessage,
   InspectorLibraryItem,
+  InspectorSlotScanLog,
   ObservedVehicleRecord,
   OpsIncident,
   ParkingArea,
@@ -201,6 +202,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [opsChatMessages, setOpsChatMessages] = useState<InspectorDirectChatMessage[]>([]);
   const [supportChatMessages, setSupportChatMessages] = useState<InspectorDirectChatMessage[]>([]);
   const [roundCoverage, setRoundCoverage] = useState<UnitScanRoundCoverage[]>([]);
+  const [slotScanLogs, setSlotScanLogs] = useState<InspectorSlotScanLog[]>([]);
 
   // Live On-Duty Shift Timer (counts from login until Off Duty)
   const [shiftStartMs, setShiftStartMs] = useState<number>(() => {
@@ -276,7 +278,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [inquiryModalOpen, setInquiryModalOpen] = useState<boolean>(false);
   const [archiveSearchPrefill, setArchiveSearchPrefill] = useState<string>('');
   const [scannerResetKey, setScannerResetKey] = useState<number>(0);
-  const [logFilter, setLogFilter] = useState<'all' | 'approved' | 'rejected' | 'pending' | 'tasks'>('all');
+  const [logFilter, setLogFilter] = useState<'all' | 'approved' | 'rejected' | 'pending' | 'tasks' | 'scans'>('all');
   const [logViolationTypeFilter, setLogViolationTypeFilter] = useState<'ALL' | InspectionCase['violationType']>('ALL');
   const [selectedLogCase, setSelectedLogCase] = useState<InspectionCase | null>(null);
   const [incomingTaskPopup, setIncomingTaskPopup] = useState<OpsIncident | null>(null);
@@ -573,6 +575,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       if (Array.isArray(json.opsChat)) setOpsChatMessages(json.opsChat);
       if (Array.isArray(json.supportChat)) setSupportChatMessages(json.supportChat);
       if (Array.isArray(json.roundCoverage)) setRoundCoverage(json.roundCoverage);
+      if (Array.isArray(json.slotScanLogs)) setSlotScanLogs(json.slotScanLogs);
     } catch {
       // non-fatal
     }
@@ -1549,7 +1552,15 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             <button
               type="button"
               disabled={isViewOnlyMode}
-              onClick={() => setTab('check')}
+              onClick={() => {
+                setTab('check');
+                if (typeof window !== 'undefined' && window.isSecureContext && Boolean(navigator.mediaDevices)) {
+                  setVehicleCamOpen(true);
+                } else {
+                  const el = document.getElementById('inspector-evidence-photo-section');
+                  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+              }}
               className="hidden sm:inline-flex min-h-[40px] px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
               {isViewOnlyMode ? <Lock className="w-3.5 h-3.5 shrink-0" /> : <Camera className="w-3.5 h-3.5 shrink-0" />}
@@ -2325,7 +2336,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 {/* Live Interactive Emirate License Plate Input — Photo Shown ABOVE Plate Template */}
                 <form onSubmit={handlePlateCheckSubmit} className="space-y-4">
                   {/* Vehicle Evidence Photo (Shown Directly Above the Plate Frame so Inspector Sees Photo While Editing Plate) */}
-                  <div className="space-y-1.5">
+                  <div id="inspector-evidence-photo-section" className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                         <Camera className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400 shrink-0" />
@@ -3519,7 +3530,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   ? rejectedCitations
                   : logFilter === 'pending'
                     ? pendingCitations
-                    : logFilter === 'tasks'
+                    : logFilter === 'tasks' || logFilter === 'scans'
                       ? []
                       : recentCitations;
             const visibleCitations =
@@ -3527,6 +3538,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 ? statusFilteredCitations
                 : statusFilteredCitations.filter((c) => c.violationType === logViolationTypeFilter);
             const showTasks = (logFilter === 'all' || logFilter === 'tasks') && logViolationTypeFilter === 'ALL';
+            const showSlotScans = (logFilter === 'all' || logFilter === 'scans') && logViolationTypeFilter === 'ALL';
             const violationTypeList: InspectionCase['violationType'][] = [
               'Non-payment',
               'Overstay',
@@ -3550,6 +3562,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       {approvedCitations.length} {pickLang(lang, { en: 'approved', ar: 'معتمدة' })} ·{' '}
                       {rejectedCitations.length} {pickLang(lang, { en: 'rejected', ar: 'مرفوضة' })} ·{' '}
                       {pendingCitations.length} {pickLang(lang, { en: 'under review', ar: 'قيد المراجعة' })} ·{' '}
+                      {slotScanLogs.length} {pickLang(lang, { en: 'slot scans', ar: 'مواقف ممسوحة' })} ·{' '}
                       {myHistory.length} {pickLang(lang, { en: 'closed tasks', ar: 'مهام مغلقة' })}
                     </p>
                   </div>
@@ -3564,13 +3577,17 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                         <select
                           value={logFilter}
                           onChange={(e) =>
-                            setLogFilter(e.target.value as 'all' | 'approved' | 'rejected' | 'pending' | 'tasks')
+                            setLogFilter(e.target.value as 'all' | 'approved' | 'rejected' | 'pending' | 'tasks' | 'scans')
                           }
                           className="w-full h-[40px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
                         >
                           <option value="all">
-                            {pickLang(lang, { en: 'All Cases & Tasks', ar: 'جميع الحالات والمهام' })} (
-                            {recentCitations.length + myHistory.length})
+                            {pickLang(lang, { en: 'All Cases, Scans & Tasks', ar: 'جميع الحالات والمسح والمهام' })} (
+                            {recentCitations.length + slotScanLogs.length + myHistory.length})
+                          </option>
+                          <option value="scans">
+                            {pickLang(lang, { en: 'Inspected Slot Scans', ar: 'سجل مسح المواقف' })} (
+                            {slotScanLogs.length})
                           </option>
                           <option value="approved">
                             {pickLang(lang, { en: 'Approved / Confirmed', ar: 'معتمدة من العمليات' })} (
@@ -3623,6 +3640,52 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     )}
                   </div>
                 </div>
+
+                {/* Inspected Slot Scans Log (Date, Time & Location) */}
+                {showSlotScans && slotScanLogs.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 px-1">
+                      {pickLang(lang, {
+                        en: `Inspected Slot Scans (${slotScanLogs.length})`,
+                        ar: `سجل المواقف التي تم فحصها (${slotScanLogs.length})`,
+                      })}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {slotScanLogs.map((sc) => (
+                        <div
+                          key={sc.id}
+                          className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/50 p-3 shadow-2xs space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold text-[#0F2942] dark:text-white">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>{sc.spaceId}</span>
+                              <span className="text-[10px] font-bold text-slate-500">({sc.spaceType})</span>
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-mono text-[9.5px] font-extrabold uppercase">
+                              {sc.slotStatus}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                            <MapPin className="w-3 h-3 text-[#0054A6] shrink-0" />
+                            <span className="truncate font-semibold">
+                              {sc.areaName || sc.areaId || 'Parking Area'} · {sc.zoneCode || sc.zoneId}
+                            </span>
+                          </div>
+                          {typeof sc.lat === 'number' && typeof sc.lng === 'number' && (
+                            <div className="text-[10px] font-mono text-slate-400">
+                              GPS: {sc.lat.toFixed(5)}, {sc.lng.toFixed(5)}
+                            </div>
+                          )}
+                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-500">
+                            <span>{new Date(sc.scannedAt).toLocaleString()}</span>
+                            <span className="font-bold text-slate-700 dark:text-slate-300">{sc.inspectorId}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Responsive Grid of Field Citations (Approved / Rejected / Under Review) */}
                 {visibleCitations.length > 0 && (
@@ -4340,12 +4403,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       <InspectorSlotDetailPopup
         space={slotPopupSpace}
         linkedCase={
-          slotPopupSpace
+          slotPopupSpace && slotPopupSpace.plate
             ? areaCases.find(
                 (c) =>
-                  c.spaceId === slotPopupSpace.code ||
-                  c.spaceId === slotPopupSpace.id ||
-                  (slotPopupSpace.plate && normalizePlateKey(c.plate) === normalizePlateKey(slotPopupSpace.plate))
+                  c.stage !== 'rejected' &&
+                  normalizePlateKey(c.plate) === normalizePlateKey(slotPopupSpace.plate || '') &&
+                  (c.spaceId === slotPopupSpace.code || c.spaceId === slotPopupSpace.id || c.zoneId === slotPopupSpace.zoneId)
               ) || null
             : null
         }
@@ -4374,16 +4437,226 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             .then((r) => r.json())
             .then((j) => {
               if (Array.isArray(j.roundCoverage)) setRoundCoverage(j.roundCoverage);
+              if (Array.isArray(j.slotScanLogs)) setSlotScanLogs(j.slotScanLogs);
               showToast(
                 'ok',
                 pickLang(lang, {
-                  en: `Slot ${sp.code} logged as scanned in your current patrol round.`,
-                  ar: `تم تسجيل مسح الموقف ${sp.code} ضمن جولة التفتيش الحالية.`,
+                  en: `Slot ${sp.code} logged as inspected (${new Date().toLocaleTimeString()} · ${sp.zoneId}).`,
+                  ar: `تم تسجيل فحص الموقف ${sp.code} في السجل بالتاريخ والوقت والموقع.`,
                 })
               );
             })
             .catch(() => null);
         }}
+        renderInspectWorkbench={(sp, onFinish) => (
+          <form onSubmit={handlePlateCheckSubmit} className="space-y-4">
+            {/* 1. Vehicle Evidence Photo (Camera + Gallery + Stamped Preview) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5 text-[#0054A6]" />
+                  <span>{pickLang(lang, { en: 'Vehicle Evidence Photo (Stamped)', ar: 'صورة المركبة كدليل (مختومة)' })}</span>
+                </span>
+                <span className="font-mono text-[10px] text-slate-500">
+                  {sp.zoneId} · {sp.code}
+                </span>
+              </div>
+
+              {finePhoto ? (
+                <div className="rounded-2xl overflow-hidden border border-emerald-300 dark:border-emerald-800 bg-slate-950">
+                  <img src={finePhoto} alt="Stamped evidence" className="w-full max-h-48 object-contain bg-slate-950" />
+                  <div className="px-3 py-1.5 bg-emerald-950/90 text-emerald-200 flex items-center justify-between text-[10.5px]">
+                    <span>{pickLang(lang, { en: 'Evidence Photo Stamped ✓', ar: 'تم ختم صورة الدليل ✓' })}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setVehicleCamOpen(true)}
+                        className="px-2 py-0.5 rounded bg-sky-500/80 text-white font-bold cursor-pointer"
+                      >
+                        {pickLang(lang, { en: 'Retake', ar: 'إعادة التصوير' })}
+                      </button>
+                      <label className="px-2 py-0.5 rounded bg-white/15 text-white font-bold cursor-pointer">
+                        <span>{pickLang(lang, { en: 'Gallery', ar: 'المعرض' })}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            handleVehicleEvidenceUpload(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVehicleCamOpen(true)}
+                    className="min-h-[46px] rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>{pickLang(lang, { en: 'Take Vehicle Photo', ar: 'تصوير المركبة' })}</span>
+                  </button>
+                  <label className="min-h-[46px] rounded-xl border-2 border-dashed border-amber-400/80 bg-amber-50/60 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer">
+                    <Upload className="w-4 h-4 text-[#0054A6]" />
+                    <span>{pickLang(lang, { en: 'Upload Gallery', ar: 'رفع من المعرض' })}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        handleVehicleEvidenceUpload(f);
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* 2. Interactive UAE License Plate Input */}
+            <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 p-3">
+              <InteractiveUaePlateInput
+                emirate={plateEmirate}
+                code={plateCode}
+                number={plateNumber}
+                category={plateCategory}
+                lang={lang}
+                onChangeEmirate={(next) => setPlateEmirate(next)}
+                onChangeCode={(next) => setPlateCode(next)}
+                onChangeNumber={(next) => setPlateNumber(next)}
+                onChangeCategory={(next) => setPlateCategory(next)}
+                onReset={resetForNextVehicle}
+              />
+            </div>
+
+            {/* 3. Plate Modification Approval Gate */}
+            {isPlateModifiedFromAnpr && (
+              <div
+                className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
+                  needsPlateModificationApproval
+                    ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-800'
+                    : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                }`}
+              >
+                <div className="text-[11px]">
+                  <div className="font-extrabold">
+                    {needsPlateModificationApproval
+                      ? pickLang(lang, { en: 'Approve Modified Plate Reading', ar: 'اعتماد قراءة اللوحة المعدّلة' })
+                      : pickLang(lang, { en: 'Corrected Plate Approved ✓', ar: 'تم اعتماد اللوحة المعدّلة ✓' })}
+                  </div>
+                  <div className="font-mono text-[10.5px] text-slate-600 dark:text-slate-300">
+                    {anprOriginalPlate} → <b>{formattedCheckPlate}</b>
+                  </div>
+                </div>
+                {needsPlateModificationApproval && (
+                  <button
+                    type="button"
+                    onClick={() => setApprovedModifiedPlateKey(currentModifiedApprovalKey)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {pickLang(lang, { en: 'Approve Plate', ar: 'اعتماد اللوحة' })}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* 4. Verify / Inquiry CTA */}
+            <button
+              type="submit"
+              disabled={
+                isViewOnlyMode ||
+                needsPlateModificationApproval ||
+                busy ||
+                extractingPlateFromPhoto ||
+                !plateNumber.trim() ||
+                !finePhoto ||
+                isAlreadyVerified
+              }
+              className="w-full min-h-[46px] rounded-xl bg-[#0F2942] hover:bg-[#0054A6] disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ScanLine className="w-4 h-4" />
+              <span>
+                {extractingPlateFromPhoto
+                  ? pickLang(lang, { en: 'Reading Plate...', ar: 'جاري قراءة اللوحة...' })
+                  : isAlreadyVerified
+                    ? pickLang(lang, { en: 'Verified ✓', ar: 'تم التحقق ✓' })
+                    : pickLang(lang, { en: 'Inquiry & Verify Compliance', ar: 'استعلام والتحقق من الالتزام' })}
+              </span>
+            </button>
+
+            {/* 5. Inline Compliance Verdict & Enforcement Actions */}
+            {checkResult && (
+              <div
+                className={`rounded-2xl border p-3.5 space-y-3 ${
+                  checkResult.compliant
+                    ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                  <span>
+                    {checkResult.compliant
+                      ? pickLang(lang, { en: 'Compliant — Valid Ticket / Permit ✓', ar: 'ملتزم — تذكرة أو تصريح ساري ✓' })
+                      : pickLang(lang, { en: 'Non-Compliant — Enforcement Action Required', ar: 'غير ملتزم — يتطلب إجراء تفتيشي' })}
+                  </span>
+                  <span className="font-mono">{formattedCheckPlate}</span>
+                </div>
+
+                {!checkResult.compliant && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value={fineType}
+                        onChange={(e) => setFineType(e.target.value)}
+                        className="h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+                      >
+                        {violationChips.map((vc) => (
+                          <option key={vc.value} value={vc.value}>
+                            {isRtl ? vc.labelAr : vc.labelEn} ({vc.aed} AED)
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={fineNote}
+                        onChange={(e) => setFineNote(e.target.value)}
+                        placeholder={pickLang(lang, { en: 'Inspector note...', ar: 'ملاحظة المفتش...' })}
+                        className="h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          await handleIssueFine();
+                          onFinish();
+                        }}
+                        className="flex-1 min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                      >
+                        {pickLang(lang, { en: 'Submit Violation for Audit', ar: 'رفع مقترح مخالفة للتدقيق' })}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onFinish}
+                        className="min-h-[42px] px-3.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                      >
+                        {pickLang(lang, { en: 'Close', ar: 'إغلاق' })}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </form>
+        )}
       />
     </div>
   );

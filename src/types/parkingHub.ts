@@ -395,6 +395,24 @@ export interface UnitScanRoundCoverage {
   active: boolean;
 }
 
+export interface InspectorSlotScanLog {
+  id: string;
+  inspectorId: string;
+  inspectorName: string;
+  areaId?: string;
+  areaName?: string;
+  zoneId: string;
+  zoneCode?: string;
+  zoneName?: string;
+  spaceId: string;
+  spaceType: string;
+  slotStatus: string;
+  plate?: string | null;
+  lat?: number;
+  lng?: number;
+  scannedAt: string;
+}
+
 export interface ParkingSystemConfig {
   id: string;
   name: string;

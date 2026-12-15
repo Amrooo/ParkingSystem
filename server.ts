@@ -5097,6 +5097,73 @@ async function startServer() {
   anprReads.length = 0;
   driverVehicles.length = 0;
   loadPersistedWorkspaceState();
+
+  // Reconcile every bay's status & color against its CURRENT vehicle's active payment/permit and real active cases
+  const reconcileAllSpaceStatuses = () => {
+    const nowMs = Date.now();
+    for (const sp of spaces) {
+      if (!sp.plate || sp.status === 'free') continue;
+      const fp = plateFingerprint(sp.plate);
+      const hasActivePermitOrTicket = paymentsPermits.some(
+        (p) =>
+          p.status === 'active' &&
+          plateFingerprint(p.plate) === fp &&
+          new Date(p.validUntil).getTime() > nowMs
+      );
+      if (hasActivePermitOrTicket) {
+        sp.status = 'occupied';
+        sp.paymentStatus = 'paid';
+        continue;
+      }
+      // Only consider cases belonging to the CURRENT vehicle in this bay (never stale historical vehicles)
+      const currentPlateCases = cases.filter(
+        (c) =>
+          plateFingerprint(c.plate) === fp &&
+          (c.spaceId === sp.code || c.spaceId === sp.id || c.zoneId === sp.zoneId)
+      );
+      if (currentPlateCases.length === 0) continue;
+
+      const hasConfirmedUnpaid = currentPlateCases.some(
+        (c) =>
+          c.stage === 'confirmed' &&
+          c.settlementStatus !== 'paid_early' &&
+          c.settlementStatus !== 'paid_full' &&
+          c.settlementStatus !== 'waived'
+      );
+      const hasZeroGraceActive = currentPlateCases.some(
+        (c) =>
+          c.stage === 'awaiting_review' &&
+          /POD|Restricted|Double/i.test(c.violationType)
+      );
+      const hasPendingReview = currentPlateCases.some(
+        (c) => c.stage === 'awaiting_review' || c.stage === 'returned'
+      );
+      const hasInitialGrace = currentPlateCases.some((c) => c.stage === 'initial_capture');
+      const allRejectedOrDismissed = currentPlateCases.every(
+        (c) =>
+          c.stage === 'rejected' ||
+          c.settlementStatus === 'paid_early' ||
+          c.settlementStatus === 'paid_full' ||
+          c.settlementStatus === 'waived'
+      );
+
+      if (hasConfirmedUnpaid || hasZeroGraceActive) {
+        sp.status = 'violation';
+        sp.paymentStatus = 'unpaid';
+      } else if (hasPendingReview) {
+        sp.status = 'awaiting_review';
+        sp.paymentStatus = 'unpaid';
+      } else if (hasInitialGrace) {
+        sp.status = 'awaiting_review';
+        sp.paymentStatus = 'grace_period';
+      } else if (allRejectedOrDismissed) {
+        // Rejected / waived / settled case returns the bay cleanly to normal (never stuck red/amber)
+        sp.status = 'occupied';
+        sp.paymentStatus = 'paid';
+      }
+    }
+  };
+  reconcileAllSpaceStatuses();
   loadPaidPlatesStore();
   loadAnprLearningStore();
   reconcileWorkspacePlateAndPhotoConsistency();
@@ -8398,6 +8465,23 @@ async function startServer() {
     string,
     { completedRoundsToday: number; scannedSlots: Set<string>; lastScanAt: string }
   >();
+  const inspectorSlotScanLogs: Array<{
+    id: string;
+    inspectorId: string;
+    inspectorName: string;
+    areaId?: string;
+    areaName?: string;
+    zoneId: string;
+    zoneCode?: string;
+    zoneName?: string;
+    spaceId: string;
+    spaceType: string;
+    slotStatus: string;
+    plate?: string | null;
+    lat?: number;
+    lng?: number;
+    scannedAt: string;
+  }> = [];
 
   const recordInspectorSlotScan = (inspectorId: string, zoneId: string, spaceId: string) => {
     const cleanZone = String(zoneId || zones[0]?.id || 'PZ_A1');
@@ -8499,6 +8583,9 @@ async function startServer() {
       opsChat: opsMessages,
       supportChat: supportMessages,
       roundCoverage: computeZoneRoundCoverage(zoneId, inspectorId),
+      slotScanLogs: inspectorSlotScanLogs
+        .filter((l) => isOpsOrAdmin || l.inspectorId === inspectorId)
+        .slice(0, 120),
     });
   });
 
@@ -8513,8 +8600,49 @@ async function startServer() {
     const resolvedSpaceId = String(spaceId || '').trim();
     if (!resolvedSpaceId) return res.status(400).json({ ok: false, error: 'spaceId is required' });
     recordInspectorSlotScan(inspectorId, resolvedZoneId, resolvedSpaceId);
+
+    const matchedZone = zones.find((z) => z.id === resolvedZoneId || z.code === resolvedZoneId);
+    const matchedArea = matchedZone?.areaId
+      ? parkingAreas.find((a) => a.id === matchedZone.areaId)
+      : parkingAreas[0];
+    const matchedSpace = spaces.find(
+      (s) =>
+        s.zoneId === (matchedZone?.id || resolvedZoneId) &&
+        (s.code.toUpperCase() === resolvedSpaceId.toUpperCase() || s.id.toUpperCase() === resolvedSpaceId.toUpperCase())
+    );
+
+    const scanLog = {
+      id: `SCN-${Date.now().toString().slice(-6)}`,
+      inspectorId,
+      inspectorName: authUser.fullName,
+      areaId: matchedArea?.id,
+      areaName: matchedArea?.name,
+      zoneId: matchedZone?.id || resolvedZoneId,
+      zoneCode: matchedZone?.code || resolvedZoneId,
+      zoneName: matchedZone?.name || resolvedZoneId,
+      spaceId: matchedSpace?.code || resolvedSpaceId,
+      spaceType: matchedSpace?.type || 'Standard',
+      slotStatus: matchedSpace?.status || 'free',
+      plate: matchedSpace?.plate || null,
+      lat: matchedSpace?.lat ?? matchedZone?.lat ?? matchedArea?.lat,
+      lng: matchedSpace?.lng ?? matchedZone?.lng ?? matchedArea?.lng,
+      scannedAt: nowIso(),
+    };
+    inspectorSlotScanLogs.unshift(scanLog);
+    if (inspectorSlotScanLogs.length > 300) inspectorSlotScanLogs.length = 300;
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser.fullName,
+      action: `SLOT INSPECTED · ${scanLog.spaceId} (${scanLog.zoneCode} · ${scanLog.areaName || 'Area'}) [${scanLog.slotStatus}]`,
+      caseId: scanLog.id,
+      timestamp: scanLog.scannedAt,
+    });
+
     res.json({
       ok: true,
+      scanLog,
+      slotScanLogs: inspectorSlotScanLogs.filter((l) => l.inspectorId === inspectorId).slice(0, 120),
       roundCoverage: computeZoneRoundCoverage(resolvedZoneId, inspectorId),
     });
   });

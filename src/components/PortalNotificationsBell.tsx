@@ -12,6 +12,8 @@ import {
   CreditCard,
   MessageSquareWarning,
   ShieldAlert,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { PortalNotification, UserRole } from '../types/parkingHub';
@@ -41,6 +43,56 @@ function formatRelativeTime(iso: string, isAr: boolean): string {
   return isAr ? `منذ ${days} ي` : `${days}d ago`;
 }
 
+let sharedNotifAudioCtx: AudioContext | null = null;
+function getNotifAudioContext(): AudioContext | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedNotifAudioCtx) sharedNotifAudioCtx = new AudioCtx();
+    if (sharedNotifAudioCtx.state === 'suspended') {
+      void sharedNotifAudioCtx.resume().catch(() => null);
+    }
+    return sharedNotifAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+export function playPortalNotificationSound(severity: PortalNotification['severity'] = 'info') {
+  const ctx = getNotifAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const tones =
+      severity === 'urgent' || severity === 'warning'
+        ? [
+            { freq: 880, start: 0, dur: 0.11 },
+            { freq: 1174, start: 0.13, dur: 0.14 },
+          ]
+        : [
+            { freq: 740, start: 0, dur: 0.1 },
+            { freq: 988, start: 0.11, dur: 0.13 },
+          ];
+    tones.forEach(({ freq, start, dur }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + start);
+      gain.gain.setValueAtTime(0.001, now + start);
+      gain.gain.linearRampToValueAtTime(0.14, now + start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    });
+  } catch {
+    // ignore audio playback restrictions
+  }
+}
+
 export function PortalNotificationsBell({
   lang,
   viewerRole,
@@ -55,6 +107,28 @@ export function PortalNotificationsBell({
   const [items, setItems] = useState<ClientPortalNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [liveBanner, setLiveBanner] = useState<ClientPortalNotification | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('saaed_notif_sound') !== 'muted';
+    } catch {
+      return true;
+    }
+  });
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
+  // Unlock Web Audio context on first user gesture so notification chimes play reliably on all devices
+  useEffect(() => {
+    const unlock = () => {
+      getNotifAudioContext();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true, once: true });
+    window.addEventListener('keydown', unlock, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
   const [browserAlertPerm, setBrowserAlertPerm] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
   );
@@ -86,6 +160,23 @@ export function PortalNotificationsBell({
         const brandNew = next.find((n) => !n.read && !knownIdsRef.current.has(n.id));
         if (brandNew) {
           setLiveBanner(brandNew);
+          if (soundEnabledRef.current) {
+            playPortalNotificationSound(brandNew.severity);
+            // Spoken voice notification via Web Speech API
+            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+              try {
+                window.speechSynthesis.cancel();
+                const spoken = new SpeechSynthesisUtterance(
+                  isAr ? brandNew.titleAr || brandNew.title : brandNew.title
+                );
+                spoken.lang = isAr ? 'ar-AE' : 'en-US';
+                spoken.rate = 1.02;
+                window.speechSynthesis.speak(spoken);
+              } catch {
+                // ignore speech synthesis restrictions
+              }
+            }
+          }
           if (
             typeof window !== 'undefined' &&
             'Notification' in window &&
@@ -365,6 +456,31 @@ export function PortalNotificationsBell({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !soundEnabled;
+                          setSoundEnabled(next);
+                          try {
+                            window.localStorage.setItem('saaed_notif_sound', next ? 'on' : 'muted');
+                          } catch {
+                            // ignore
+                          }
+                          if (next) playPortalNotificationSound('info');
+                        }}
+                        title={
+                          soundEnabled
+                            ? pickLang(lang, { en: 'Notification Sound: ON', ar: 'صوت الإشعارات: مفعّل' })
+                            : pickLang(lang, { en: 'Notification Sound: Muted', ar: 'صوت الإشعارات: صامت' })
+                        }
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                          soundEnabled
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                      </button>
                       {browserAlertPerm === 'default' && (
                         <button
                           type="button"

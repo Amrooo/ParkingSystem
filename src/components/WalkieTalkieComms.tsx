@@ -187,9 +187,12 @@ export function WalkieTalkieRecorderBar({
   const [recording, setRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
+  const [sentFeedback, setSentFeedback] = useState<string | null>(null);
   const [sendingAudio, setSendingAudio] = useState(false);
 
   const streamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const pcmChunksRef = useRef<Float32Array[]>([]);
@@ -218,17 +221,26 @@ export function WalkieTalkieRecorderBar({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    mediaRecorderRef.current = null;
   };
 
   useEffect(() => {
     return () => cleanupAudio();
   }, []);
 
+  const blobToDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Audio encoding failed'));
+      reader.readAsDataURL(blob);
+    });
+
   const startRecording = async () => {
     if (disabled || recording || sendingAudio) return;
     setMicError(null);
+    setSentFeedback(null);
 
-    // On plain HTTP LAN IP, switch straight to our live HTTPS (:3443) server so real device mic works
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
       if (
         window.location.protocol === 'http:' &&
@@ -250,29 +262,98 @@ export function WalkieTalkieRecorderBar({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      pcmChunksRef.current = [];
 
-      const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') await ctx.resume();
-      audioCtxRef.current = ctx;
-      sampleRateRef.current = ctx.sampleRate || 16000;
+      if (typeof MediaRecorder !== 'undefined') {
+        mediaChunksRef.current = [];
+        // Let the mobile/tablet browser pick its own native hardware-supported codec (AAC/MP4 on iOS Safari, WebM/Opus on Android Chrome)
+        let recorder: MediaRecorder;
+        try {
+          recorder = new MediaRecorder(stream);
+        } catch {
+          const fallbackType = ['audio/mp4', 'audio/webm', 'audio/ogg'].find((t) => {
+            try {
+              return MediaRecorder.isTypeSupported(t);
+            } catch {
+              return false;
+            }
+          });
+          recorder = fallbackType ? new MediaRecorder(stream, { mimeType: fallbackType }) : new MediaRecorder(stream);
+        }
+        mediaRecorderRef.current = recorder;
 
-      const source = ctx.createMediaStreamSource(stream);
-      const processor = ctx.createScriptProcessor(4096, 1, 1);
-      processorRef.current = processor;
-      processor.onaudioprocess = (ev) => {
-        const input = ev.inputBuffer.getChannelData(0);
-        pcmChunksRef.current.push(new Float32Array(input));
-      };
-      source.connect(processor);
-      processor.connect(ctx.destination);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            mediaChunksRef.current.push(ev.data);
+          }
+        };
 
-      playWalkieBeep('start');
-      startTimeRef.current = Date.now();
-      setElapsedSec(0);
-      setRecording(true);
+        recorder.onstop = async () => {
+          const dur = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
+          // Allow mobile WebKit / Android Chrome to flush the final ondataavailable chunk before reading
+          await new Promise((r) => window.setTimeout(r, 180));
+          const chunks = [...mediaChunksRef.current];
+          const detectedType = chunks.find((c) => c.type)?.type || recorder.mimeType || 'audio/mp4';
+          cleanupAudio();
+
+          const blob = new Blob(chunks, { type: detectedType });
+          if (blob.size === 0) {
+            setMicError(
+              pickLang(lang, {
+                en: `Mic returned 0 bytes (${detectedType}). Please reload the page and allow Microphone permission.`,
+                ar: `لم يلتقط الميكروفون أي بيانات (${detectedType}). أعد تحميل الصفحة واسمح بإذن الميكروفون.`,
+              })
+            );
+            return;
+          }
+
+          setSendingAudio(true);
+          try {
+            const dataUrl = await blobToDataUrl(blob);
+            await onSendAudio(dataUrl, dur);
+            setSentFeedback(
+              pickLang(lang, {
+                en: `Voice message sent (${dur}s · ${Math.max(1, Math.round(blob.size / 1024))} KB) ✓`,
+                ar: `تم إرسال الرسالة الصوتية (${dur}ث) ✓`,
+              })
+            );
+            window.setTimeout(() => setSentFeedback(null), 3500);
+          } catch (err) {
+            setMicError(err instanceof Error ? err.message : 'Failed to send audio message');
+          } finally {
+            setSendingAudio(false);
+          }
+        };
+
+        // IMPORTANT: Do NOT open a separate AudioContext beep while mic stream is active (steals iOS/Android audio session!)
+        startTimeRef.current = Date.now();
+        setElapsedSec(0);
+        setRecording(true);
+        recorder.start();
+      } else {
+        // Fallback for older browsers without MediaRecorder: pure Web Audio WAV PCM
+        pcmChunksRef.current = [];
+        const AudioCtx =
+          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') await ctx.resume();
+        audioCtxRef.current = ctx;
+        sampleRateRef.current = ctx.sampleRate || 16000;
+
+        const source = ctx.createMediaStreamSource(stream);
+        const processor = ctx.createScriptProcessor(4096, 1, 1);
+        processorRef.current = processor;
+        processor.onaudioprocess = (ev) => {
+          pcmChunksRef.current.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+        };
+        source.connect(processor);
+        processor.connect(ctx.destination);
+
+        playWalkieBeep('start');
+        startTimeRef.current = Date.now();
+        setElapsedSec(0);
+        setRecording(true);
+      }
+
       timerRef.current = window.setInterval(() => {
         setElapsedSec(Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000)));
       }, 300);
@@ -290,33 +371,37 @@ export function WalkieTalkieRecorderBar({
 
   const stopRecording = async () => {
     if (!recording) return;
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setRecording(false);
+
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+      return;
+    }
+
+    // Fallback WAV path
     const dur = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
     const captured = [...pcmChunksRef.current];
     const rate = sampleRateRef.current;
-    setRecording(false);
     cleanupAudio();
-
-    if (captured.length === 0) {
-      setMicError(
-        pickLang(lang, {
-          en: 'No audio captured — speak for at least 1 second before tapping Send.',
-          ar: 'لم يتم التقاط صوت — تحدث لمدة ثانية على الأقل قبل الإرسال.',
-        })
-      );
-      return;
-    }
+    if (captured.length === 0) return;
 
     setSendingAudio(true);
     try {
       const wavBlob = encodeMonoWav(captured, rate);
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Audio encoding failed'));
-        reader.readAsDataURL(wavBlob);
-      });
+      const dataUrl = await blobToDataUrl(wavBlob);
       playWalkieBeep('end');
       await onSendAudio(dataUrl, dur);
+      setSentFeedback(
+        pickLang(lang, {
+          en: `Voice message sent (${dur}s) ✓`,
+          ar: `تم إرسال الرسالة الصوتية (${dur}ث) ✓`,
+        })
+      );
+      window.setTimeout(() => setSentFeedback(null), 3000);
     } catch (err) {
       setMicError(err instanceof Error ? err.message : 'Failed to send audio message');
     } finally {
@@ -379,6 +464,12 @@ export function WalkieTalkieRecorderBar({
           )}
         </button>
       </div>
+
+      {sentFeedback && (
+        <div className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-2.5 py-1.5">
+          {sentFeedback}
+        </div>
+      )}
 
       {micError && (
         <div className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-xl px-2.5 py-1.5">

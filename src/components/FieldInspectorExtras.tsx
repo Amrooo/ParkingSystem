@@ -121,13 +121,18 @@ export function InspectorSideDrawer({
     }
   }, [open, initialSection]);
 
-  // Fast 3-second live polling while chat drawer is open (ensures instant voice sync on HTTPS LAN devices)
+  const onRefreshCommsRef = React.useRef(onRefreshComms);
+  onRefreshCommsRef.current = onRefreshComms;
+
+  const [localSentMsgs, setLocalSentMsgs] = useState<InspectorDirectChatMessage[]>([]);
+
+  // Fast 3-second live polling while chat drawer is open (uses ref so 1s shift timer never resets interval)
   React.useEffect(() => {
     if (!open || (section !== 'ops_chat' && section !== 'support_chat')) return;
-    onRefreshComms();
-    const id = window.setInterval(() => onRefreshComms(), 3000);
+    onRefreshCommsRef.current();
+    const id = window.setInterval(() => onRefreshCommsRef.current(), 3000);
     return () => window.clearInterval(id);
-  }, [open, section, onRefreshComms]);
+  }, [open, section]);
   const [chatText, setChatText] = useState('');
   const [sending, setSending] = useState(false);
   const [expandedLibId, setExpandedLibId] = useState<string | null>(null);
@@ -166,14 +171,23 @@ export function InspectorSideDrawer({
       if (!res.ok) {
         throw new Error((json as { error?: string }).error || `Send failed (${res.status})`);
       }
+      if (json.message) {
+        setLocalSentMsgs((prev) => [...prev, json.message]);
+      }
       if (!audio) setChatText('');
-      onRefreshComms();
+      onRefreshCommsRef.current();
     } finally {
       setSending(false);
     }
   };
 
-  const activeMessages = section === 'support_chat' ? supportChat : opsChat;
+  const activeMessages = useMemo(() => {
+    const base = section === 'support_chat' ? supportChat : opsChat;
+    const ch = section === 'support_chat' ? 'support' : 'ops';
+    const seen = new Set(base.map((m) => m.id));
+    const extras = localSentMsgs.filter((m) => m.channel === ch && !seen.has(m.id));
+    return [...base, ...extras];
+  }, [section, supportChat, opsChat, localSentMsgs]);
 
   if (typeof document === 'undefined') return null;
 
@@ -577,7 +591,10 @@ export function InspectorOrganizedSlotsGrid({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return spaces.filter((s) => {
-      if (filter !== 'all' && s.status !== filter) return false;
+      const isGraceOrReview = s.status === 'awaiting_review' || s.paymentStatus === 'grace_period';
+      if (filter === 'awaiting_review' && !isGraceOrReview) return false;
+      if (filter === 'occupied' && (s.status !== 'occupied' || s.paymentStatus === 'grace_period')) return false;
+      if (filter !== 'all' && filter !== 'awaiting_review' && filter !== 'occupied' && s.status !== filter) return false;
       if (!q) return true;
       return s.code.toLowerCase().includes(q) || (s.plate || '').toLowerCase().includes(q);
     });
@@ -598,12 +615,12 @@ export function InspectorOrganizedSlotsGrid({
               {
                 id: 'awaiting_review',
                 label: pickLang(lang, { en: 'Grace/Review', ar: 'مهلة/تدقيق' }),
-                count: spaces.filter((s) => s.status === 'awaiting_review').length,
+                count: spaces.filter((s) => s.status === 'awaiting_review' || s.paymentStatus === 'grace_period').length,
               },
               {
                 id: 'occupied',
                 label: pickLang(lang, { en: 'Paid', ar: 'مدفوع' }),
-                count: spaces.filter((s) => s.status === 'occupied').length,
+                count: spaces.filter((s) => s.status === 'occupied' && s.paymentStatus !== 'grace_period').length,
               },
               {
                 id: 'free',
@@ -645,13 +662,15 @@ export function InspectorOrganizedSlotsGrid({
           const toneCls =
             sp.status === 'violation'
               ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-              : sp.status === 'awaiting_review'
-                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
-                : sp.status === 'occupied'
-                  ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800 text-sky-800 dark:text-sky-200'
-                  : sp.type === 'Restricted'
-                    ? 'bg-slate-200/70 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                    : 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200';
+              : sp.paymentStatus === 'expired'
+                ? 'bg-orange-50 dark:bg-orange-950/40 border-orange-300 dark:border-orange-800 text-orange-800 dark:text-orange-200'
+                : sp.status === 'awaiting_review' || sp.paymentStatus === 'grace_period'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                  : sp.status === 'occupied'
+                    ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800 text-sky-800 dark:text-sky-200'
+                    : sp.type === 'Restricted'
+                      ? 'bg-slate-200/70 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      : 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200';
           return (
             <motion.button
               key={sp.id}
@@ -685,6 +704,7 @@ export function InspectorSlotDetailPopup({
   onClose,
   onInspectSlot,
   onMarkScanned,
+  renderInspectWorkbench,
 }: {
   space: ParkingSpace | null;
   linkedCase?: InspectionCase | null;
@@ -693,7 +713,14 @@ export function InspectorSlotDetailPopup({
   onClose: () => void;
   onInspectSlot: (space: ParkingSpace) => void;
   onMarkScanned?: (space: ParkingSpace) => void;
+  renderInspectWorkbench?: (space: ParkingSpace, onFinish: () => void) => React.ReactNode;
 }) {
+  const [inspectMode, setInspectMode] = useState(false);
+
+  React.useEffect(() => {
+    setInspectMode(false);
+  }, [space?.id]);
+
   if (typeof document === 'undefined') return null;
 
   return createPortal(
@@ -703,19 +730,22 @@ export function InspectorSlotDetailPopup({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[1280] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1280] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           onClick={onClose}
         >
           <motion.div
+            layout
             initial={{ opacity: 0, scale: 0.92, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 12 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            className={`w-full ${
+              inspectMode ? 'max-w-2xl' : 'max-w-md'
+            } max-h-[92dvh] rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col`}
           >
             {/* Header */}
-            <div className="px-5 py-4 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-base font-extrabold text-slate-900 dark:text-white">
@@ -737,97 +767,131 @@ export function InspectorSlotDetailPopup({
                   >
                     {space.status.replace('_', ' ')}
                   </span>
+                  {inspectMode && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#0054A6] text-white text-[9.5px] font-extrabold uppercase">
+                      {pickLang(lang, { en: 'Live Inspection', ar: 'تفتيش مباشر' })}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-slate-500 font-mono mt-0.5">
                   Zone {space.zoneId} · Source: {space.sourceSystem}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-8 h-8 rounded-xl bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {inspectMode && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectMode(false)}
+                    className="px-2.5 h-8 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 text-[11px] font-bold cursor-pointer"
+                  >
+                    {pickLang(lang, { en: 'Slot Info', ar: 'بيانات الموقف' })}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-8 h-8 rounded-xl bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Body */}
-            <div className="p-5 space-y-4">
-              {space.plate ? (
-                <div className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700">
-                  <UaeLicensePlate plate={space.plate} size="md" />
-                  <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    {pickLang(lang, { en: 'Payment Compliance:', ar: 'حالة الدفع:' })}{' '}
-                    <span className="font-extrabold uppercase">{space.paymentStatus.replace('_', ' ')}</span>
-                  </div>
-                </div>
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+              {inspectMode && renderInspectWorkbench ? (
+                renderInspectWorkbench(space, onClose)
               ) : (
-                <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-800/60 text-center text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                  {pickLang(lang, { en: 'Slot is currently free & available.', ar: 'الموقف شاغر ومتاح حالياً.' })}
-                </div>
-              )}
-
-              {linkedCase && (
-                <div className="rounded-2xl bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 p-3.5 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between font-extrabold text-rose-800 dark:text-rose-200">
-                    <span className="inline-flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      <span>{linkedCase.violationType}</span>
-                    </span>
-                    <span className="font-mono">{linkedCase.id}</span>
-                  </div>
-                  <div className="text-[11px] text-rose-700 dark:text-rose-300 flex items-center justify-between">
-                    <span>Stage: {linkedCase.stage}</span>
-                    {linkedCase.fineAed ? <span className="font-mono font-extrabold">AED {linkedCase.fineAed}</span> : null}
-                  </div>
-                </div>
-              )}
-
-              {(linkedCase?.initialObservation?.imageUrl || linkedCase?.repeatObservation?.imageUrl || space.photoUrl) && (
-                <img
-                  src={linkedCase?.initialObservation?.imageUrl || linkedCase?.repeatObservation?.imageUrl || space.photoUrl}
-                  alt={space.code}
-                  className="w-full max-h-44 object-cover rounded-2xl border border-slate-200 dark:border-slate-700"
-                />
-              )}
-
-              {viewOnly ? (
-                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] font-bold text-amber-800 dark:text-amber-200 flex items-center gap-2">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <span>
-                    {pickLang(lang, {
-                      en: 'View-Only Mode: Move within 10m of this parking area to inspect or verify.',
-                      ar: 'وضع العرض فقط: يجب التواجد ضمن 10 أمتار من منطقة المواقف للبدء بالتفتيش.',
-                    })}
-                  </span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  {onMarkScanned && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onMarkScanned(space);
-                        onClose();
-                      }}
-                      className="min-h-[46px] px-3.5 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{pickLang(lang, { en: 'Mark Scanned', ar: 'تم المسح ✓' })}</span>
-                    </button>
+                <>
+                  {space.plate ? (
+                    <div className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700">
+                      <UaeLicensePlate plate={space.plate} size="md" />
+                      <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        {pickLang(lang, { en: 'Payment Compliance:', ar: 'حالة الدفع:' })}{' '}
+                        <span className="font-extrabold uppercase">{space.paymentStatus.replace('_', ' ')}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-800/60 text-center text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      {pickLang(lang, { en: 'Slot is currently free & available.', ar: 'الموقف شاغر ومتاح حالياً.' })}
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onInspectSlot(space);
-                      onClose();
-                    }}
-                    className="flex-1 min-h-[46px] rounded-2xl bg-[#0054A6] hover:bg-[#004282] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                  >
-                    <ScanLine className="w-4 h-4" />
-                    <span>{pickLang(lang, { en: 'Select & Inspect This Slot', ar: 'اختيار وتفتيش هذا الموقف' })}</span>
-                  </button>
-                </div>
+
+                  {linkedCase && (
+                    <div className="rounded-2xl bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 p-3.5 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between font-extrabold text-rose-800 dark:text-rose-200">
+                        <span className="inline-flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>{linkedCase.violationType}</span>
+                        </span>
+                        <span className="font-mono">{linkedCase.id}</span>
+                      </div>
+                      <div className="text-[11px] text-rose-700 dark:text-rose-300 flex items-center justify-between">
+                        <span>Stage: {linkedCase.stage}</span>
+                        {linkedCase.fineAed ? (
+                          <span className="font-mono font-extrabold">AED {linkedCase.fineAed}</span>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+
+                  {(linkedCase?.initialObservation?.imageUrl ||
+                    linkedCase?.repeatObservation?.imageUrl ||
+                    space.photoUrl) && (
+                    <img
+                      src={
+                        linkedCase?.initialObservation?.imageUrl ||
+                        linkedCase?.repeatObservation?.imageUrl ||
+                        space.photoUrl
+                      }
+                      alt={space.code}
+                      className="w-full max-h-44 object-cover rounded-2xl border border-slate-200 dark:border-slate-700"
+                    />
+                  )}
+
+                  {viewOnly ? (
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] font-bold text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                      <Lock className="w-4 h-4 shrink-0" />
+                      <span>
+                        {pickLang(lang, {
+                          en: 'View-Only Mode: Move within 10m of this parking area to inspect or verify.',
+                          ar: 'وضع العرض فقط: يجب التواجد ضمن 10 أمتار من منطقة المواقف للبدء بالتفتيش.',
+                        })}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      {onMarkScanned && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onMarkScanned(space);
+                            onClose();
+                          }}
+                          className="min-h-[46px] px-3.5 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{pickLang(lang, { en: 'Mark Scanned', ar: 'تم المسح ✓' })}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onInspectSlot(space);
+                          if (renderInspectWorkbench) {
+                            setInspectMode(true);
+                          } else {
+                            onClose();
+                          }
+                        }}
+                        className="flex-1 min-h-[46px] rounded-2xl bg-[#0054A6] hover:bg-[#004282] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                      >
+                        <ScanLine className="w-4 h-4" />
+                        <span>{pickLang(lang, { en: 'Select & Inspect This Slot', ar: 'اختيار وتفتيش هذا الموقف' })}</span>
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </motion.div>

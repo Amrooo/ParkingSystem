@@ -1597,7 +1597,7 @@ export function YandexGeoNetworkMap({
             ? '#E11D48'
             : sp.paymentStatus === 'expired'
               ? '#EA580C'
-              : sp.status === 'awaiting_review'
+              : sp.status === 'awaiting_review' || sp.paymentStatus === 'grace_period'
                 ? '#F59E0B'
                 : '#0284C7';
       const slotTipHtml = buildSlotTooltipHtml(sp);
@@ -1938,7 +1938,9 @@ export function YandexGeoNetworkMap({
                     ? { slot: '#EA580C', text: '#FDBA74', label: isAr ? 'تذكرة منتهية' : 'Expired Ticket' }
                     : matchedSpace.status === 'awaiting_review'
                       ? { slot: '#F59E0B', text: '#FCD34D', label: isAr ? 'قيد المراجعة' : 'Awaiting Review' }
-                      : { slot: '#0284C7', text: '#7DD3FC', label: isAr ? 'مشغول' : 'Occupied' };
+                      : matchedSpace.paymentStatus === 'grace_period'
+                        ? { slot: '#F59E0B', text: '#FCD34D', label: isAr ? 'فترة السماح' : 'Grace Period' }
+                        : { slot: '#0284C7', text: '#7DD3FC', label: isAr ? 'مشغول · مدفوع' : 'Occupied · Paid' };
             const rmsTag =
               matchedSpace.rmsSlotId && matchedSpace.rmsSlotId !== matchedSpace.code
                 ? `<span style="font-family:'JetBrains Mono',monospace;font-size:9.5px;color:#94A3B8">· ${escapeHtml(matchedSpace.rmsSlotId)}</span>`
@@ -2036,9 +2038,7 @@ export function YandexGeoNetworkMap({
               const reasonRaw = String(feat.props?.reason || 'Restricted').replace(/_/g, ' ');
               const tagText = `${feat.label || 'RZ'} · ${reasonRaw}`;
               const cleanFeatLabel = String(feat.label || '').trim().toUpperCase();
-              const restrictedSpacesInZone = spaces.filter(
-                (s) => s.zoneId === z.id && s.type === 'Restricted'
-              );
+              const restrictedSpacesInZone = zoneSpaces.filter((s) => s.type === 'Restricted');
               let matchedRestricted = restrictedSpacesInZone.find(
                 (s) =>
                   cleanFeatLabel &&
