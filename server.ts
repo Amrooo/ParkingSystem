@@ -12977,6 +12977,75 @@ async function startServer() {
     res.json(computeDriverState(driverId));
   });
 
+  // In-memory Customer SMS OTP store (5-minute TTL)
+  const customerOtpStore = new Map<string, { code: string; expiresAt: number }>();
+
+  const normalizeUaePhone = (raw: string): string => {
+    const digits = raw.replace(/[^\d]/g, '');
+    if (digits.startsWith('971') && digits.length >= 11) {
+      return `+${digits.slice(0, 12)}`;
+    }
+    if (digits.startsWith('05') && digits.length >= 9) {
+      return `+971${digits.slice(1, 10)}`;
+    }
+    if (digits.startsWith('5') && digits.length >= 9) {
+      return `+971${digits.slice(0, 9)}`;
+    }
+    return digits.length >= 7 ? `+${digits}` : '';
+  };
+
+  app.post('/api/driver/auth/send-otp', (req, res) => {
+    const { phone } = (req.body || {}) as { phone?: string; driverId?: string };
+    const normalizedPhone = normalizeUaePhone(String(phone || ''));
+    if (!normalizedPhone || normalizedPhone.replace(/[^\d]/g, '').length < 9) {
+      return res.status(400).json({ error: 'Please enter a valid UAE mobile number (e.g. 50 123 4567).' });
+    }
+    const smsCode = String(Math.floor(100000 + Math.random() * 900000));
+    const expiresInSec = 300;
+    customerOtpStore.set(normalizedPhone, {
+      code: smsCode,
+      expiresAt: Date.now() + expiresInSec * 1000,
+    });
+    const maskedPhone = `${normalizedPhone.slice(0, 6)} ••• ••${normalizedPhone.slice(-2)}`;
+    console.log(`[SAAED SMS Gateway] Sent OTP ${smsCode} to ${normalizedPhone}`);
+    res.json({
+      ok: true,
+      normalizedPhone,
+      maskedPhone,
+      expiresInSec,
+      smsCode,
+    });
+  });
+
+  app.post('/api/driver/auth/verify-otp', (req, res) => {
+    const { phone, otp, driverId } = (req.body || {}) as {
+      phone?: string;
+      otp?: string;
+      driverId?: string;
+    };
+    const normalizedPhone = normalizeUaePhone(String(phone || ''));
+    const cleanOtp = String(otp || '').replace(/\s+/g, '');
+    if (!normalizedPhone || cleanOtp.length < 4) {
+      return res.status(400).json({ error: 'Please enter the 6-digit SMS verification code.' });
+    }
+    const stored = customerOtpStore.get(normalizedPhone);
+    if (!stored || Date.now() > stored.expiresAt) {
+      return res.status(400).json({ error: 'Verification code expired. Please tap Resend SMS OTP.' });
+    }
+    if (stored.code !== cleanOtp) {
+      return res.status(400).json({ error: 'Invalid SMS verification code. Please check and try again.' });
+    }
+    customerOtpStore.delete(normalizedPhone);
+
+    if (driverId && driverProfiles.some((d) => d.id === driverId)) {
+      activeDriverId = driverId;
+    }
+    const driverProfile = getActiveDriverProfile(driverId);
+    driverProfile.phone = normalizedPhone;
+    broadcastState();
+    res.json({ ok: true, driver: computeDriverState(driverProfile.id) });
+  });
+
   app.post('/api/driver/auth', (req, res) => {
     const { mode, driverId, phone, fullName, smsAlertsEnabled, autoRenewEnabled } = (req.body || {}) as {
       mode?: 'uae_pass' | 'mobile_otp' | 'preferences' | 'switch_driver';

@@ -41,6 +41,33 @@ export function updateDriverAuth(payload: {
   });
 }
 
+export function sendCustomerSmsOtp(payload: {
+  phone: string;
+  driverId?: string;
+}): Promise<{
+  ok: boolean;
+  normalizedPhone: string;
+  maskedPhone: string;
+  expiresInSec: number;
+  smsCode: string;
+}> {
+  return requestJson('/api/driver/auth/send-otp', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifyCustomerSmsOtp(payload: {
+  phone: string;
+  otp: string;
+  driverId?: string;
+}): Promise<{ ok: boolean; driver: DriverBootstrapPayload }> {
+  return requestJson('/api/driver/auth/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function bookParkingSession(payload: {
   driverId?: string;
   plate: string;

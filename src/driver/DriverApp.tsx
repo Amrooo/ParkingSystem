@@ -88,11 +88,13 @@ import {
   fetchDriverState,
   payCitationFine,
   purchaseDriverPermit,
+  sendCustomerSmsOtp,
   stopParkingSession,
   toggleDriverPermitAutoRenew,
   topUpDriverWallet,
   updateDriverAuth,
   upsertDriverVehicle,
+  verifyCustomerSmsOtp,
 } from './driverApi';
 import {
   formatDistance,
@@ -411,9 +413,14 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       // ignore storage errors
     }
   }, [activeDriverId]);
-  const [loginPhone, setLoginPhone] = useState('+971 50 482 9104');
-  const [loginOtp, setLoginOtp] = useState('8841');
+  const [loginPhone, setLoginPhone] = useState('50 482 9104');
+  const [loginOtp, setLoginOtp] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [otpSentMaskedPhone, setOtpSentMaskedPhone] = useState<string | null>(null);
+  const [liveSmsBannerCode, setLiveSmsBannerCode] = useState<string | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpCooldownSec, setOtpCooldownSec] = useState(0);
+  const [walkthroughDir, setWalkthroughDir] = useState<1 | -1>(1);
   const [activeTab, setActiveTab] = useState<DriverTab>('home');
   const [activitySubTab, setActivitySubTab] = useState<ActivitySubTab>('ongoing');
   const [activeQrTicket, setActiveQrTicket] = useState<ParkingTicketData | null>(null);
@@ -1244,52 +1251,71 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     }
   };
 
-  // ===================== ONBOARDING WALKTHROUGH & WELCOME BACK LOGIN =====================
+  useEffect(() => {
+    if (otpCooldownSec <= 0) return;
+    const t = window.setInterval(() => {
+      setOtpCooldownSec((s) => (s > 1 ? s - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [otpCooldownSec]);
+
+  // ===================== FULL-SCREEN WALKTHROUGH (ADMIN LOGIN BG + SLIDING NEUTRAL REAL CARS) & DUAL LOGIN =====================
   if (!signedIn) {
     const walkthroughSlides = [
       {
         titleEn: 'Smart Parking & Live Bay Availability',
         titleAr: 'المواقف الذكية وتوافر الأماكن الفوري',
         descEn:
-          'Discover open parking areas on the live map, let the system auto-assign your bay, and park seamlessly with AI assistance.',
+          'Discover available parking areas on the live map, tap the blue P sign, and park effortlessly with instant bay guidance.',
         descAr:
-          'استكشف مناطق المواقف المتاحة على الخريطة الحية مع تخصيص تلقائي للموقف ومساعد ذكاء اصطناعي فوري.',
-        kickerEn: 'AI Smart Parking · Live Map',
-        kickerAr: 'مواقف ذكية بالذكاء الاصطناعي',
-        highlightsEn: ['Auto-Assigned Bays', 'AI Spot Finder'],
-        highlightsAr: ['تخصيص تلقائي للموقف', 'بحث ذكي AI'],
-        variant: 'coupe' as const,
+          'استكشف مناطق المواقف المتاحة على الخريطة الحية، اضغط على علامة P الزرقاء وابدأ الوقوف فوراً.',
+        kickerEn: 'SAAED Smart Parking · Live Map',
+        kickerAr: 'مواقف ساعد الذكية · خريطة حية',
+        highlightsEn: ['Live Blue P Map', 'Instant Bay Guidance'],
+        highlightsAr: ['خريطة مواقف حية', 'توجيه فوري للموقف'],
+        carImg: '/assets/cars/neutral-sedan.webp',
+        carLabelEn: 'Smart Executive EV',
+        carLabelAr: 'سيدان كهربائية ذكية',
       },
       {
-        titleEn: 'ParkPay Wallet, Auto Top-Up & Permits',
+        titleEn: 'ParkPay Wallet, Auto Top-Up & Digital Permits',
         titleAr: 'محفظة بارك باي، التعبئة التلقائية والتصاريح',
         descEn:
-          'Link your UAE vehicles to ParkPay Wallet, turn on Auto Top-Up, and manage residential permits, subscriptions & toll exemptions.',
+          'Link your vehicles to ParkPay Wallet, enable Auto Top-Up, and manage residential permits, Family Safety Zone & exemptions.',
         descAr:
-          'اربط مركباتك بمحفظة بارك باي، فعّل التعبئة التلقائية، وأدر تصاريح السكان والاشتراكات وإعفاءات التعرفة.',
-        kickerEn: 'Cashless Mobility · Auto Top-Up',
-        kickerAr: 'محفظة ذكية · تصاريح وإعفاءات',
-        highlightsEn: ['Auto Top-Up', 'Permits & Exemptions'],
-        highlightsAr: ['تعبئة تلقائية', 'تصاريح وإعفاءات'],
-        variant: 'ev_crossover' as const,
+          'اربط مركباتك بمحفظة بارك باي، فعّل التعبئة التلقائية، وأدر تصاريح السكان ونطاق أمان العائلة.',
+        kickerEn: 'Cashless Mobility · Smart Permits',
+        kickerAr: 'محفظة ذكية · تصاريح رقمية',
+        highlightsEn: ['Auto Top-Up Wallet', 'Permits & Family Zone'],
+        highlightsAr: ['تعبئة تلقائية', 'تصاريح وأمان العائلة'],
+        carImg: '/assets/cars/neutral-suv.webp',
+        carLabelEn: 'Family Smart SUV',
+        carLabelAr: 'مركبة عائلية ذكية',
       },
       {
-        titleEn: 'Unified Activities, Citations & 24/7 Support',
-        titleAr: 'سجل الأنشطة والمخالفات والدعم الفوري',
+        titleEn: 'Activities, Roadside Assistance & 24/7 Care',
+        titleAr: 'سجل الأنشطة، المساعدة على الطريق والدعم الفوري',
         descEn:
-          'Track every parking session and receipt by date, view or pay fines in one tap, or report illegal parking directly to Operations.',
+          'Track parking sessions and digital receipts, request roadside towing assistance, or settle citations in one tap.',
         descAr:
-          'تابع جميع معاملاتك وإيصالاتك حسب التاريخ، سدد المخالفات بضغطة واحدة، أو أبلغ عن الوقوف المخالف للعمليات.',
-        kickerEn: 'UAE PASS Verified · All-in-One',
-        kickerAr: 'موثق عبر الهوية الرقمية UAE PASS',
-        highlightsEn: ['Instant Receipts', 'Report Illegal Parking'],
-        highlightsAr: ['إيصالات فورية', 'بلاغ وقوف مخالف'],
-        variant: 'roadster' as const,
+          'تابع جلسات الوقوف والإيصالات الرقمية، اطلب المساعدة على الطريق، أو سدد المخالفات بضغطة واحدة.',
+        kickerEn: 'UAE PASS & SMS Verified · 24/7',
+        kickerAr: 'دخول عبر الهوية الرقمية أو الرسائل القصيرة',
+        highlightsEn: ['Roadside & Find Car', '1-Tap Receipts & Fines'],
+        highlightsAr: ['مساعدة الطريق وموقع المركبة', 'إيصالات ومخالفات فورية'],
+        carImg: '/assets/cars/neutral-coupe.webp',
+        carLabelEn: 'Grand Tourer Coupe',
+        carLabelAr: 'كوبيه كهربائية حديثة',
       },
     ];
 
+    const goToSlide = (nextIdx: number) => {
+      setWalkthroughDir(nextIdx >= walkthroughStep ? 1 : -1);
+      setWalkthroughStep(nextIdx);
+    };
+
     const handleTouchStart = (e: React.TouchEvent | React.MouseEvent) => {
-      if ((e.target as HTMLElement)?.closest('button, a')) return;
+      if ((e.target as HTMLElement)?.closest('button, a, input')) return;
       walkthroughTouchStartXRef.current = 'touches' in e ? e.touches[0].clientX : e.clientX;
     };
     const handleTouchEnd = (e: React.TouchEvent | React.MouseEvent) => {
@@ -1297,218 +1323,126 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       const touchEndX = 'changedTouches' in e ? e.changedTouches[0].clientX : e.clientX;
       const diff = touchEndX - walkthroughTouchStartXRef.current;
       walkthroughTouchStartXRef.current = 0;
-      if (Math.abs(diff) > 48) {
+      if (Math.abs(diff) > 44) {
         if (diff > 0 && walkthroughStep > 0) {
-          setWalkthroughStep(walkthroughStep - 1);
+          goToSlide(walkthroughStep - 1);
         } else if (diff < 0 && walkthroughStep < 2) {
-          setWalkthroughStep(walkthroughStep + 1);
+          goToSlide(walkthroughStep + 1);
         } else if (diff < 0 && walkthroughStep === 2) {
-          setWalkthroughStep(3);
+          goToSlide(3);
         }
       }
     };
 
+    const handleRequestSmsOtp = async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      const rawPhone = loginPhone.trim();
+      if (rawPhone.replace(/[^\d]/g, '').length < 7) {
+        setLoginError(
+          isAr ? 'يرجى إدخال رقم هاتف متحرك إماراتي صحيح' : 'Please enter a valid UAE mobile number (e.g. 50 482 9104)'
+        );
+        return;
+      }
+      setOtpBusy(true);
+      setLoginError(null);
+      try {
+        const res = await sendCustomerSmsOtp({
+          phone: rawPhone.startsWith('+') || rawPhone.startsWith('0') ? rawPhone : `+971${rawPhone}`,
+          driverId: activeDriverId,
+        });
+        setOtpSentMaskedPhone(res.maskedPhone);
+        setLiveSmsBannerCode(res.smsCode);
+        setLoginOtp('');
+        setOtpCooldownSec(45);
+      } catch (err) {
+        setLoginError(err instanceof Error ? err.message : 'Unable to send SMS OTP');
+      } finally {
+        setOtpBusy(false);
+      }
+    };
+
+    const handleVerifySmsOtpLogin = async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      const cleanCode = loginOtp.trim();
+      if (cleanCode.length < 4) {
+        setLoginError(isAr ? 'يرجى إدخال رمز التحقق المرسل عبر الرسالة النصية' : 'Please enter the 6-digit SMS verification code');
+        return;
+      }
+      setOtpBusy(true);
+      setLoginError(null);
+      try {
+        const rawPhone = loginPhone.trim();
+        const res = await verifyCustomerSmsOtp({
+          phone: rawPhone.startsWith('+') || rawPhone.startsWith('0') ? rawPhone : `+971${rawPhone}`,
+          otp: cleanCode,
+          driverId: activeDriverId,
+        });
+        setData(res.driver);
+        setLiveSmsBannerCode(null);
+        setOtpSentMaskedPhone(null);
+        setSignedIn(true);
+        loadDriverData(activeDriverId);
+      } catch (err) {
+        setLoginError(err instanceof Error ? err.message : 'Invalid verification code');
+      } finally {
+        setOtpBusy(false);
+      }
+    };
+
+    // Shared Full-Screen Admin Portal Login Hero Backdrop
+    const renderAdminHeroBackdrop = () => (
+      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden">
+        <ResilientImage
+          src={heroParkingBanner}
+          alt="SAAED Smart Parking Waterfront Promenade"
+          className="w-full h-full object-cover object-center scale-105"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: darkMode
+              ? 'linear-gradient(135deg, rgba(6,15,28,0.88) 0%, rgba(10,27,48,0.80) 50%, rgba(0,64,128,0.68) 100%)'
+              : 'linear-gradient(115deg, rgba(255,255,255,0.92) 0%, rgba(240,247,255,0.84) 46%, rgba(0,84,166,0.48) 100%)',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: darkMode
+              ? 'radial-gradient(circle at 50% 42%, rgba(14,165,233,0.14) 0%, rgba(4,10,20,0.62) 100%)'
+              : 'radial-gradient(circle at 50% 45%, rgba(255,255,255,0.45) 0%, rgba(15,41,66,0.32) 100%)',
+          }}
+        />
+      </div>
+    );
+
     if (walkthroughStep < 3) {
       const slide = walkthroughSlides[walkthroughStep];
       const highlights = isAr ? slide.highlightsAr : slide.highlightsEn;
+      const slideOffset = (isAr ? -1 : 1) * walkthroughDir * 240;
+
       return (
-        <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F3F6FA] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6">
-          <div
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-            onMouseDown={handleTouchStart}
-            onMouseUp={handleTouchEnd}
-            className="w-full sm:max-w-md mx-auto flex-1 sm:flex-initial flex flex-col justify-between bg-white dark:bg-slate-900 sm:rounded-[32px] sm:border sm:border-slate-200/70 sm:dark:border-slate-800 sm:shadow-xl overflow-hidden select-none"
-          >
-            {/* Compact Top Bar with White SAAED Logo in Dark Mode & Built-in Skip */}
-            <div className="px-5 pt-3.5 pb-1.5 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <img
-                  src={ICON_PMS_PNG}
-                  alt="Parking Management"
-                  className="w-7 h-7 object-contain shrink-0"
-                />
-                <SaaedLogo className="h-5 sm:h-6" />
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setDarkMode((d) => !d)}
-                  className="min-h-[38px] min-w-[38px] rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
-                  aria-label="Toggle theme"
-                >
-                  {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
-                  className="min-h-[38px] px-2.5 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
-                >
-                  {isAr ? 'EN' : 'العربية'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWalkthroughStep(3)}
-                  className="min-h-[38px] px-2.5 rounded-full text-xs font-bold text-[#0054A6] dark:text-emerald-400 hover:bg-[#E8F2FC] dark:hover:bg-emerald-950/40 cursor-pointer"
-                >
-                  {isAr ? 'تخطي' : 'Skip'}
-                </button>
-              </div>
-            </div>
-
-            {/* Middle Stage: Transparent Vehicle Showcase + Step Visual Badge */}
-            <div className="flex-1 flex flex-col items-center justify-center px-4 py-1 min-h-0">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F2FC] dark:bg-emerald-950/60 text-[#004488] dark:text-emerald-300 text-[11px] font-bold tracking-tight mb-1">
-                <Sparkles className="w-3 h-3" />
-                <span>{isAr ? slide.kickerAr : slide.kickerEn}</span>
-              </div>
-
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={walkthroughStep}
-                  initial={{ opacity: 0, x: isAr ? -20 : 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: isAr ? 20 : -20 }}
-                  transition={{ duration: 0.18 }}
-                  className="w-full"
-                >
-                  <SaaedCinematicIntro step={walkthroughStep} isAr={isAr} />
-                </motion.div>
-              </AnimatePresence>
-
-              {/* Progress Dots + Highlight Strip */}
-              <div className="flex items-center justify-center gap-1.5 mt-1">
-                {[0, 1, 2].map((idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setWalkthroughStep(idx)}
-                    className={`h-2 rounded-full transition-all cursor-pointer ${
-                      walkthroughStep === idx
-                        ? 'w-6 bg-[#0054A6]'
-                        : 'w-2 bg-slate-200 dark:bg-slate-700'
-                    }`}
-                    aria-label={`Slide ${idx + 1}`}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Bottom Content & Always-Visible Primary CTA (Fits Above the Fold on 375x667) */}
-            <div className="px-6 pb-5 pt-2 space-y-3.5 text-center shrink-0">
-              <div className="space-y-1.5">
-                <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-snug text-balance">
-                  {isAr ? slide.titleAr : slide.titleEn}
-                </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-[300px] mx-auto line-clamp-3">
-                  {isAr ? slide.descAr : slide.descEn}
-                </p>
-              </div>
-
-              <div className="flex items-center justify-center gap-4 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                {highlights.map((item) => (
-                  <span key={item} className="inline-flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0054A6]" />
-                    <span>{item}</span>
-                  </span>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                {walkthroughStep > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setWalkthroughStep((s) => Math.max(0, s - 1))}
-                    aria-label={isAr ? 'السابق' : 'Previous'}
-                    className="min-w-[48px] min-h-[48px] rounded-2xl bg-[#F4F6F5] dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <ChevronLeft className={`w-5 h-5 ${isAr ? 'rotate-180' : ''}`} />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (walkthroughStep < 2) {
-                      setWalkthroughStep(walkthroughStep + 1);
-                    } else {
-                      setWalkthroughStep(3);
-                    }
-                  }}
-                  className="flex-1 min-h-[50px] rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-[#0054A6] dark:hover:bg-[#004488] text-white font-bold text-sm cursor-pointer shadow-sm transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <span>
-                    {walkthroughStep < 2
-                      ? isAr ? 'التالي' : 'Next'
-                      : isAr ? 'المتابعة إلى UAE PASS' : 'Continue to UAE PASS'}
-                  </span>
-                  <ChevronRight className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
-            </div>
-          </div>
-          {/* SAAED Customer Ecosystem Native Bottom Sheets (My Family · Find My Car · Roadside · Smart Permits · Case Center) */}
-      <CustomerEcosystemSheets
-        openSheet={activeCustomerSheet}
-        onClose={() => setActiveCustomerSheet(null)}
-        isAr={isAr}
-        data={data}
-        selectedPlate={selectedPlate}
-        selectedZone={data.zones.find((z) => z.id === selectedZoneId) || data.zones[0]}
-        savedCar={savedCarPin}
-        onSaveCar={setSavedCarPin}
-        activeRoadside={activeRoadsideReq}
-        onRoadsideRequested={setActiveRoadsideReq}
-        onOpenPermitPurchase={() => setShowPermitsModal(true)}
-        onToast={(kind, text) => setToast({ kind, text })}
-      />
-
-      <OfflineIndicator lang={lang} />
-        </div>
-      );
-    }
-
-    // Welcome Back Sign-In Screen (Fits cleanly above the fold on 375x667)
-    const handleManualLogin = async () => {
-      const cleanedPhone = loginPhone.trim();
-      const cleanedOtp = loginOtp.trim();
-      if (cleanedPhone.length < 7) {
-        setLoginError(isAr ? 'يرجى إدخال رقم هاتف إماراتي صحيح' : 'Enter a valid UAE phone number');
-        return;
-      }
-      if (cleanedOtp.length < 4) {
-        setLoginError(isAr ? 'رمز التحقق يجب أن يكون ٤ أرقام على الأقل' : 'PIN / OTP must be at least 4 characters');
-        return;
-      }
-      setLoginError(null);
-      await updateDriverAuth({ mode: 'mobile_otp', driverId: activeDriverId, phone: cleanedPhone }).catch(() => null);
-      setSignedIn(true);
-      loadDriverData(activeDriverId);
-    };
-
-    return (
-      <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F3F6FA] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6 overflow-y-auto">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="w-full sm:max-w-md mx-auto flex-1 sm:flex-initial flex flex-col justify-between bg-white dark:bg-slate-900 sm:rounded-[32px] sm:border sm:border-slate-200/70 sm:dark:border-slate-800 px-5 py-3.5 sm:p-6 sm:shadow-xl gap-3"
+        <div
+          dir={isAr ? 'rtl' : 'ltr'}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onMouseDown={handleTouchStart}
+          onMouseUp={handleTouchEnd}
+          className="relative min-h-[100dvh] w-full overflow-hidden flex flex-col justify-between text-slate-900 dark:text-white select-none"
         >
-          {/* Top Utility Row */}
-          <div className="flex items-center justify-between shrink-0">
-            <button
-              type="button"
-              onClick={() => setWalkthroughStep(0)}
-              className="min-h-[38px] px-3 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <ArrowLeft className={`w-3.5 h-3.5 ${isAr ? 'rotate-180' : ''}`} />
-              <span>{isAr ? 'الجولة' : 'Walkthrough'}</span>
-            </button>
+          {renderAdminHeroBackdrop()}
+
+          {/* Full-Screen Top Executive Bar */}
+          <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl px-3.5 py-1.5 rounded-2xl shadow-sm border border-white/90 dark:border-slate-700/80">
+              <SaaedLogo className="h-6 sm:h-7" />
+            </div>
+
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setDarkMode((d) => !d)}
-                className="min-h-[38px] min-w-[38px] rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                className="h-9 w-9 rounded-xl bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shadow-2xs"
                 aria-label="Toggle theme"
               >
                 {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
@@ -1516,108 +1450,415 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               <button
                 type="button"
                 onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
-                className="min-h-[38px] px-3 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="h-9 px-3 rounded-xl bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 text-xs font-extrabold text-slate-800 dark:text-slate-100 cursor-pointer shadow-2xs"
               >
                 {isAr ? 'EN' : 'العربية'}
               </button>
+              <button
+                type="button"
+                onClick={() => goToSlide(3)}
+                className="h-9 px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold cursor-pointer shadow-sm"
+              >
+                {isAr ? 'تخطي' : 'Skip'}
+              </button>
             </div>
-          </div>
+          </header>
 
-          <div className="space-y-4 my-auto">
-            {/* Centered Blue Parking Sign + Adaptive White/Brand SAAED Logo */}
-            <div className="text-center space-y-2">
-              <div className="inline-flex items-center justify-center gap-2.5 mx-auto">
-                <img
-                  src={ICON_PMS_PNG}
-                  alt="Parking Management"
-                  className="w-9 h-9 object-contain shrink-0"
+          {/* Full-Screen Center Stage: Real Neutral-Brand Cars Sliding Smoothly */}
+          <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-8 min-h-0">
+            <motion.div
+              key={`kicker-${walkthroughStep}`}
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/82 dark:bg-slate-900/80 backdrop-blur-md border border-white/90 dark:border-sky-400/25 text-[#0054A6] dark:text-sky-300 text-[11px] font-extrabold tracking-wide shadow-xs mb-3"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{isAr ? slide.kickerAr : slide.kickerEn}</span>
+            </motion.div>
+
+            {/* Sliding Neutral Real Car Stage */}
+            <div className="relative w-full max-w-2xl h-[195px] sm:h-[265px] flex items-center justify-center">
+              {/* Realistic Ground Contact Shadow */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 w-[76%] max-w-[470px] h-7 rounded-full bg-[#0B2239]/30 dark:bg-black/55 blur-xl"
+              />
+
+              <AnimatePresence mode="wait" custom={slideOffset}>
+                <motion.div
+                  key={`real-car-${walkthroughStep}`}
+                  initial={{ opacity: 0, x: slideOffset, scale: 0.92 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: -slideOffset, scale: 0.92 }}
+                  transition={{ type: 'spring', stiffness: 210, damping: 24, mass: 0.9 }}
+                  className="relative z-10 w-full h-full flex items-center justify-center px-2"
+                >
+                  <img
+                    src={slide.carImg}
+                    alt={isAr ? slide.carLabelAr : slide.carLabelEn}
+                    className="max-h-full max-w-[92%] sm:max-w-[520px] w-auto h-auto object-contain drop-shadow-[0_20px_28px_rgba(11,34,57,0.32)] select-none pointer-events-none"
+                    draggable={false}
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {/* Slide Progress Indicators */}
+            <div className="flex items-center justify-center gap-2 mt-2">
+              {walkthroughSlides.map((s, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => goToSlide(idx)}
+                  aria-label={`Slide ${idx + 1}`}
+                  className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
+                    walkthroughStep === idx
+                      ? 'w-9 bg-[#0054A6] dark:bg-sky-400 shadow-xs'
+                      : 'w-2.5 bg-slate-900/25 dark:bg-white/30 hover:bg-slate-900/40'
+                  }`}
                 />
-                <SaaedLogo className="h-7 sm:h-8" />
+              ))}
+            </div>
+          </main>
+
+          {/* Bottom Frosted Glass Story & Navigation Sheet */}
+          <footer className="relative z-10 w-full max-w-xl mx-auto px-4 pb-5 sm:pb-7 pt-2 shrink-0">
+            <div className="rounded-[28px] bg-white/86 dark:bg-slate-900/86 backdrop-blur-2xl border border-white/95 dark:border-slate-700/80 shadow-[0_20px_50px_rgba(11,34,57,0.18)] p-5 sm:p-6 space-y-4 text-center">
+              <div className="space-y-1.5">
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white leading-snug text-balance">
+                  {isAr ? slide.titleAr : slide.titleEn}
+                </h1>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto">
+                  {isAr ? slide.descAr : slide.descEn}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-bold text-[#0F2942] dark:text-sky-200">
+                {highlights.map((item) => (
+                  <span
+                    key={item}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0054A6]/10 dark:bg-sky-500/15 border border-[#0054A6]/15 dark:border-sky-400/20"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400" />
+                    <span>{item}</span>
+                  </span>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-0.5">
+                {walkthroughStep > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => goToSlide(Math.max(0, walkthroughStep - 1))}
+                    aria-label={isAr ? 'السابق' : 'Previous'}
+                    className="min-w-[50px] min-h-[50px] rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  >
+                    <ChevronLeft className={`w-5 h-5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => {
+                    if (walkthroughStep < 2) {
+                      goToSlide(walkthroughStep + 1);
+                    } else {
+                      goToSlide(3);
+                    }
+                  }}
+                  className="flex-1 min-h-[50px] rounded-2xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white font-extrabold text-sm cursor-pointer shadow-lg shadow-[#0054A6]/25 flex items-center justify-center gap-2"
+                >
+                  <span>
+                    {walkthroughStep < 2
+                      ? isAr
+                        ? 'التالي'
+                        : 'Next'
+                      : isAr
+                        ? 'ابدأ وتسجيل الدخول'
+                        : 'Get Started & Sign In'}
+                  </span>
+                  <ChevronRight className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
+                </motion.button>
+              </div>
+            </div>
+          </footer>
+
+          <OfflineIndicator lang={lang} />
+        </div>
+      );
+    }
+
+    // ===================== FULL-SCREEN CUSTOMER LOGIN (UAE PASS + PHONE NUMBER & SMS OTP) =====================
+    return (
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        className="relative min-h-[100dvh] w-full overflow-x-hidden overflow-y-auto flex flex-col justify-between text-slate-900 dark:text-white"
+      >
+        {renderAdminHeroBackdrop()}
+
+        {/* Live Native iOS/Android SMS OTP Notification Banner (When Customer Requests SMS OTP) */}
+        <AnimatePresence>
+          {liveSmsBannerCode && (
+            <motion.div
+              initial={{ opacity: 0, y: -48, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -36, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              className="fixed top-3 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-md z-50"
+            >
+              <div className="rounded-2xl bg-slate-950/95 text-white border border-sky-400/35 shadow-2xl px-4 py-3 backdrop-blur-xl flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'رسالة نصية SMS · الآن' : 'SMS MESSAGE · SAAED · NOW'}</span>
+                  </div>
+                  <div className="text-xs text-slate-100 mt-0.5">
+                    {isAr ? 'رمز التحقق الخاص بك في ساعد:' : 'Your SAAED Customer App code is'}{' '}
+                    <span className="font-mono text-sm font-black text-emerald-300 tracking-wider">
+                      {liveSmsBannerCode}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLoginOtp(liveSmsBannerCode)}
+                  className="px-3 py-1.5 rounded-xl bg-[#0054A6] hover:bg-sky-600 text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+                >
+                  {isAr ? 'تعبئة الرمز' : 'Auto-Fill'}
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Top Bar */}
+        <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setLoginError(null);
+              goToSlide(0);
+            }}
+            className="h-9 px-3.5 rounded-xl bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 text-xs font-extrabold text-[#0F2942] dark:text-slate-100 inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+          >
+            <ArrowLeft className={`w-3.5 h-3.5 ${isAr ? 'rotate-180' : ''}`} />
+            <span>{isAr ? 'الجولة التعريفية' : 'Walkthrough'}</span>
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="h-9 w-9 rounded-xl bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shadow-2xs"
+              aria-label="Toggle theme"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
+              className="h-9 px-3 rounded-xl bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 text-xs font-extrabold text-slate-800 dark:text-slate-100 cursor-pointer shadow-2xs"
+            >
+              {isAr ? 'EN' : 'العربية'}
+            </button>
+          </div>
+        </header>
+
+        {/* Center Dual Sign-In Frosted Glass Card */}
+        <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-3">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full max-w-md rounded-[30px] bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl border border-white/95 dark:border-slate-700/80 shadow-[0_24px_60px_rgba(11,34,57,0.22)] p-5 sm:p-6 space-y-4"
+          >
+            {/* Brand Header */}
+            <div className="text-center space-y-2">
+              <div className="inline-flex items-center justify-center px-4 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 shadow-2xs mx-auto">
+                <SaaedLogo className="h-7" />
               </div>
               <div>
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  {isAr ? 'مرحباً بعودتك' : 'Welcome back'}
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">
+                  {isAr ? 'تسجيل دخول المتعاملين' : 'Customer Sign In'}
                 </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-[270px] mx-auto">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   {isAr
-                    ? 'سجل الدخول للعثور على أقرب موقف شاغر أو الحجز مسبقاً'
-                    : 'Sign in to view live parking availability or reserve a bay'}
+                    ? 'سجل الدخول عبر الهوية الرقمية أو رقم الهاتف المتحرك (SMS OTP)'
+                    : 'Sign in with UAE PASS or your UAE mobile number via SMS OTP'}
                 </p>
               </div>
             </div>
 
-            {/* UAE PASS Official Digital Identity Sign-In */}
-            <div className="space-y-4">
-              <div className="rounded-[24px] bg-gradient-to-br from-[#F2F7F5] via-white to-[#EDF4FA] dark:from-slate-800/80 dark:to-slate-900 border border-slate-200/80 dark:border-slate-700/80 p-5 text-center space-y-3">
-                <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-950 dark:bg-white text-white dark:text-slate-950 flex items-center justify-center shadow-md">
-                  <ShieldCheck className="w-7 h-7 text-emerald-400 dark:text-emerald-600" />
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#0054A6]">
-                    {isAr ? 'الهوية الرقمية لدولة الإمارات' : 'UAE DIGITAL IDENTITY'}
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-[260px] mx-auto">
-                    {isAr
-                      ? 'تسجيل دخول آمن وفوري لربط مركباتك، تصاريحك السكنية ومحفظة بارك باي تلقائياً.'
-                      : 'Sign in securely with UAE PASS to sync your vehicles, residential permits, exemptions, and ParkPay wallet.'}
-                  </p>
-                </div>
-              </div>
+            {/* 1. Primary Option: Sign in with UAE PASS */}
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.98 }}
+              disabled={otpBusy}
+              onClick={async () => {
+                setLoginError(null);
+                await updateDriverAuth({ mode: 'uae_pass', driverId: activeDriverId, phone: loginPhone }).catch(() => null);
+                setSignedIn(true);
+                loadDriverData(activeDriverId);
+              }}
+              className="w-full min-h-[52px] px-5 rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-white dark:text-slate-950 text-white font-extrabold text-sm flex items-center justify-center gap-3 cursor-pointer shadow-lg shadow-slate-950/15 transition-all disabled:opacity-50"
+            >
+              <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
+              </span>
+              <span>{isAr ? 'الدخول عبر الهوية الرقمية UAE PASS' : 'Sign in with UAE PASS'}</span>
+            </motion.button>
 
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={async () => {
-                  setLoginError(null);
-                  await updateDriverAuth({ mode: 'uae_pass', driverId: activeDriverId, phone: loginPhone }).catch(() => null);
-                  setSignedIn(true);
-                  loadDriverData(activeDriverId);
-                }}
-                className="w-full min-h-[54px] px-5 rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-white dark:text-slate-950 text-white font-extrabold text-sm flex items-center justify-center gap-3 cursor-pointer shadow-lg shadow-slate-950/15 transition-all"
-              >
-                <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
-                </span>
-                <span>{isAr ? 'تسجيل الدخول عبر الهوية الرقمية UAE PASS' : 'Sign in with UAE PASS'}</span>
-              </motion.button>
-
-              <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 py-2 px-1.5 border border-slate-100 dark:border-slate-800">
-                  {isAr ? 'توثيق بيومتري' : 'Biometric Auth'}
-                </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 py-2 px-1.5 border border-slate-100 dark:border-slate-800">
-                  {isAr ? 'مزامنة المركبات' : 'Auto Vehicles'}
-                </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 py-2 px-1.5 border border-slate-100 dark:border-slate-800">
-                  {isAr ? 'تصاريح فورية' : 'Instant Permits'}
-                </div>
-              </div>
+            {/* Clean OR Divider */}
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-1 border-t border-slate-200 dark:border-slate-700/80" />
+              <span className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+                {isAr ? 'أو عبر رقم الهاتف (SMS)' : 'or mobile SMS OTP'}
+              </span>
+              <div className="flex-1 border-t border-slate-200 dark:border-slate-700/80" />
             </div>
-          </div>
 
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 shrink-0">
-            <span>{isAr ? 'نظام سعيد للمواقف الذكية' : 'Saeed & ParkPay UAE'}</span>
-            <PWAInstallButton lang={lang} compact />
-          </div>
-        </motion.div>
-        {/* SAAED Customer Ecosystem Native Bottom Sheets (My Family · Find My Car · Roadside · Smart Permits · Case Center) */}
-      <CustomerEcosystemSheets
-        openSheet={activeCustomerSheet}
-        onClose={() => setActiveCustomerSheet(null)}
-        isAr={isAr}
-        data={data}
-        selectedPlate={selectedPlate}
-        selectedZone={data.zones.find((z) => z.id === selectedZoneId) || data.zones[0]}
-        savedCar={savedCarPin}
-        onSaveCar={setSavedCarPin}
-        activeRoadside={activeRoadsideReq}
-        onRoadsideRequested={setActiveRoadsideReq}
-        onOpenPermitPurchase={() => setShowPermitsModal(true)}
-        onToast={(kind, text) => setToast({ kind, text })}
-      />
+            {/* 2. Secondary Option: Mobile Phone Number + SMS OTP Flow */}
+            {!otpSentMaskedPhone ? (
+              <form onSubmit={handleRequestSmsOtp} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-700 dark:text-slate-200 mb-1.5">
+                    {isAr ? 'رقم الهاتف المتحرك' : 'UAE Mobile Number'}
+                  </label>
+                  <div className="flex items-center gap-2" dir="ltr">
+                    <span className="h-[46px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono font-extrabold text-[#0F2942] dark:text-white inline-flex items-center gap-1.5 shrink-0">
+                      <span>🇦🇪</span>
+                      <span>+971</span>
+                    </span>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={loginPhone}
+                      onChange={(e) => {
+                        setLoginPhone(e.target.value);
+                        setLoginError(null);
+                      }}
+                      placeholder="50 482 9104"
+                      className="flex-1 h-[46px] px-3.5 rounded-xl bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
+                    />
+                  </div>
+                </div>
 
-      <OfflineIndicator lang={lang} />
+                {loginError && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    {loginError}
+                  </div>
+                )}
+
+                <motion.button
+                  type="submit"
+                  whileTap={{ scale: 0.98 }}
+                  disabled={otpBusy}
+                  className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-[#0054A6]/20 disabled:opacity-50"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>
+                    {otpBusy
+                      ? isAr
+                        ? 'جارٍ إرسال رمز التحقق...'
+                        : 'Sending SMS Code...'
+                      : isAr
+                        ? 'إرسال رمز التحقق عبر SMS'
+                        : 'Send SMS Verification Code'}
+                  </span>
+                </motion.button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifySmsOtpLogin} className="space-y-3">
+                <div className="rounded-xl bg-[#E8F2FC]/80 dark:bg-sky-950/40 border border-[#0054A6]/20 dark:border-sky-400/20 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-700 dark:text-sky-100 font-semibold truncate">
+                    {isAr ? `أُرسل الرمز إلى ${otpSentMaskedPhone}` : `SMS sent to ${otpSentMaskedPhone}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpSentMaskedPhone(null);
+                      setLiveSmsBannerCode(null);
+                      setLoginError(null);
+                    }}
+                    className="text-[11px] font-extrabold text-[#0054A6] dark:text-sky-300 underline shrink-0 cursor-pointer"
+                  >
+                    {isAr ? 'تغيير الرقم' : 'Change'}
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-700 dark:text-slate-200 mb-1.5">
+                    {isAr ? 'رمز التحقق (6 أرقام)' : 'Enter 6-Digit SMS OTP'}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    autoFocus
+                    dir="ltr"
+                    value={loginOtp}
+                    onChange={(e) => {
+                      setLoginOtp(e.target.value.replace(/[^\d]/g, '').slice(0, 6));
+                      setLoginError(null);
+                    }}
+                    placeholder="• • • • • •"
+                    className="w-full h-[50px] px-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xl font-mono font-black tracking-[0.38em] text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
+                  />
+                </div>
+
+                {loginError && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    {loginError}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+                  <span>{isAr ? 'لم يصلك الرمز؟' : "Didn't receive SMS?"}</span>
+                  <button
+                    type="button"
+                    disabled={otpCooldownSec > 0 || otpBusy}
+                    onClick={() => void handleRequestSmsOtp()}
+                    className="font-extrabold text-[#0054A6] dark:text-sky-300 disabled:text-slate-400 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {otpCooldownSec > 0
+                      ? isAr
+                        ? `إعادة الإرسال (${otpCooldownSec}ث)`
+                        : `Resend in ${otpCooldownSec}s`
+                      : isAr
+                        ? 'إعادة إرسال الرمز'
+                        : 'Resend SMS OTP'}
+                  </button>
+                </div>
+
+                <motion.button
+                  type="submit"
+                  whileTap={{ scale: 0.98 }}
+                  disabled={otpBusy || loginOtp.length < 4}
+                  className="w-full min-h-[50px] rounded-2xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-[#0054A6]/25 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>
+                    {otpBusy
+                      ? isAr
+                        ? 'جارٍ التحقق والدخول...'
+                        : 'Verifying OTP...'
+                      : isAr
+                        ? 'تأكيد الرمز وتسجيل الدخول'
+                        : 'Verify OTP & Sign In'}
+                  </span>
+                </motion.button>
+              </form>
+            )}
+
+            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span>{isAr ? 'منظومة ساعد للمواقف الذكية' : 'SAAED Smart Parking Ecosystem'}</span>
+              <PWAInstallButton lang={lang} compact />
+            </div>
+          </motion.div>
+        </main>
+
+        <OfflineIndicator lang={lang} />
       </div>
     );
   }
