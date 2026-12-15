@@ -1,6 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
+import https from 'https';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -8297,6 +8298,313 @@ async function startServer() {
     syncExpiredParkingSessions({ broadcast: true });
   }, 15_000);
 
+  // Inspector Library (Instructions & Bulletins) + Direct Chat (Operations Room & Support)
+  const inspectorLibraryItems: Array<{
+    id: string;
+    title: string;
+    titleAr: string;
+    category: 'SOP' | 'Directive' | 'Safety' | 'Tariff Update';
+    body: string;
+    bodyAr: string;
+    sender: string;
+    createdAt: string;
+    priority: 'normal' | 'high';
+    readBy: string[];
+  }> = [
+    {
+      id: 'LIB-001',
+      title: 'Geofence Shift Check-In & 10m Field Radius Policy',
+      titleAr: 'سياسة تسجيل المناوبة الجغرافية ونطاق 10 أمتار',
+      category: 'Directive',
+      body: 'Active inspection and citation actions require being within 10 meters of your assigned parking area coordinates. Moscow Pilot (PA-04) is exempted for remote Dubai testing. Outside the geofence, the app operates in View-Only mode.',
+      bodyAr: 'يتطلب الفحص الميداني وتحرير المخالفات التواجد ضمن نطاق 10 أمتار من إحداثيات منطقة المواقف المخصصة (تُستثنى منطقة موسكو التجريبية). خارج النطاق يعمل النظام بوضع العرض فقط.',
+      sender: 'Operations Control Room',
+      createdAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+      priority: 'high',
+      readBy: [],
+    },
+    {
+      id: 'LIB-002',
+      title: 'Zero-Grace Enforcement: POD, Fire Hydrants & Restricted Bays',
+      titleAr: 'التطبيق الفوري بدون مهلة: أصحاب الهمم والمناطق المحظورة',
+      category: 'SOP',
+      body: 'Vehicles parked in POD bays without a valid permit, blocking EV chargers, or stopped in grey Restricted Areas trigger immediate violation review with zero grace period. Always capture clear front/rear plate photo evidence.',
+      bodyAr: 'المركبات المتوقفة في مواقف أصحاب الهمم بدون تصريح أو في المناطق المحظورة تُحال فوراً للتدقيق دون فترة سماح مع إرفاق صورة واضحة للوحة.',
+      sender: 'Enforcement Compliance Office',
+      createdAt: new Date(Date.now() - 8 * 3600_000).toISOString(),
+      priority: 'high',
+      readBy: [],
+    },
+    {
+      id: 'LIB-003',
+      title: 'Post-Grace Re-Inspection Protocol (5-Min Test Window)',
+      titleAr: 'بروتوكول إعادة الفحص بعد انتهاء فترة السماح (5 دقائق)',
+      category: 'SOP',
+      body: 'After the grace timer expires, re-verify vehicle presence at the slot. If still unpaid, submit as Violation Suggestion with fresh stamped evidence photo. If the vehicle has departed, close the case as "Car Not Available".',
+      bodyAr: 'بعد انتهاء فترة السماح، تحقق من وجود المركبة في الموقف. في حال استمرار عدم الدفع ارفع مقترح مخالفة بصورة حديثة، أو أغلق الحالة كمركبة غير متوفرة.',
+      sender: 'SAAED Field Operations',
+      createdAt: new Date(Date.now() - 24 * 3600_000).toISOString(),
+      priority: 'normal',
+      readBy: [],
+    },
+    {
+      id: 'LIB-004',
+      title: 'Heat & Roadside Safety Advisory for Midday Rounds',
+      titleAr: 'إرشادات السلامة الميدانية خلال جولات الظهيرة',
+      category: 'Safety',
+      body: 'Wear high-visibility vests during all scanning rounds and remain clear of autonomous RMS patrol corridors while capturing evidence.',
+      bodyAr: 'يرجى ارتداء السترة العاكسة خلال جميع جولات المسح والانتباه لمسارات روبوتات التفتيش الذكية.',
+      sender: 'HSE & Field Safety',
+      createdAt: new Date(Date.now() - 48 * 3600_000).toISOString(),
+      priority: 'normal',
+      readBy: [],
+    },
+  ];
+
+  const inspectorDirectChats: Array<{
+    id: string;
+    channel: 'ops' | 'support';
+    inspectorId: string;
+    senderRole: 'inspector' | 'ops' | 'support';
+    senderName: string;
+    text: string;
+    audioDataUrl?: string;
+    audioDurationSec?: number;
+    isWalkieTalkie?: boolean;
+    createdAt: string;
+  }> = [
+    {
+      id: 'CHT-OPS-1',
+      channel: 'ops',
+      inspectorId: 'ALL',
+      senderRole: 'ops',
+      senderName: 'Operations Control Room',
+      text: 'Welcome on shift. Report any obstructed bays, ANPR misreads, or escalated disputes directly here.',
+      createdAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    },
+    {
+      id: 'CHT-SUP-1',
+      channel: 'support',
+      inspectorId: 'ALL',
+      senderRole: 'support',
+      senderName: 'Field Tech Support 24/7',
+      text: 'Need help with tablet camera, GPS geofence calibration, or printer/app sync? Message us anytime.',
+      createdAt: new Date(Date.now() - 4 * 3600_000).toISOString(),
+    },
+  ];
+
+  // Per-inspector dynamic slot scan tracker per parking zone (real regular patrolling progress)
+  const inspectorRoundScans = new Map<
+    string,
+    { completedRoundsToday: number; scannedSlots: Set<string>; lastScanAt: string }
+  >();
+
+  const recordInspectorSlotScan = (inspectorId: string, zoneId: string, spaceId: string) => {
+    const cleanZone = String(zoneId || zones[0]?.id || 'PZ_A1');
+    const cleanSpace = String(spaceId || '').trim().toUpperCase();
+    if (!cleanSpace || cleanSpace === 'FIELD-BAY') return;
+    const key = `${inspectorId}::${cleanZone}`;
+    let entry = inspectorRoundScans.get(key);
+    if (!entry) {
+      entry = { completedRoundsToday: 0, scannedSlots: new Set<string>(), lastScanAt: nowIso() };
+      inspectorRoundScans.set(key, entry);
+    }
+    entry.scannedSlots.add(cleanSpace);
+    entry.lastScanAt = nowIso();
+
+    const totalParkable = Math.max(
+      1,
+      spaces.filter((s) => s.zoneId === cleanZone && s.type !== 'Restricted').length
+    );
+    if (entry.scannedSlots.size >= totalParkable) {
+      entry.completedRoundsToday += 1;
+      entry.scannedSlots.clear();
+    }
+  };
+
+  const computeZoneRoundCoverage = (zoneId?: string, inspectorId?: string) => {
+    const activeCfg = getActiveConfig();
+    const targetZone = (zoneId ? zones.find((z) => z.id === zoneId) : undefined) || zones[0];
+    const zId = targetZone?.id || 'PZ_A1';
+    const zCfg = activeCfg.zoneConfigs[zId];
+    const parkableSpaces = spaces.filter((s) => s.zoneId === zId && s.type !== 'Restricted');
+    const totalParkableSlots = Math.max(1, parkableSpaces.length);
+
+    const insId = inspectorId || 'INS-01';
+    const key = `${insId}::${zId}`;
+    const tracker = inspectorRoundScans.get(key);
+
+    // Combine explicit scans + real cases/follow-ups logged by this inspector in this zone
+    const uniqueScanned = new Set<string>(tracker ? Array.from(tracker.scannedSlots) : []);
+    cases.forEach((c) => {
+      if (
+        c.zoneId === zId &&
+        c.spaceId &&
+        (c.initialObservation?.sourceId === insId || c.id.startsWith('CASE-'))
+      ) {
+        if (parkableSpaces.some((p) => p.code === c.spaceId || p.id === c.spaceId)) {
+          uniqueScanned.add(c.spaceId.toUpperCase());
+        }
+      }
+    });
+    fieldFollowUps.forEach((f) => {
+      if (f.zoneId === zId && f.spaceId) {
+        if (parkableSpaces.some((p) => p.code === f.spaceId || p.id === f.spaceId)) {
+          uniqueScanned.add(f.spaceId.toUpperCase());
+        }
+      }
+    });
+
+    const inspectorTarget = Math.max(1, zCfg?.inspectorRoundsPerDay ?? 4);
+    const completedRoundsToday = tracker?.completedRoundsToday ?? 0;
+    const scannedSlotsInRound = Math.min(totalParkableSlots, uniqueScanned.size);
+    const currentRoundCoveragePct = Math.round((scannedSlotsInRound / totalParkableSlots) * 100);
+    const dailyProgressPct = Math.min(
+      100,
+      Math.round(((completedRoundsToday + scannedSlotsInRound / totalParkableSlots) / inspectorTarget) * 100)
+    );
+
+    return [
+      {
+        unitType: 'inspector' as const,
+        targetRoundsPerDay: inspectorTarget,
+        completedRoundsToday,
+        currentRoundCoveragePct,
+        dailyProgressPct,
+        scannedSlotsInRound,
+        totalParkableSlots,
+        active: true,
+      },
+    ];
+  };
+
+  app.get('/api/field/comms', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const isOpsOrAdmin = authUser.role === 'admin' || authUser.role === 'ops';
+    const inspectorId =
+      authUser.inspectorId ||
+      fieldInspectors.find((i) => i.email === authUser.email)?.id ||
+      'INS-01';
+    const zoneId = typeof req.query.zoneId === 'string' ? req.query.zoneId : undefined;
+    const opsMessages = inspectorDirectChats.filter(
+      (m) => m.channel === 'ops' && (isOpsOrAdmin || m.inspectorId === 'ALL' || m.inspectorId === inspectorId)
+    );
+    const supportMessages = inspectorDirectChats.filter(
+      (m) => m.channel === 'support' && (isOpsOrAdmin || m.inspectorId === 'ALL' || m.inspectorId === inspectorId)
+    );
+    res.json({
+      ok: true,
+      inspectorId,
+      library: inspectorLibraryItems,
+      opsChat: opsMessages,
+      supportChat: supportMessages,
+      roundCoverage: computeZoneRoundCoverage(zoneId, inspectorId),
+    });
+  });
+
+  app.post('/api/field/record-scan', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const inspectorId =
+      authUser.inspectorId ||
+      fieldInspectors.find((i) => i.email === authUser.email)?.id ||
+      'INS-01';
+    const { zoneId, spaceId } = (req.body || {}) as { zoneId?: string; spaceId?: string };
+    const resolvedZoneId = String(zoneId || zones[0]?.id || 'PZ_A1');
+    const resolvedSpaceId = String(spaceId || '').trim();
+    if (!resolvedSpaceId) return res.status(400).json({ ok: false, error: 'spaceId is required' });
+    recordInspectorSlotScan(inspectorId, resolvedZoneId, resolvedSpaceId);
+    res.json({
+      ok: true,
+      roundCoverage: computeZoneRoundCoverage(resolvedZoneId, inspectorId),
+    });
+  });
+
+  app.post('/api/field/comms/chat', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const {
+      channel = 'ops',
+      text,
+      audioDataUrl,
+      audioDurationSec,
+      isWalkieTalkie,
+      targetInspectorId,
+    } = (req.body || {}) as {
+      channel?: 'ops' | 'support';
+      text?: string;
+      audioDataUrl?: string;
+      audioDurationSec?: number;
+      isWalkieTalkie?: boolean;
+      targetInspectorId?: string;
+    };
+    const safeAudio =
+      typeof audioDataUrl === 'string' &&
+      /^data:(audio|video)\/[a-z0-9.+-]+([^,]*);base64,/i.test(audioDataUrl) &&
+      audioDataUrl.length <= 10_000_000
+        ? audioDataUrl
+        : undefined;
+    const cleanText = String(text || '').trim() || (safeAudio ? 'Walkie-Talkie Voice Transmission' : '');
+    if (!cleanText && !safeAudio) {
+      return res.status(400).json({ ok: false, error: 'Message text or audio is required' });
+    }
+    const inspectorId =
+      authUser.role === 'inspector'
+        ? authUser.inspectorId || fieldInspectors.find((i) => i.email === authUser.email)?.id || 'INS-01'
+        : String(targetInspectorId || 'ALL');
+    const msg = {
+      id: `CHT-${Date.now().toString().slice(-6)}`,
+      channel: channel === 'support' ? ('support' as const) : ('ops' as const),
+      inspectorId,
+      senderRole:
+        authUser.role === 'inspector'
+          ? ('inspector' as const)
+          : channel === 'support'
+            ? ('support' as const)
+            : ('ops' as const),
+      senderName: authUser.fullName,
+      text: cleanText,
+      audioDataUrl: safeAudio,
+      audioDurationSec: safeAudio ? Math.max(1, Math.round(Number(audioDurationSec) || 1)) : undefined,
+      isWalkieTalkie: Boolean(isWalkieTalkie || safeAudio),
+      createdAt: nowIso(),
+    };
+    inspectorDirectChats.push(msg);
+    if (inspectorDirectChats.length > 150) inspectorDirectChats.splice(0, inspectorDirectChats.length - 150);
+
+    if (authUser.role === 'inspector') {
+      emitPortalNotification({
+        targetRoles: ['admin', 'ops'],
+        category: 'system',
+        severity: safeAudio ? 'warning' : 'info',
+        title: `${safeAudio ? 'Walkie-Talkie Voice' : channel === 'support' ? 'Inspector Support' : 'Operations Chat'} · ${authUser.fullName}`,
+        titleAr: `${safeAudio ? 'رسالة صوتية لاسلكية' : channel === 'support' ? 'دعم المفتشين' : 'محادثة العمليات'} · ${authUser.fullNameAr}`,
+        message: safeAudio ? `Voice message (${msg.audioDurationSec}s) from ${authUser.fullName}` : cleanText,
+        messageAr: safeAudio ? `رسالة صوتية (${msg.audioDurationSec}ث) من ${authUser.fullNameAr}` : cleanText,
+      });
+    } else {
+      emitPortalNotification({
+        targetRoles: ['inspector'],
+        targetInspectorId: inspectorId !== 'ALL' ? inspectorId : undefined,
+        category: 'system',
+        severity: safeAudio ? 'warning' : 'info',
+        title: `${safeAudio ? 'Operations Room Voice Dispatch' : 'Operations Room Message'}`,
+        titleAr: `${safeAudio ? 'نداء صوتي من غرفة العمليات' : 'رسالة من غرفة العمليات'}`,
+        message: safeAudio ? `Incoming Walkie-Talkie audio (${msg.audioDurationSec}s) from ${authUser.fullName}` : cleanText,
+        messageAr: safeAudio ? `رسالة صوتية واردة (${msg.audioDurationSec}ث) من ${authUser.fullName}` : cleanText,
+      });
+    }
+    broadcastState();
+    res.json({ ok: true, message: msg });
+  });
+
+  app.post('/api/field/comms/library/:id/read', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser;
+    const item = inspectorLibraryItems.find((x) => x.id === req.params.id);
+    if (item && !item.readBy.includes(authUser.email)) {
+      item.readBy.push(authUser.email);
+    }
+    res.json({ ok: true });
+  });
+
   app.get('/api/field/state', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     checkAndNotifyExpiredGraceFollowUps();
     syncExpiredParkingSessions({ broadcast: false });
@@ -8537,6 +8845,11 @@ async function startServer() {
       centerLat,
       centerLng,
       boundary: Array.isArray(body.boundary) ? body.boundary : undefined,
+      gpkgFilename:
+        typeof body.gpkgFilename === 'string' && body.gpkgFilename.trim()
+          ? body.gpkgFilename.trim()
+          : `${zoneCode.toLowerCase()}_lidar_scan_rev${mapRevision}.gpkg`,
+      gpkgLayers: Array.isArray(body.gpkgLayers) && body.gpkgLayers.length > 0 ? body.gpkgLayers : undefined,
       layers,
       slots: parsedSlots,
       bayMix,
@@ -8621,6 +8934,9 @@ async function startServer() {
       status: 'pending_activation',
       centerLat: baseLat + 0.0001,
       centerLng: baseLng + 0.00016,
+      gpkgFilename: isAlJurf
+        ? 'guide_digital_al_jurf_lidar_rev3.gpkg'
+        : 'guide_digital_ajman_corniche_lidar_rev3.gpkg',
       boundary: [
         { lat: baseLat - 0.00012, lng: baseLng - 0.0001 },
         { lat: baseLat - 0.00012, lng: baseLng + 0.00046 },
@@ -8721,7 +9037,10 @@ async function startServer() {
         premium: item.bayMix.premium,
         loading: 0,
       },
-      gpkgLayers: item.layers.map((l) => ({
+      gpkgLayers:
+        Array.isArray(item.gpkgLayers) && item.gpkgLayers.length > 0
+          ? item.gpkgLayers
+          : item.layers.map((l) => ({
         tableName: l.name,
         geometryType: l.kind === 'roads' ? 'LineString' : 'Polygon',
         featureCount: l.featureCount,
@@ -10741,6 +11060,12 @@ async function startServer() {
     const resolvedZoneId = String(zoneId || zones[0]?.id || 'PZ_K11');
     const resolvedSpaceId = String(spaceId || 'FIELD-BAY').slice(0, 24);
     const actor = String(inspector || 'Field Inspector').slice(0, 64);
+    const authUser = getAuthUser(req);
+    const actingInspectorId =
+      authUser?.inspectorId ||
+      fieldInspectors.find((i) => i.email === authUser?.email || i.name === actor)?.id ||
+      'INS-01';
+    recordInspectorSlotScan(actingInspectorId, resolvedZoneId, resolvedSpaceId);
 
     if (rawPlate && normalizeCanonicalPlate(rawPlate) !== cleanPlate) {
       try {
@@ -13181,7 +13506,6 @@ async function startServer() {
       messageAr: `تم سداد المخالفة ${c.id} للوحة ${c.plate} (${paidAmount} درهم)`,
       plate: c.plate,
       zoneId: c.zoneId,
-      spaceId: c.spaceId,
       entityId: c.id,
     });
 
@@ -13571,4 +13895,277 @@ async function startServer() {
       plate: cleanPlate,
       lat: targetZone?.lat || 24.4948,
       lng: targetZone?.lng || 54.3602,
-... [truncated for diff preview]
+      stage: 'open',
+      createdAt: nowIso(),
+      sitePhotoUrl: photoDataUrl || null,
+    };
+    opsIncidents.unshift(newIncident);
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'inbound',
+      eventType: 'citizen.illegal_parking_report',
+      severity: 'warning',
+      summary: `Citizen reported illegal parking (${reason || 'Obstruction'}) for ${cleanPlate} in ${targetZone?.name || 'zone'}`,
+      payload: { incidentId, plate: cleanPlate, zoneId: targetZone?.id || 'PZ_A1', reason: reason || 'Obstruction' },
+    });
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'dispatch',
+      severity: 'warning',
+      title: `Citizen Illegal Parking Report · ${cleanPlate}`,
+      titleAr: `بلاغ وقوف مخالف من متعامل · ${cleanPlate}`,
+      message: `${reason || 'Illegal Parking'} reported in ${targetZone?.name || 'parking area'}. Ready for inspection dispatch.`,
+      messageAr: `تم الإبلاغ عن ${reason || 'وقوف مخالف'} في ${targetZone?.name || 'منطقة المواقف'}. جاهز لتوجيه المفتش.`,
+      zoneId: targetZone?.id,
+      plate: cleanPlate,
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, incident: newIncident, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/toll-exemptions', (req, res) => {
+    const { driverId, plate, category = 'EV' } = (req.body || {}) as {
+      driverId?: string;
+      plate?: string;
+      category?: 'POD' | 'EV' | 'Senior Citizen' | 'Resident';
+    };
+    const driverProfile = getActiveDriverProfile(driverId);
+    const cleanPlate = String(plate || '').trim().toUpperCase();
+    if (!cleanPlate) return res.status(400).json({ ok: false, error: 'Vehicle plate is required' });
+    if (!Array.isArray(driverProfile.tollExemptions)) driverProfile.tollExemptions = [];
+    const validUntil = new Date(Date.now() + 365 * 24 * 60 * 60_000).toISOString();
+    const record = {
+      id: `EXM-${Date.now().toString().slice(-5)}`,
+      plate: cleanPlate,
+      category,
+      status: 'Active' as const,
+      validUntil,
+      createdAt: nowIso(),
+    };
+    driverProfile.tollExemptions = [
+      record,
+      ...driverProfile.tollExemptions.filter((e) => !(e.plate === cleanPlate && e.category === category)),
+    ];
+    const mappedPermitType: PaymentPermitRecord['type'] =
+      category === 'POD' ? 'POD Permit' : category === 'EV' ? 'EV Pass' : 'Resident Permit';
+    const existingPermit = paymentsPermits.find(
+      (p) => p.plate.toUpperCase() === cleanPlate && p.type === mappedPermitType
+    );
+    if (!existingPermit) {
+      paymentsPermits.unshift({
+        id: `PRM-EXM-${Date.now().toString().slice(-5)}`,
+        plate: cleanPlate,
+        type: mappedPermitType,
+        zoneId: zones[0]?.id || 'PZ_A1',
+        validUntil,
+        status: 'active',
+        autoRenew: true,
+      });
+    }
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, exemption: record, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/support-ticket', (req, res) => {
+    const { driverId, topic, message, plate } = (req.body || {}) as {
+      driverId?: string;
+      topic?: string;
+      message?: string;
+      plate?: string;
+    };
+    const driverProfile = getActiveDriverProfile(driverId);
+    const ticketId = `SUP-${Date.now().toString().slice(-5)}`;
+    const targetZone = zones[0];
+    opsIncidents.unshift({
+      id: ticketId,
+      type: 'driver_dispute',
+      severity: 'medium',
+      status: 'open',
+      title: `Support Centre: ${topic || 'Customer Inquiry'}`,
+      titleAr: `مركز الدعم: ${topic || 'استفسار متعامل'}`,
+      description: `${message || 'Customer support request'} (${driverProfile.fullName} · ${driverProfile.phone})`,
+      zoneId: targetZone?.id || 'PZ_A1',
+      zoneCode: targetZone?.code || 'PZ_A1',
+      zoneName: targetZone?.name || 'Parking Zone',
+      plate: plate || null,
+      lat: targetZone?.lat || 24.4948,
+      lng: targetZone?.lng || 54.3602,
+      stage: 'open',
+      createdAt: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, ticketId });
+  });
+
+  // Unified Role & User-Scoped Portal Notifications API (Admin, Ops, Owner, Inspector, Driver)
+  seedLivePortalNotificationsFromState();
+
+  const resolveNotificationContext = (req: express.Request): {
+    role: UserRole;
+    viewerKey: string;
+    email?: string;
+    inspectorId?: string;
+    driverId?: string;
+  } | null => {
+    const authUser = getAuthUser(req);
+    if (authUser) {
+      return {
+        role: authUser.role,
+        viewerKey: `user:${authUser.email}`,
+        email: authUser.email,
+        inspectorId: authUser.inspectorId,
+        driverId: authUser.role === 'driver' ? getActiveDriverProfile(String(req.query.driverId || req.body?.driverId || '')).id : undefined,
+      };
+    }
+    const qDriverId = typeof req.query.driverId === 'string' ? req.query.driverId : typeof req.body?.driverId === 'string' ? req.body.driverId : '';
+    const portalHint = String(req.query.portal || req.body?.portal || '');
+    if (qDriverId || portalHint === 'driver') {
+      const drv = getActiveDriverProfile(qDriverId || undefined);
+      return {
+        role: 'driver',
+        viewerKey: `driver:${drv.id}`,
+        driverId: drv.id,
+      };
+    }
+    return null;
+  };
+
+  const filterNotificationsForContext = (ctx: NonNullable<ReturnType<typeof resolveNotificationContext>>) => {
+    const ownedDriverPlates =
+      ctx.role === 'driver' && ctx.driverId
+        ? new Set(driverVehicles.filter((v) => v.ownerId === ctx.driverId).map((v) => plateFingerprint(v.plate)))
+        : null;
+
+    return portalNotifications.filter((n) => {
+      if (!n.targetRoles.includes(ctx.role)) return false;
+      if (ctx.role === 'inspector') {
+        if (n.targetEmail && ctx.email && n.targetEmail !== ctx.email) return false;
+        if (n.targetInspectorId && ctx.inspectorId && n.targetInspectorId !== ctx.inspectorId) return false;
+      }
+      if (ctx.role === 'driver' || ctx.role === 'owner') {
+        // Grace period notifications are strictly internal (Admin, Operations & Field Inspector only)
+        if (n.category === 'grace_followup') return false;
+        if (/\bgrace\b|فترة سماح|مهلة/i.test(`${n.title} ${n.message} ${n.titleAr || ''} ${n.messageAr || ''}`)) {
+          return false;
+        }
+        if (n.targetDriverId && ctx.driverId && n.targetDriverId !== ctx.driverId) {
+          if (!n.plate || !ownedDriverPlates?.has(plateFingerprint(n.plate))) return false;
+        }
+      }
+      return true;
+    });
+  };
+
+  app.get('/api/notifications', (req, res) => {
+    const ctx = resolveNotificationContext(req);
+    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+    const list = filterNotificationsForContext(ctx).slice(0, 60);
+    const items = list.map((n) => ({
+      ...n,
+      read: n.readBy.includes(ctx.viewerKey),
+    }));
+    const unreadCount = items.filter((n) => !n.read).length;
+    res.json({ ok: true, viewerKey: ctx.viewerKey, unreadCount, notifications: items });
+  });
+
+  app.post('/api/notifications/:id/read', (req, res) => {
+    const ctx = resolveNotificationContext(req);
+    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+    const item = portalNotifications.find((n) => n.id === req.params.id);
+    if (!item) return res.status(404).json({ error: 'Notification not found' });
+    if (!item.readBy.includes(ctx.viewerKey)) {
+      item.readBy.push(ctx.viewerKey);
+      savePersistedWorkspaceState();
+    }
+    res.json({ ok: true, id: item.id });
+  });
+
+  app.post('/api/notifications/read-all', (req, res) => {
+    const ctx = resolveNotificationContext(req);
+    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
+    const list = filterNotificationsForContext(ctx);
+    let marked = 0;
+    for (const n of list) {
+      if (!n.readBy.includes(ctx.viewerKey)) {
+        n.readBy.push(ctx.viewerKey);
+        marked += 1;
+      }
+    }
+    if (marked > 0) savePersistedWorkspaceState();
+    res.json({ ok: true, marked });
+  });
+
+  const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
+
+  if (process.env.NODE_ENV !== 'production') {
+    const fs = await import('fs');
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        allowedHosts: true,
+        watch: null,
+      },
+      appType: 'spa',
+    });
+
+    app.get(['/driver', '/driver/*'], async (req, res, next) => {
+      try {
+        const driverHtmlPath = path.join(__dirname, 'driver.html');
+        const template = fs.readFileSync(driverHtmlPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        res
+          .status(200)
+          .set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-store, no-cache, must-revalidate' })
+          .end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    app.use((req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      vite.middlewares(req, res, next);
+    });
+  } else {
+    app.use(express.static(path.join(__dirname, 'dist')));
+    app.use(express.static(path.join(__dirname, 'public')));
+    app.get(['/driver', '/driver/*'], (_req, res) => {
+      res.sendFile(path.join(__dirname, 'dist', 'driver.html'));
+    });
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`ParkHub Server running on http://0.0.0.0:${PORT}`);
+    console.log(`Driver Mobile App available at http://0.0.0.0:${PORT}/driver`);
+  });
+
+  // Also serve HTTPS on port 3443 (enables native live Microphone & Camera on tablets/phones over LAN)
+  const tlsKeyPath = path.join(__dirname, 'certs', 'dev-key.pem');
+  const tlsCertPath = path.join(__dirname, 'certs', 'dev-cert.pem');
+  if (fs.existsSync(tlsKeyPath) && fs.existsSync(tlsCertPath)) {
+    const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
+    const httpsServer = https.createServer(
+      {
+        key: fs.readFileSync(tlsKeyPath),
+        cert: fs.readFileSync(tlsCertPath),
+      },
+      app
+    );
+    httpsServer.listen(HTTPS_PORT, '0.0.0.0', () => {
+      console.log(`ParkHub HTTPS (Live Mic & Camera) running on https://0.0.0.0:${HTTPS_PORT}`);
+    });
+  }
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start ParkHub server:', err);
+});
+

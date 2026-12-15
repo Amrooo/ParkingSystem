@@ -1117,6 +1117,116 @@ export function ConfiguratorView({
                 </div>
               </div>
 
+              {/* Daily Automated Scanning & Patrol Rounds per Area (Inspector, Patrol, Robot, Drone) */}
+              <div className="p-[1.5px] rounded-2xl bg-gradient-to-br from-emerald-300/65 via-white to-sky-300/65 dark:from-emerald-500/35 dark:via-slate-800 dark:to-sky-500/35">
+                <div className="rounded-[14.5px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        {pickLang(lang, {
+                          en: 'Daily Automated Scanning & Patrol Rounds per Area',
+                          ar: 'جدول جولات المسح والتفتيش اليومية لكل منطقة',
+                        })}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {pickLang(lang, {
+                          en: 'Configure how many scanning rounds per day each unit (Inspector, Patrol, Robot, Drone) executes automatically and track round coverage %.',
+                          ar: 'حدد عدد جولات المسح اليومية التلقائية للمفتش والدورية والروبوت والدرون مع متابعة نسبة تغطية كل جولة.',
+                        })}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-[10.5px] font-extrabold uppercase text-slate-500">
+                          <th className="py-2 px-3 text-start">{pickLang(lang, { en: 'Parking Area / Zone', ar: 'المنطقة' })}</th>
+                          <th className="py-2 px-3 text-center">{pickLang(lang, { en: 'Inspector / Day', ar: 'المفتش / يوم' })}</th>
+                          <th className="py-2 px-3 text-center">{pickLang(lang, { en: 'Patrol / Day', ar: 'الدورية / يوم' })}</th>
+                          <th className="py-2 px-3 text-center">{pickLang(lang, { en: 'Robot / Day', ar: 'الروبوت / يوم' })}</th>
+                          <th className="py-2 px-3 text-center">{pickLang(lang, { en: 'Drone (Standby)', ar: 'الدرون (غير مفعل)' })}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {state.zones.map((zone) => {
+                          const zc = draft.zoneConfigs[zone.id] || {
+                            tariffPeakAed: zone.tariffPeakAed,
+                            tariffOffPeakAed: zone.tariffOffPeakAed,
+                            maxDurationHours: zone.maxDurationHours,
+                            gracePeriodMinutes: zone.gracePeriodMinutes,
+                            evSurchargePct: 15,
+                            operatingHours: '08:00-22:00',
+                            inspectorRoundsPerDay: 4,
+                            patrolRoundsPerDay: 4,
+                            robotRoundsPerDay: 6,
+                            droneRoundsPerDay: 0,
+                          };
+                          const updateZoneRounds = (patch: Partial<ParkingSystemConfig['zoneConfigs'][string]>) => {
+                            setDraft({
+                              ...draft,
+                              zoneConfigs: {
+                                ...draft.zoneConfigs,
+                                [zone.id]: { ...zc, ...patch },
+                              },
+                            });
+                          };
+                          return (
+                            <tr key={`rounds-${zone.id}`}>
+                              <td className="py-2.5 px-3">
+                                <div className="font-extrabold text-slate-900 dark:text-white">{zone.name}</div>
+                                <div className="font-mono text-[10px] text-slate-500">{zone.code}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <StepperControl
+                                  compact
+                                  value={zc.inspectorRoundsPerDay ?? 4}
+                                  min={0}
+                                  max={24}
+                                  step={1}
+                                  unit="x"
+                                  accentClass="text-[#0054A6] dark:text-sky-300"
+                                  onChange={(v) => updateZoneRounds({ inspectorRoundsPerDay: v })}
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <StepperControl
+                                  compact
+                                  value={zc.patrolRoundsPerDay ?? 4}
+                                  min={0}
+                                  max={24}
+                                  step={1}
+                                  unit="x"
+                                  accentClass="text-indigo-600 dark:text-indigo-300"
+                                  onChange={(v) => updateZoneRounds({ patrolRoundsPerDay: v })}
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <StepperControl
+                                  compact
+                                  value={zc.robotRoundsPerDay ?? 6}
+                                  min={0}
+                                  max={48}
+                                  step={1}
+                                  unit="x"
+                                  accentClass="text-emerald-600 dark:text-emerald-400"
+                                  onChange={(v) => updateZoneRounds({ robotRoundsPerDay: v })}
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 font-mono text-[10.5px] font-bold">
+                                  0x · {pickLang(lang, { en: 'Inactive', ar: 'غير مفعل' })}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
               {/* Peak Schedule Timeline + Billing Taxes */}
               <div className="p-[1.5px] rounded-2xl bg-gradient-to-br from-indigo-300/65 via-white to-sky-300/65 dark:from-indigo-500/35 dark:via-slate-800 dark:to-sky-500/35">
                 <div className="rounded-[14.5px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-4 space-y-4">

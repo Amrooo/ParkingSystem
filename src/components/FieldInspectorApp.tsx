@@ -9,8 +9,11 @@ import {
   Clock,
   ExternalLink,
   History,
+  LayoutGrid,
+  Lock,
   LogOut,
   MapPin,
+  Menu,
   Navigation,
   RefreshCw,
   ScanLine,
@@ -26,11 +29,14 @@ import type {
   FieldInspectorUnit,
   IncidentOutcome,
   InspectionCase,
+  InspectorDirectChatMessage,
+  InspectorLibraryItem,
   ObservedVehicleRecord,
   OpsIncident,
   ParkingArea,
   ParkingSpace,
   ParkingZone,
+  UnitScanRoundCoverage,
 } from '../types/parkingHub';
 import { authFetch } from '../utils/authClient';
 import { compressImageFileToDataUrl, stampEvidencePhoto } from '../utils/stampEvidencePhoto';
@@ -48,6 +54,15 @@ import {
 } from './InspectorVehicleArchive';
 import { VehicleCameraModal } from './VehicleCameraModal';
 import { YandexGeoNetworkMap } from './ZoneMapPicker';
+import {
+  InspectorOrganizedSlotsGrid,
+  InspectorRoundCoverageStrip,
+  InspectorSideDrawer,
+  InspectorSlotDetailPopup,
+  formatShiftTimer,
+  haversineDistanceMeters,
+  type GeofenceCheckState,
+} from './FieldInspectorExtras';
 import {
   Icon3DCameraLens,
   Icon3DClockGrace,
@@ -176,6 +191,32 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
+  // Animated Left-Side Drawer (Profile, My Library, Ops Room Chat, Support Chat)
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerSection, setDrawerSection] = useState<'profile' | 'library' | 'ops_chat' | 'support_chat'>('profile');
+  const [approvedModifiedPlateKey, setApprovedModifiedPlateKey] = useState<string>('');
+  const [areaViewMode, setAreaViewMode] = useState<'map' | 'slots'>('map');
+  const [slotPopupSpace, setSlotPopupSpace] = useState<ParkingSpace | null>(null);
+  const [libraryItems, setLibraryItems] = useState<InspectorLibraryItem[]>([]);
+  const [opsChatMessages, setOpsChatMessages] = useState<InspectorDirectChatMessage[]>([]);
+  const [supportChatMessages, setSupportChatMessages] = useState<InspectorDirectChatMessage[]>([]);
+  const [roundCoverage, setRoundCoverage] = useState<UnitScanRoundCoverage[]>([]);
+
+  // Live On-Duty Shift Timer (counts from login until Off Duty)
+  const [shiftStartMs, setShiftStartMs] = useState<number>(() => {
+    const key = `saaed_shift_start_${user.email}`;
+    const existing = window.localStorage.getItem(key);
+    if (existing && Number.isFinite(Number(existing))) return Number(existing);
+    const now = Date.now();
+    window.localStorage.setItem(key, String(now));
+    return now;
+  });
+  const [shiftElapsedSec, setShiftElapsedSec] = useState<number>(0);
+
+  // GPS Geofence State (10m radius around assigned parking area; Moscow Pilot exempted)
+  const [userGpsCoords, setUserGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'checking' | 'located' | 'denied' | 'exempt'>('checking');
+
   // Close-task modal state
   const [closingTask, setClosingTask] = useState<OpsIncident | null>(null);
   const [closeOutcome, setCloseOutcome] = useState<IncidentOutcome>('resolved');
@@ -191,22 +232,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       return 'AD';
     }
   });
-  const [plateCode, setPlateCode] = useState<string>(() => {
-    try {
-      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
-      return typeof saved.plateCode === 'string' ? saved.plateCode : '';
-    } catch {
-      return '';
-    }
-  });
-  const [plateNumber, setPlateNumber] = useState<string>(() => {
-    try {
-      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
-      return typeof saved.plateNumber === 'string' ? saved.plateNumber : '';
-    } catch {
-      return '';
-    }
-  });
+  const [plateCode, setPlateCode] = useState<string>('');
+  const [plateNumber, setPlateNumber] = useState<string>('');
   const [plateCategory, setPlateCategory] = useState('Private');
   const [checkZoneId, setCheckZoneId] = useState<string>(() => {
     try {
@@ -228,22 +255,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [scanDetails, setScanDetails] = useState<PlateScanResult | null>(null);
   const [checkResult, setCheckResult] = useState<any | null>(null);
   const [fineType, setFineType] = useState('Non-payment');
-  const [rawFinePhoto, setRawFinePhoto] = useState<string>(() => {
-    try {
-      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
-      return typeof saved.rawFinePhoto === 'string' ? saved.rawFinePhoto : '';
-    } catch {
-      return '';
-    }
-  });
-  const [finePhotoCapturedAt, setFinePhotoCapturedAt] = useState<string>(() => {
-    try {
-      const saved = JSON.parse(window.sessionStorage.getItem('saaed_inspector_draft_v1') || '{}');
-      return typeof saved.finePhotoCapturedAt === 'string' ? saved.finePhotoCapturedAt : '';
-    } catch {
-      return '';
-    }
-  });
+  const [rawFinePhoto, setRawFinePhoto] = useState<string>('');
+  const [finePhotoCapturedAt, setFinePhotoCapturedAt] = useState<string>('');
   const [finePhoto, setFinePhoto] = useState<string>('');
   const [extractingPlateFromPhoto, setExtractingPlateFromPhoto] = useState<boolean>(false);
   const [vehicleCamOpen, setVehicleCamOpen] = useState<boolean>(false);
@@ -528,40 +541,125 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     }
   }, [checkSpaceType]);
 
-  // Persist active inspection draft (including compact vehicle photo) in sessionStorage so tablet/mobile OS camera switches never lose state
+  // Persist only selected zone/bay in sessionStorage; never persist evidence photos or plate values across page refreshes
   useEffect(() => {
     try {
       window.sessionStorage.setItem(
         'saaed_inspector_draft_v1',
-        JSON.stringify({
-          plateEmirate,
-          plateCode,
-          plateNumber,
-          checkZoneId,
-          checkSpaceId,
-          rawFinePhoto: rawFinePhoto.length <= 450_000 ? rawFinePhoto : '',
-          finePhotoCapturedAt,
-        })
+        JSON.stringify({ checkZoneId, checkSpaceId })
       );
     } catch {
-      // Fallback: save text fields even if storage quota is tight
-      try {
-        window.sessionStorage.setItem(
-          'saaed_inspector_draft_v1',
-          JSON.stringify({ plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId })
-        );
-      } catch {
-        // ignore storage errors
-      }
+      // ignore storage errors
     }
-  }, [plateEmirate, plateCode, plateNumber, checkZoneId, checkSpaceId, rawFinePhoto, finePhotoCapturedAt]);
+  }, [checkZoneId, checkSpaceId]);
 
   // Single debounced SSE sync + 20s fallback poll (NEVER reconnects or reloads when camera modal opens/closes!)
+  const loadInspectorComms = useCallback(async () => {
+    try {
+      const q = checkZoneId ? `?zoneId=${encodeURIComponent(checkZoneId)}` : '';
+      const res = await authFetch(`/api/field/comms${q}`);
+      if (!res.ok) return;
+      const json = await res.json();
+      if (Array.isArray(json.library)) setLibraryItems(json.library);
+      if (Array.isArray(json.opsChat)) setOpsChatMessages(json.opsChat);
+      if (Array.isArray(json.supportChat)) setSupportChatMessages(json.supportChat);
+      if (Array.isArray(json.roundCoverage)) setRoundCoverage(json.roundCoverage);
+    } catch {
+      // non-fatal
+    }
+  }, [checkZoneId]);
+
+  const requestGpsLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('denied');
+      return;
+    }
+    setGpsStatus('checking');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGpsStatus('located');
+      },
+      () => {
+        setGpsStatus('denied');
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    requestGpsLocation();
+  }, [requestGpsLocation]);
+
+  // Live 1-second shift timer (pauses when Off Duty)
+  useEffect(() => {
+    const tick = () => {
+      if (inspector?.status === 'off_duty') return;
+      setShiftElapsedSec(Math.max(0, Math.floor((Date.now() - shiftStartMs) / 1000)));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [shiftStartMs, inspector?.status]);
+
+  // Compute geofence compliance (10m radius around assigned area/slots; Moscow Pilot PA-04/PZ_A1 exempted)
+  const activeAssignedArea = useMemo(
+    () => parkingAreas.find((a) => a.id === selectedAreaId) || parkingAreas[0],
+    [parkingAreas, selectedAreaId]
+  );
+
+  const geofence: GeofenceCheckState = useMemo(() => {
+    const areaName = `${activeAssignedArea?.id || ''} ${activeAssignedArea?.code || ''} ${activeAssignedArea?.name || ''}`;
+    const isExemptMoscow = /PA-04|PZ_A1|moscow|pilot/i.test(areaName) || selectedAreaId === 'PA-04';
+    if (isExemptMoscow) {
+      return {
+        isExemptMoscow: true,
+        isWithinRadius: true,
+        distanceMeters: 0,
+        gpsStatus: 'exempt',
+        userCoords: userGpsCoords,
+      };
+    }
+    if (!userGpsCoords || !activeAssignedArea) {
+      return {
+        isExemptMoscow: false,
+        isWithinRadius: false,
+        distanceMeters: null,
+        gpsStatus,
+        userCoords: userGpsCoords,
+      };
+    }
+    let minDist = haversineDistanceMeters(userGpsCoords, {
+      lat: activeAssignedArea.lat,
+      lng: activeAssignedArea.lng,
+    });
+    spacesInSelectedArea.forEach((sp) => {
+      if (typeof sp.lat === 'number' && typeof sp.lng === 'number') {
+        const d = haversineDistanceMeters(userGpsCoords, { lat: sp.lat, lng: sp.lng });
+        if (d < minDist) minDist = d;
+      }
+    });
+    const rounded = Math.round(minDist);
+    return {
+      isExemptMoscow: false,
+      isWithinRadius: rounded <= 10,
+      distanceMeters: rounded,
+      gpsStatus: 'located',
+      userCoords: userGpsCoords,
+    };
+  }, [activeAssignedArea, selectedAreaId, userGpsCoords, gpsStatus, spacesInSelectedArea]);
+
+  const isViewOnlyMode = !geofence.isExemptMoscow && !geofence.isWithinRadius;
+
   useEffect(() => {
     void loadFieldState();
+    void loadInspectorComms();
     const pollTimer = window.setInterval(() => {
-      if (!vehicleCamOpenRef.current) void loadFieldState();
-    }, 20000);
+      if (!vehicleCamOpenRef.current) {
+        void loadFieldState();
+        void loadInspectorComms();
+      }
+    }, 15000);
     if (typeof EventSource === 'undefined') {
       return () => window.clearInterval(pollTimer);
     }
@@ -572,14 +670,15 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       if (debounceTimer) window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => {
         void loadFieldState();
-      }, 1200);
+        void loadInspectorComms();
+      }, 900);
     };
     return () => {
       window.clearInterval(pollTimer);
       if (debounceTimer) window.clearTimeout(debounceTimer);
       es.close();
     };
-  }, [loadFieldState]);
+  }, [loadFieldState, loadInspectorComms]);
 
   // Keep selected bay aligned with the real spaces inside the active zone
   useEffect(() => {
@@ -718,6 +817,21 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   );
 
   const handleSelectLiveSpace = (space: ParkingSpace, runCheck = false) => {
+    // Always clear previous vehicle evidence photos & verification state when starting a new slot scan
+    setRawFinePhoto('');
+    setFinePhoto('');
+    setFinePhotoCapturedAt('');
+    setScanDetails(null);
+    setCheckResult(null);
+    setLastVerifiedKey('');
+    setReinspectFollowUpId(null);
+    setReinspectPresence('');
+    try {
+      window.sessionStorage.removeItem('saaed_inspector_draft_photo_v1');
+    } catch {
+      // ignore storage errors
+    }
+
     setCheckZoneId(space.zoneId);
     setCheckSpaceId(space.code);
     setCheckSpaceType(
@@ -728,7 +842,6 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       setPlateEmirate(normalizeEmirateShortCode(parsed.shortCode));
       setPlateCode(parsed.categoryOrCode || '');
       setPlateNumber(parsed.number !== '—' ? parsed.number : '');
-      setScanDetails(null);
       if (runCheck) {
         void runPlateComplianceCheck(space.plate, {
           zoneId: space.zoneId,
@@ -736,6 +849,9 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           spaceType: space.type,
         });
       }
+    } else {
+      setPlateCode('');
+      setPlateNumber('');
     }
   };
 
@@ -1149,6 +1265,15 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     });
   };
 
+  const anprOriginalPlate = scanDetails?.detected ? scanDetails.formattedPlate || '' : '';
+  const isPlateModifiedFromAnpr =
+    Boolean(anprOriginalPlate) &&
+    Boolean(formattedCheckPlate) &&
+    normalizePlateKey(anprOriginalPlate) !== normalizePlateKey(formattedCheckPlate);
+  const currentModifiedApprovalKey = `${anprOriginalPlate}=>${formattedCheckPlate}`;
+  const needsPlateModificationApproval =
+    isPlateModifiedFromAnpr && approvedModifiedPlateKey !== currentModifiedApprovalKey;
+
   const handlePlateCheckSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!finePhoto) {
@@ -1157,6 +1282,16 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         pickLang(lang, {
           en: 'Vehicle evidence photo is required before running plate inquiry.',
           ar: 'صورة المركبة كدليل إلزامية قبل الاستعلام عن اللوحة.',
+        })
+      );
+      return;
+    }
+    if (needsPlateModificationApproval) {
+      showToast(
+        'err',
+        pickLang(lang, {
+          en: 'Please approve the modified plate reading first before logging the inquiry.',
+          ar: 'يرجى اعتماد قراءة اللوحة المعدّلة أولاً قبل تسجيل الاستعلام في السجل.',
         })
       );
       return;
@@ -1397,28 +1532,71 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       {/* Compact Sticky App Bar (<= 56px height) */}
       <header className="sticky top-0 z-30 shrink-0 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-4">
         <div className="max-w-5xl mx-auto h-full flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <SaaedLogo className="h-7 shrink-0" tone="brand" />
-            <span className="text-sm font-extrabold text-[#0F2942] dark:text-white truncate whitespace-nowrap">
-              {pickLang(lang, { en: 'Field Inspector', ar: 'المفتش الميداني' })}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setTab('check')}
-              className="hidden sm:inline-flex min-h-[40px] px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => setDrawerOpen(true)}
+              className="relative min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#0F2942] dark:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              aria-label={pickLang(lang, { en: 'Open inspector menu', ar: 'فتح قائمة المفتش' })}
             >
-              <Camera className="w-3.5 h-3.5 shrink-0" />
-              <span>{pickLang(lang, { en: 'Scan Plate', ar: 'تصوير لوحة' })}</span>
+              <Menu className="w-5 h-5" />
+              {libraryItems.some((item) => !item.readBy.includes(user.email)) && (
+                <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" />
+              )}
+            </button>
+            <SaaedLogo className="h-6 sm:h-7 shrink-0 hidden sm:block" tone="brand" />
+            <div className="min-w-0 leading-tight">
+              <div className="text-xs sm:text-sm font-extrabold text-[#0F2942] dark:text-white truncate">
+                {isRtl ? user.fullNameAr : user.fullName}
+              </div>
+              <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                {isRtl ? user.roleTitleAr || 'مفتش ميداني' : user.roleTitle || 'Field Inspector'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Live On-Duty Shift Timer Pill */}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-extrabold cursor-pointer ${
+                inspector?.status === 'off_duty'
+                  ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+              }`}
+              title={pickLang(lang, { en: 'On-Duty Shift Timer', ar: 'مؤقت المناوبة' })}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span className="tabular-nums">{formatShiftTimer(shiftElapsedSec)}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isViewOnlyMode}
+              onClick={() => setTab('check')}
+              className="hidden sm:inline-flex min-h-[40px] px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              {isViewOnlyMode ? <Lock className="w-3.5 h-3.5 shrink-0" /> : <Camera className="w-3.5 h-3.5 shrink-0" />}
+              <span>{isViewOnlyMode ? pickLang(lang, { en: 'View Only', ar: 'عرض فقط' }) : pickLang(lang, { en: 'Scan Plate', ar: 'تصوير لوحة' })}</span>
             </button>
             <PortalNotificationsBell
               lang={lang}
               viewerRole="inspector"
               variant="inspector"
               onSelectNotification={(n: ClientPortalNotification) => {
-                if (n.category === 'dispatch') {
+                const combinedText = `${n.title || ''} ${n.titleAr || ''} ${n.message || ''} ${n.messageAr || ''}`;
+                const isChatOrVoice =
+                  n.category === 'system' ||
+                  /(voice|audio|walkie|radio|message|chat|operations room|support|نداء|صوتي|رسالة|محادثة|الدعم)/i.test(
+                    combinedText
+                  );
+                if (isChatOrVoice) {
+                  const isSupport = /(support|الدعم)/i.test(combinedText);
+                  setDrawerSection(isSupport ? 'support_chat' : 'ops_chat');
+                  setDrawerOpen(true);
+                  void loadInspectorComms();
+                } else if (n.category === 'dispatch') {
                   setTab('tasks');
                 } else if (n.category === 'grace_followup' && n.plate) {
                   const parsed = parseUaePlate(n.plate);
@@ -1972,20 +2150,54 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           {/* ===================== TAB 2: SMART TABLET/MOBILE PLATE SCAN WORKSTATION ===================== */}
           {tab === 'check' && (
             <div className="space-y-3.5">
-              {/* Parking Area Selector + Live Interactive Area & Zones Map */}
+              {/* Geofence View-Only Banner (Shown when outside 10m of non-Moscow assigned area) */}
+              {isViewOnlyMode && (
+                <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Lock className="w-4.5 h-4.5 text-amber-600 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-amber-950 dark:text-amber-200">
+                        {pickLang(lang, {
+                          en: 'View-Only Mode — Outside Assigned Parking Area (10m Geofence)',
+                          ar: 'وضع العرض فقط — خارج نطاق 10 أمتار من منطقة المواقف المخصصة',
+                        })}
+                      </div>
+                      <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                        {pickLang(lang, {
+                          en: `You can view tasks, map & instructions, but inspection/inquiry is locked until you are within 10m of ${activeAssignedArea?.name || 'the area'}${geofence.distanceMeters !== null ? ` (currently ${geofence.distanceMeters}m away)` : ''}.`,
+                          ar: `يمكنك استعراض المهام والخريطة فقط؛ التفتيش والاستعلام مغلق حتى تتواجد ضمن 10 أمتار من ${activeAssignedArea?.nameAr || activeAssignedArea?.name || 'المنطقة'}.`,
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={requestGpsLocation}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{pickLang(lang, { en: 'Re-Check GPS', ar: 'تحديث الموقع' })}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Daily Scanning & Patrol Round Coverage Progress Strip */}
+              <InspectorRoundCoverageStrip coverage={roundCoverage} lang={lang} />
+
+              {/* Parking Area Selector + Compact Live Map / Organized Slots Switcher */}
               <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-                <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 bg-gradient-to-r from-sky-50/80 via-white to-white dark:from-slate-800/70 dark:via-slate-900 dark:to-slate-900">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Icon3DParkingPin className="w-8 h-8 shrink-0 drop-shadow-xs" />
-                    <div className="min-w-0 flex-1 max-w-md">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
-                        {pickLang(lang, { en: 'Assigned Parking Area', ar: 'منطقة المواقف الميدانية' })}
-                      </label>
-                      <div className="relative group mt-0.5">
+                <div className="px-3.5 py-2.5 space-y-1.5 bg-gradient-to-r from-sky-50/80 via-white to-white dark:from-slate-800/70 dark:via-slate-900 dark:to-slate-900">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
+                    {pickLang(lang, { en: 'Assigned Parking Area', ar: 'منطقة المواقف الميدانية' })}
+                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0 flex-1 max-w-md">
+                      <Icon3DParkingPin className="w-7 h-7 shrink-0 drop-shadow-xs" />
+                      <div className="relative group flex-1 min-w-0">
                         <select
                           value={selectedAreaId}
                           onChange={(e) => setSelectedAreaId(e.target.value)}
-                          className="w-full min-h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-[#0054A6]/60 focus:border-[#0054A6] text-xs font-extrabold text-slate-900 dark:text-white transition-all cursor-pointer outline-none"
+                          className="w-full h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-[#0054A6]/60 focus:border-[#0054A6] text-xs font-extrabold text-slate-900 dark:text-white transition-all cursor-pointer outline-none truncate"
                         >
                           {parkingAreas.map((area) => (
                             <option key={area.id} value={area.id}>
@@ -1999,82 +2211,82 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                         <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400 group-hover:text-[#0054A6]" />
                       </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300">
-                      {zonesInSelectedArea.length} {pickLang(lang, { en: 'zones', ar: 'مناطق' })} ·{' '}
-                      {spacesInSelectedArea.length} {pickLang(lang, { en: 'bays', ar: 'مواقف' })}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowAreaMap((v) => !v)}
-                      className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0054A6] text-xs font-bold text-[#0054A6] dark:text-sky-400 inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <MapPin className="w-3.5 h-3.5" />
-                      <span>
-                        {showAreaMap
-                          ? pickLang(lang, { en: 'Hide Map', ar: 'إخفاء الخريطة' })
-                          : pickLang(lang, { en: 'Show Area Map', ar: 'عرض الخريطة' })}
-                      </span>
-                      <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAreaMap ? 'rotate-180' : ''}`} />
-                    </button>
+
+                    {/* Smooth Switcher: Live Map <-> Organized Slots Boxes (Pixel-aligned h-[38px]) */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="inline-flex items-center h-[38px] p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAreaViewMode('map');
+                            setShowAreaMap(true);
+                          }}
+                          className={`h-full px-3 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                            showAreaMap && areaViewMode === 'map'
+                              ? 'bg-white dark:bg-slate-900 text-[#0054A6] dark:text-sky-400 shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>{pickLang(lang, { en: 'Map', ar: 'الخريطة' })}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAreaViewMode('slots');
+                            setShowAreaMap(true);
+                          }}
+                          className={`h-full px-3 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                            showAreaMap && areaViewMode === 'slots'
+                              ? 'bg-white dark:bg-slate-900 text-[#0054A6] dark:text-sky-400 shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                          <span>{pickLang(lang, { en: 'Slots Grid', ar: 'شبكة المواقف' })}</span>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowAreaMap((v) => !v)}
+                        className="h-[38px] w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                        aria-label="Toggle map container"
+                      >
+                        <ChevronDown className={`w-4 h-4 transition-transform ${showAreaMap ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
                 {showAreaMap && zonesInSelectedArea.length > 0 && (
                   <div className="border-t border-slate-100 dark:border-slate-800">
-                    <div className="relative h-[300px] sm:h-[360px] w-full overflow-hidden">
-                      <YandexGeoNetworkMap
-                        key={`${selectedAreaId}-${zonesInSelectedArea.length}`}
-                        zones={zonesInSelectedArea}
-                        spaces={spacesInSelectedArea}
-                        entities={[]}
-                        focusedZoneId={checkZoneId || 'ALL'}
-                        layersTopOffsetPx={12}
-                        onSelectZone={(zId) => setCheckZoneId(zId)}
-                        onSelectSpace={(spId) => {
-                          const matched = spacesInSelectedArea.find((s) => s.id === spId || s.code === spId);
-                          if (matched) {
-                            handleSelectLiveSpace(matched, false);
-                          }
-                        }}
-                        lang={lang}
-                        className="w-full h-full"
-                      />
-                    </div>
-                    {/* Quick Tapable Bay / Slot Strip for Selected Zone */}
-                    {spacesInSelectedZone.length > 0 && (
-                      <div className="px-3 py-2 bg-slate-50/90 dark:bg-slate-800/60 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center gap-1.5 overflow-x-auto">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 pe-1">
-                          {pickLang(lang, { en: 'Slots:', ar: 'المواقف:' })}
-                        </span>
-                        {spacesInSelectedZone.map((sp) => {
-                          const isSelected = checkSpaceId === sp.code || checkSpaceId === sp.id;
-                          const dotCls =
-                            sp.status === 'violation'
-                              ? 'bg-rose-500'
-                              : sp.status === 'awaiting_review'
-                                ? 'bg-amber-500'
-                                : sp.status === 'occupied'
-                                  ? 'bg-sky-500'
-                                  : 'bg-emerald-500';
-                          return (
-                            <button
-                              key={sp.id}
-                              type="button"
-                              onClick={() => handleSelectLiveSpace(sp, false)}
-                              className={`shrink-0 px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'bg-[#0054A6] text-white border-[#0054A6] shadow-xs'
-                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-[#0054A6]'
-                              }`}
-                            >
-                              <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white' : dotCls}`} />
-                              <span>{sp.code}</span>
-                            </button>
-                          );
-                        })}
+                    {areaViewMode === 'map' ? (
+                      <div className="relative h-[215px] sm:h-[250px] w-full overflow-hidden">
+                        <YandexGeoNetworkMap
+                          key={`${selectedAreaId}-${zonesInSelectedArea.length}`}
+                          zones={zonesInSelectedArea}
+                          spaces={spacesInSelectedArea}
+                          entities={[]}
+                          focusedZoneId={checkZoneId || 'ALL'}
+                          layersTopOffsetPx={10}
+                          onSelectZone={(zId) => setCheckZoneId(zId)}
+                          onSelectSpace={(spId) => {
+                            const matched = spacesInSelectedArea.find((s) => s.id === spId || s.code === spId);
+                            if (matched) {
+                              setSlotPopupSpace(matched);
+                            }
+                          }}
+                          lang={lang}
+                          className="w-full h-full"
+                        />
                       </div>
+                    ) : (
+                      <InspectorOrganizedSlotsGrid
+                        spaces={spacesInSelectedArea}
+                        selectedSpaceId={checkSpaceId}
+                        lang={lang}
+                        onSelectSlot={(sp) => setSlotPopupSpace(sp)}
+                      />
                     )}
                   </div>
                 )}
@@ -2389,11 +2601,67 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     </div>
                   </div>
 
+                  {/* Plate Modification Approval Gate (Required when Inspector corrects ANPR reading before logging) */}
+                  {isPlateModifiedFromAnpr && (
+                    <div
+                      className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 ${
+                        needsPlateModificationApproval
+                          ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-800/70'
+                          : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800/70'
+                      }`}
+                    >
+                      <div className="min-w-0 text-[11px]">
+                        <div className="font-extrabold text-slate-900 dark:text-white">
+                          {needsPlateModificationApproval
+                            ? pickLang(lang, {
+                                en: 'Approve Modified Plate Reading Before Logging',
+                                ar: 'اعتماد قراءة اللوحة المعدّلة قبل الحفظ في السجل',
+                              })
+                            : pickLang(lang, {
+                                en: 'Corrected Plate Reading Approved ✓',
+                                ar: 'تم اعتماد قراءة اللوحة المعدّلة ✓',
+                              })}
+                        </div>
+                        <div className="font-mono text-[10.5px] text-slate-600 dark:text-slate-300 mt-0.5">
+                          ANPR: <span className="line-through opacity-70">{anprOriginalPlate}</span> →{' '}
+                          <span className="font-extrabold text-[#0054A6] dark:text-sky-300">{formattedCheckPlate}</span>
+                        </div>
+                      </div>
+                      {needsPlateModificationApproval && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setApprovedModifiedPlateKey(currentModifiedApprovalKey);
+                            showToast(
+                              'ok',
+                              pickLang(lang, {
+                                en: `Approved corrected plate ${formattedCheckPlate}. You can now verify & log.`,
+                                ar: `تم اعتماد اللوحة المعدّلة ${formattedCheckPlate}. يمكنك الآن الاستعلام والتسجيل.`,
+                              })
+                            );
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{pickLang(lang, { en: 'Approve Plate', ar: 'اعتماد اللوحة' })}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    disabled={busy || extractingPlateFromPhoto || !plateNumber.trim() || !finePhoto || isAlreadyVerified}
+                    disabled={
+                      isViewOnlyMode ||
+                      needsPlateModificationApproval ||
+                      busy ||
+                      extractingPlateFromPhoto ||
+                      !plateNumber.trim() ||
+                      !finePhoto ||
+                      isAlreadyVerified
+                    }
                     className={`w-full min-h-[46px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all ${
-                      extractingPlateFromPhoto || isAlreadyVerified || !finePhoto
+                      isViewOnlyMode || needsPlateModificationApproval || extractingPlateFromPhoto || isAlreadyVerified || !finePhoto
                         ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
                         : 'bg-[#0F2942] hover:bg-[#0054A6] text-white cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed'
                     }`}
@@ -3311,92 +3579,74 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     </p>
                   </div>
 
-                  {/* Filter Tabs: All | Approved | Rejected | Under Review | Closed Tasks */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                    {(
-                      [
-                        ['all', pickLang(lang, { en: 'All', ar: 'الكل' }), recentCitations.length + myHistory.length],
-                        ['approved', pickLang(lang, { en: 'Approved / Confirmed', ar: 'معتمدة من العمليات' }), approvedCitations.length],
-                        ['rejected', pickLang(lang, { en: 'Rejected Cases', ar: 'المخالفات المرفوضة' }), rejectedCitations.length],
-                        ['pending', pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' }), pendingCitations.length],
-                        ['tasks', pickLang(lang, { en: 'Closed Tasks', ar: 'المهام المغلقة' }), myHistory.length],
-                      ] as Array<['all' | 'approved' | 'rejected' | 'pending' | 'tasks', string, number]>
-                    ).map(([key, label, count]) => {
-                      const active = logFilter === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => setLogFilter(key)}
-                          className={`min-h-[36px] px-3 rounded-xl text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                            active
-                              ? key === 'approved'
-                                ? 'bg-emerald-600 text-white shadow-xs'
-                                : key === 'rejected'
-                                  ? 'bg-slate-700 text-white shadow-xs'
-                                  : key === 'pending'
-                                    ? 'bg-amber-600 text-white shadow-xs'
-                                    : 'bg-[#0054A6] text-white shadow-xs'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                          }`}
+                  {/* Compact Dropdown Filters: Case Status + Violation Type (Replaces bulky tab rows) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                        {pickLang(lang, { en: 'Case Type / Audit Status', ar: 'نوع الحالة / قرار التدقيق' })}
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={logFilter}
+                          onChange={(e) =>
+                            setLogFilter(e.target.value as 'all' | 'approved' | 'rejected' | 'pending' | 'tasks')
+                          }
+                          className="w-full h-[40px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
                         >
-                          <span>{label}</span>
-                          <span
-                            className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold ${
-                              active
-                                ? 'bg-white/20 text-white'
-                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
-                            }`}
-                          >
-                            {count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Separate Violation Types Filter Strip */}
-                  {logFilter !== 'tasks' && (
-                    <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-slate-100 dark:border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => setLogViolationTypeFilter('ALL')}
-                        className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                          logViolationTypeFilter === 'ALL'
-                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <span>{pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' })}</span>
-                        <span className="font-mono text-[9.5px] opacity-80">{statusFilteredCitations.length}</span>
-                      </button>
-                      {violationTypeList.map((vt) => {
-                        const vtCount = statusFilteredCitations.filter((c) => c.violationType === vt).length;
-                        const activeVt = logViolationTypeFilter === vt;
-                        return (
-                          <button
-                            key={vt}
-                            type="button"
-                            onClick={() => setLogViolationTypeFilter(vt)}
-                            className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                              activeVt
-                                ? 'bg-rose-600 text-white shadow-xs'
-                                : 'bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-950/60'
-                            }`}
-                          >
-                            <span>{vt}</span>
-                            <span
-                              className={`px-1 rounded-full font-mono text-[9.5px] ${
-                                activeVt ? 'bg-white/20 text-white' : 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300'
-                              }`}
-                            >
-                              {vtCount}
-                            </span>
-                          </button>
-                        );
-                      })}
+                          <option value="all">
+                            {pickLang(lang, { en: 'All Cases & Tasks', ar: 'جميع الحالات والمهام' })} (
+                            {recentCitations.length + myHistory.length})
+                          </option>
+                          <option value="approved">
+                            {pickLang(lang, { en: 'Approved / Confirmed', ar: 'معتمدة من العمليات' })} (
+                            {approvedCitations.length})
+                          </option>
+                          <option value="rejected">
+                            {pickLang(lang, { en: 'Rejected Cases', ar: 'المخالفات المرفوضة' })} (
+                            {rejectedCitations.length})
+                          </option>
+                          <option value="pending">
+                            {pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' })} ({pendingCitations.length})
+                          </option>
+                          <option value="tasks">
+                            {pickLang(lang, { en: 'Closed Tasks', ar: 'المهام المغلقة' })} ({myHistory.length})
+                          </option>
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
+                      </div>
                     </div>
-                  )}
+
+                    {logFilter !== 'tasks' && (
+                      <div>
+                        <label className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                          {pickLang(lang, { en: 'Violation Type', ar: 'نوع المخالفة' })}
+                        </label>
+                        <div className="relative">
+                          <select
+                            value={logViolationTypeFilter}
+                            onChange={(e) =>
+                              setLogViolationTypeFilter(e.target.value as 'ALL' | InspectionCase['violationType'])
+                            }
+                            className="w-full h-[40px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
+                          >
+                            <option value="ALL">
+                              {pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' })} (
+                              {statusFilteredCitations.length})
+                            </option>
+                            {violationTypeList.map((vt) => {
+                              const vtCount = statusFilteredCitations.filter((c) => c.violationType === vt).length;
+                              return (
+                                <option key={vt} value={vt}>
+                                  {vt} ({vtCount})
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Responsive Grid of Field Citations (Approved / Rejected / Under Review) */}
@@ -4078,6 +4328,88 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           );
         })}
       </nav>
+
+      {/* Animated Left-Side Drawer (Profile, Shift Timer, My Library, Ops Room Chat, Support Chat) */}
+      <InspectorSideDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        initialSection={drawerSection}
+        lang={lang}
+        isRtl={isRtl}
+        inspectorName={isRtl ? user.fullNameAr : user.fullName}
+        inspectorTitle={isRtl ? user.roleTitleAr || 'مفتش ميداني' : user.roleTitle || 'Field Inspector'}
+        inspectorBadgeId={inspector?.id || user.inspectorId || 'INS-01'}
+        inspectorStatus={inspector?.status || 'available'}
+        assignedArea={activeAssignedArea}
+        shiftElapsedSec={shiftElapsedSec}
+        geofence={geofence}
+        onRefreshGps={requestGpsLocation}
+        onToggleOffDuty={() => {
+          const nextStatus = inspector?.status === 'off_duty' ? 'available' : 'off_duty';
+          if (nextStatus === 'available') {
+            const now = Date.now();
+            window.localStorage.setItem(`saaed_shift_start_${user.email}`, String(now));
+            setShiftStartMs(now);
+            setShiftElapsedSec(0);
+          }
+          void handleStatusChange(nextStatus);
+        }}
+        library={libraryItems}
+        opsChat={opsChatMessages}
+        supportChat={supportChatMessages}
+        userEmail={user.email}
+        onRefreshComms={() => void loadInspectorComms()}
+      />
+
+      {/* Animated Slot Detail Popup (On Clicking Any Map Slot or Organized Slot Box) */}
+      <InspectorSlotDetailPopup
+        space={slotPopupSpace}
+        linkedCase={
+          slotPopupSpace
+            ? areaCases.find(
+                (c) =>
+                  c.spaceId === slotPopupSpace.code ||
+                  c.spaceId === slotPopupSpace.id ||
+                  (slotPopupSpace.plate && normalizePlateKey(c.plate) === normalizePlateKey(slotPopupSpace.plate))
+              ) || null
+            : null
+        }
+        lang={lang}
+        viewOnly={isViewOnlyMode}
+        onClose={() => setSlotPopupSpace(null)}
+        onInspectSlot={(sp) => {
+          handleSelectLiveSpace(sp, false);
+          void authFetch('/api/field/record-scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zoneId: sp.zoneId, spaceId: sp.code }),
+          })
+            .then((r) => r.json())
+            .then((j) => {
+              if (Array.isArray(j.roundCoverage)) setRoundCoverage(j.roundCoverage);
+            })
+            .catch(() => null);
+        }}
+        onMarkScanned={(sp) => {
+          void authFetch('/api/field/record-scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zoneId: sp.zoneId, spaceId: sp.code }),
+          })
+            .then((r) => r.json())
+            .then((j) => {
+              if (Array.isArray(j.roundCoverage)) setRoundCoverage(j.roundCoverage);
+              showToast(
+                'ok',
+                pickLang(lang, {
+                  en: `Slot ${sp.code} logged as scanned in your current patrol round.`,
+                  ar: `تم تسجيل مسح الموقف ${sp.code} ضمن جولة التفتيش الحالية.`,
+                })
+              );
+            })
+            .catch(() => null);
+        }}
+      />
     </div>
   );
 }

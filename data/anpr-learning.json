@@ -1,5 +1,77 @@
 [
   {
+    "id": "LRN-1797319091020-856",
+    "rawPlate": "AD 5 80568",
+    "finalPlate": "AD 5 80568",
+    "emirate": "AD",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-15T07:18:11.020Z"
+  },
+  {
+    "id": "LRN-1797319048018-843",
+    "rawPlate": "AD 5 80568",
+    "finalPlate": "AD 5 80568",
+    "emirate": "AD",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-15T07:17:28.018Z"
+  },
+  {
+    "id": "LRN-1797318989780-290",
+    "rawPlate": "DXB D 3924",
+    "finalPlate": "DXB D 3924",
+    "emirate": "DXB",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-15T07:16:29.780Z"
+  },
+  {
+    "id": "LRN-1797317849670-421",
+    "rawPlate": "AD 350",
+    "finalPlate": "AD 350",
+    "emirate": "AD",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-15T06:57:29.670Z"
+  },
+  {
+    "id": "LRN-1797317787590-663",
+    "rawPlate": "AJM D 37280",
+    "finalPlate": "AJM D 37280",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-15T06:56:27.590Z"
+  },
+  {
+    "id": "LRN-1797316707812-763",
+    "rawPlate": "AJM D 7993",
+    "finalPlate": "AJM D 7993",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-15T06:38:27.812Z"
+  },
+  {
     "id": "LRN-1797233439447-468",
     "rawPlate": "AJM A 79867",
     "finalPlate": "AJM B 79867",

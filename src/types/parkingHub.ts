@@ -205,6 +205,8 @@ export interface IncomingGisArea {
   centerLat: number;
   centerLng: number;
   boundary?: Array<{ lat: number; lng: number }>;
+  gpkgFilename?: string;
+  gpkgLayers?: ZoneGpkgLayer[];
   layers: IncomingGisLayerSummary[];
   slots: IncomingGisSlotFeature[];
   bayMix: {
@@ -350,6 +352,47 @@ export interface ZoneConfigOverride {
   gracePeriodMinutes: number;
   evSurchargePct: number;
   operatingHours?: string;
+  inspectorRoundsPerDay?: number;
+  patrolRoundsPerDay?: number;
+  robotRoundsPerDay?: number;
+  droneRoundsPerDay?: number;
+}
+
+export interface InspectorLibraryItem {
+  id: string;
+  title: string;
+  titleAr: string;
+  category: 'SOP' | 'Directive' | 'Safety' | 'Tariff Update';
+  body: string;
+  bodyAr: string;
+  sender: string;
+  createdAt: string;
+  priority: 'normal' | 'high';
+  readBy: string[];
+}
+
+export interface InspectorDirectChatMessage {
+  id: string;
+  channel: 'ops' | 'support';
+  inspectorId: string;
+  senderRole: 'inspector' | 'ops' | 'support';
+  senderName: string;
+  text: string;
+  audioDataUrl?: string;
+  audioDurationSec?: number;
+  isWalkieTalkie?: boolean;
+  createdAt: string;
+}
+
+export interface UnitScanRoundCoverage {
+  unitType: 'inspector' | 'patrol' | 'robot' | 'drone';
+  targetRoundsPerDay: number;
+  completedRoundsToday: number;
+  currentRoundCoveragePct: number;
+  dailyProgressPct: number;
+  scannedSlotsInRound: number;
+  totalParkableSlots: number;
+  active: boolean;
 }
 
 export interface ParkingSystemConfig {

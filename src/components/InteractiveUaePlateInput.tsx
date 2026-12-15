@@ -274,7 +274,7 @@ export function InteractiveUaePlateInput({
                     aria-label="Abu Dhabi Plate Code"
                     value={code}
                     onChange={(e) => onChangeCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 2))}
-                    placeholder={theme.codePlaceholder}
+                    placeholder=""
                     maxLength={2}
                     className="w-14 h-11 text-center rounded-lg bg-white/15 hover:bg-white/25 focus:bg-white/30 border border-white/40 focus:border-white text-white placeholder:text-white/55 font-mono text-2xl sm:text-3xl font-black tracking-tight outline-none transition-colors"
                   />
@@ -287,7 +287,7 @@ export function InteractiveUaePlateInput({
                     aria-label="Abu Dhabi Plate Number"
                     value={number}
                     onChange={(e) => onChangeNumber(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6))}
-                    placeholder="12345"
+                    placeholder=""
                     maxLength={6}
                     className="w-full text-center bg-transparent hover:bg-slate-900/[0.04] focus:bg-sky-500/[0.08] rounded-xl py-1.5 font-mono text-4xl sm:text-[44px] font-black tracking-[0.08em] text-slate-950 placeholder:text-slate-300 outline-none border border-transparent focus:border-[#0054A6]/40 transition-colors"
                   />
@@ -310,7 +310,7 @@ export function InteractiveUaePlateInput({
                     aria-label="Dubai Plate Code"
                     value={code}
                     onChange={(e) => onChangeCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 2))}
-                    placeholder={theme.codePlaceholder}
+                    placeholder=""
                     maxLength={2}
                     className="w-16 h-10 text-center rounded-lg bg-slate-900/[0.05] hover:bg-slate-900/[0.09] focus:bg-sky-500/10 border border-slate-300 focus:border-slate-900 text-slate-950 placeholder:text-slate-400 font-mono text-2xl sm:text-3xl font-black uppercase outline-none transition-colors"
                   />
@@ -323,7 +323,7 @@ export function InteractiveUaePlateInput({
                     aria-label="Dubai Plate Number"
                     value={number}
                     onChange={(e) => onChangeNumber(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6))}
-                    placeholder="78345"
+                    placeholder=""
                     maxLength={6}
                     className="w-full text-center bg-transparent hover:bg-slate-900/[0.04] focus:bg-sky-500/[0.08] rounded-xl py-1.5 font-mono text-4xl sm:text-[44px] font-black tracking-[0.08em] text-slate-950 placeholder:text-slate-300 outline-none border border-transparent focus:border-[#0054A6]/40 transition-colors"
                   />
@@ -345,7 +345,7 @@ export function InteractiveUaePlateInput({
                     aria-label="Sharjah Plate Code"
                     value={code}
                     onChange={(e) => onChangeCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 2))}
-                    placeholder={theme.codePlaceholder}
+                    placeholder=""
                     maxLength={2}
                     className="w-16 h-12 text-center rounded-xl bg-orange-500/10 hover:bg-orange-500/15 focus:bg-orange-500/20 border border-orange-400/70 focus:border-[#EA580C] text-[#9A3412] placeholder:text-orange-400/70 font-mono text-2xl sm:text-3xl font-black uppercase outline-none transition-colors shrink-0"
                   />
@@ -357,7 +357,7 @@ export function InteractiveUaePlateInput({
                     aria-label="Sharjah Plate Number"
                     value={number}
                     onChange={(e) => onChangeNumber(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6))}
-                    placeholder="74403"
+                    placeholder=""
                     maxLength={6}
                     className="w-full text-center bg-transparent hover:bg-slate-900/[0.04] focus:bg-orange-500/[0.08] rounded-xl py-1 font-mono text-4xl sm:text-[42px] font-black tracking-[0.08em] text-slate-950 placeholder:text-slate-300 outline-none border border-transparent focus:border-[#EA580C]/50 transition-colors"
                   />
@@ -384,7 +384,7 @@ export function InteractiveUaePlateInput({
                     aria-label={`${theme.nameEn} Plate Code`}
                     value={code}
                     onChange={(e) => onChangeCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 2))}
-                    placeholder={theme.codePlaceholder}
+                    placeholder=""
                     maxLength={2}
                     className="w-16 h-12 text-center rounded-xl bg-slate-900/[0.06] hover:bg-slate-900/[0.1] focus:bg-sky-500/10 border border-slate-300 focus:border-slate-900 text-slate-950 placeholder:text-slate-400 font-mono text-2xl sm:text-3xl font-black uppercase outline-none transition-colors shrink-0"
                   />
@@ -396,7 +396,7 @@ export function InteractiveUaePlateInput({
                     aria-label={`${theme.nameEn} Plate Number`}
                     value={number}
                     onChange={(e) => onChangeNumber(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6))}
-                    placeholder="10425"
+                    placeholder=""
                     maxLength={6}
                     className="w-full text-center bg-transparent hover:bg-slate-900/[0.04] focus:bg-sky-500/[0.08] rounded-xl py-1 font-mono text-4xl sm:text-[42px] font-black tracking-[0.08em] text-slate-950 placeholder:text-slate-300 outline-none border border-transparent focus:border-[#0054A6]/40 transition-colors"
                   />

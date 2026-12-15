@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Radio,
   Receipt,
   Search,
   ShieldAlert,
@@ -35,6 +36,7 @@ import { ConfiguratorView } from './components/ConfiguratorView';
 import { PermitsBillingView } from './components/PermitsBillingView';
 import { AnprWorkbenchView } from './components/AnprWorkbenchView';
 import { EntityGisAreasView } from './components/EntityGisAreasView';
+import { OpsWalkieTalkieModal } from './components/WalkieTalkieComms';
 import { FieldInspectorApp } from './components/FieldInspectorApp';
 import { DriverApp } from './driver/DriverApp';
 import { OpsIncidentsPanel } from './components/OpsIncidentsPanel';
@@ -77,6 +79,7 @@ export default function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [areaBuilderOpen, setAreaBuilderOpen] = useState(false);
   const [plate360Open, setPlate360Open] = useState(false);
+  const [walkieTalkieOpen, setWalkieTalkieOpen] = useState(false);
   const [focusedZoneId, setFocusedZoneId] = useState<string | null>(null);
   const [focusedSpaceId, setFocusedSpaceId] = useState<string | null>(null);
   const [focusedCaseId, setFocusedCaseId] = useState<string | null>(null);
@@ -1390,11 +1393,29 @@ export default function App() {
               <Search className="w-4 h-4 shrink-0" />
             </motion.button>
 
+            <button
+              type="button"
+              onClick={() => setWalkieTalkieOpen(true)}
+              title={pickLang(lang, {
+                en: 'Operations Room Walkie-Talkie & Inspector Radio',
+                ar: 'جهاز اللاسلكي والنداء الصوتي مع المفتشين',
+              })}
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl bg-[#0054A6]/10 hover:bg-[#0054A6]/18 border border-[#0054A6]/25 text-[#0054A6] dark:text-sky-300 text-xs font-extrabold transition-colors cursor-pointer shrink-0"
+            >
+              <Radio className="w-4 h-4 text-emerald-600 dark:text-emerald-400 animate-pulse shrink-0" />
+              <span className="hidden xl:inline">{pickLang(lang, { en: 'Radio PTT', ar: 'لاسلكي' })}</span>
+            </button>
+
             <PortalNotificationsBell
               lang={lang}
               viewerRole={operator.role}
               variant="hub"
               onSelectNotification={(n: ClientPortalNotification) => {
+                const combined = `${n.title || ''} ${n.message || ''}`;
+                if (/(walkie|voice|operations chat|inspector support|رسالة صوتية|محادثة)/i.test(combined)) {
+                  setWalkieTalkieOpen(true);
+                  return;
+                }
                 if ((n.category === 'citation' || n.category === 'appeal') && allowedTabSet.has('inspection')) {
                   if (n.entityId) setSelectedCaseId(n.entityId);
                   setActiveTab('inspection');
@@ -1721,6 +1742,12 @@ export default function App() {
           />
         </>
       )}
+      <OpsWalkieTalkieModal
+        open={walkieTalkieOpen}
+        onClose={() => setWalkieTalkieOpen(false)}
+        lang={lang}
+        inspectors={hubState?.fieldInspectors || []}
+      />
     </motion.div>
   );
 }
