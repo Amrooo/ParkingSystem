@@ -150,7 +150,7 @@ export function YandexMiniZoneMap({
       className: '',
       iconSize: [34, 34],
       iconAnchor: [17, 34],
-      html: `<div style="width:34px;height:34px;border-radius:9999px;background:#4A9F72;color:#fff;border:2.5px solid #fff;box-shadow:0 6px 14px rgba(0,0,0,0.22);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;font-family:system-ui,sans-serif;">P</div>`,
+      html: `<div style="width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#0EA5E9,#0054A6);color:#fff;border:2.5px solid #fff;box-shadow:0 6px 16px rgba(0,84,166,0.35);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;font-family:system-ui,sans-serif;">P</div>`,
     });
 
     const marker = L.marker([coords.lat, coords.lng], { icon: pinIcon, interactive: false }).addTo(map);
@@ -228,6 +228,7 @@ export function ParkingMapLocator({
   const [showSectionScanLayer, setShowSectionScanLayer] = useState(true);
   const [bayFilter, setBayFilter] = useState<'ALL' | 'FREE' | 'EV' | 'POD'>('ALL');
   const [focusedAreaZoneId, setFocusedAreaZoneId] = useState<string | null>(null);
+  const [clickedPinZoneId, setClickedPinZoneId] = useState<string | null>(null);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -492,132 +493,55 @@ export function ParkingMapLocator({
           <div style="padding:2px 8px;border-radius:8px;background:#0F172A;color:#fff;font-size:10px;font-weight:700;border:1.5px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.2);white-space:nowrap;margin-bottom:4px;">${escapeHtml(
             pinLabel
           )}</div>
-          <div style="width:16px;height:16px;border-radius:9999px;background:#4A9F72;border:2.5px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,0.28);"></div>
+          <div style="width:16px;height:16px;border-radius:9999px;background:#0054A6;border:2.5px solid #fff;box-shadow:0 4px 10px rgba(0,84,166,0.35);"></div>
         </div>`,
       });
       L.marker([driverPin.lat, driverPin.lng], { icon: driverIcon, zIndexOffset: 200 }).addTo(overlay);
     }
 
-    if (isMultiAreaOverview) {
-      // MULTI-AREA ZOOMED-OUT OVERVIEW: Show ONLY clean "P" Park Sign Flag markers
-      rankedZones.forEach((item) => {
-        const hasFree = item.freeCount > 0;
-        const signBg = hasFree ? '#0054A6' : '#E11D48';
-        const pillBg = hasFree ? '#4A9F72' : '#E11D48';
-        const freeWord = isAr ? 'شاغر' : 'free';
+    // CLEAN CUSTOMER MAP: Show ONLY crisp Blue Parking Sign ("P") pins at each parking area location.
+    // Clicking any "P" sign highlights the area and lets the customer press "Parking" directly.
+    rankedZones.forEach((item) => {
+      const hasFree = item.freeCount > 0;
+      const isSelectedPin = clickedPinZoneId === item.zone.id || focusedAreaZoneId === item.zone.id;
+      const signBg = hasFree ? 'linear-gradient(145deg,#0EA5E9 0%,#0054A6 65%,#0B2239 100%)' : 'linear-gradient(145deg,#FB7185,#E11D48)';
+      const stickColor = hasFree ? '#0054A6' : '#E11D48';
 
-        const pFlagIcon = L.divIcon({
-          className: '',
-          iconSize: [126, 56],
-          iconAnchor: [63, 52],
-          html: `<div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;">
-            <div style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:14px;background:#FFFFFF;border:2px solid ${signBg};box-shadow:0 10px 22px rgba(15,23,42,0.24);white-space:nowrap;">
-              <div style="width:26px;height:26px;border-radius:8px;background:${signBg};color:#FFFFFF;font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:inset 0 1px 0 rgba(255,255,255,0.25);">P</div>
-              <div style="display:flex;flex-direction:column;line-height:1.15;text-align:start;">
-                <span style="font-size:11px;font-weight:800;color:#0F172A;max-width:84px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.zone.name || item.zone.code)}</span>
-                <span style="font-size:9.5px;font-weight:800;color:${pillBg};">${item.freeCount} ${escapeHtml(freeWord)}</span>
-              </div>
-            </div>
-            <div style="width:3px;height:10px;background:${signBg};border-radius:0 0 2px 2px;"></div>
-            <div style="width:10px;height:4px;border-radius:9999px;background:rgba(15,23,42,0.32);"></div>
-          </div>`,
-        });
-
-        const flagMarker = L.marker([item.coords.lat, item.coords.lng], {
-          icon: pFlagIcon,
-          zIndexOffset: 150,
-        }).addTo(overlay);
-
-        flagMarker.on('click', () => {
-          setFocusedAreaZoneId(item.zone.id);
-          onSelectRecommendationRef.current(item.zone.id, item.bestBay?.id || 'AUTO');
-          const targetBounds = getAreaBounds(item);
-          map.flyToBounds(targetBounds, { padding: [26, 26], maxZoom: 19, duration: 0.7 });
-        });
+      const pSignIcon = L.divIcon({
+        className: '',
+        iconSize: [44, 58],
+        iconAnchor: [22, 54],
+        html: `<div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;transform:${isSelectedPin ? 'scale(1.12)' : 'scale(1)'};transition:transform 0.2s ease;">
+          <div style="width:38px;height:38px;border-radius:13px;background:${signBg};color:#FFFFFF;font-weight:900;font-size:19px;display:flex;align-items:center;justify-content:center;border:2.5px solid #FFFFFF;box-shadow:0 8px 20px rgba(0,84,166,${isSelectedPin ? '0.52' : '0.32'});font-family:'Plus Jakarta Sans',system-ui,sans-serif;">P</div>
+          <div style="width:3.5px;height:12px;background:${stickColor};border-radius:0 0 3px 3px;box-shadow:0 0 0 1px rgba(255,255,255,0.85);"></div>
+          <div style="width:11px;height:4.5px;border-radius:9999px;background:rgba(11,34,57,0.32);"></div>
+        </div>`,
       });
 
-      const overviewKey = `OVERVIEW|${rankedZones.map((r) => r.zone.id).join(',')}`;
-      if (lastFitKeyRef.current !== overviewKey && rankedZones.length > 0) {
-        lastFitKeyRef.current = overviewKey;
-        const allBounds = L.latLngBounds(rankedZones.map((r) => [r.coords.lat, r.coords.lng] as [number, number]));
-        map.fitBounds(allBounds, { padding: [56, 56], maxZoom: 15, animate: true });
-      }
-      return;
-    }
-
-    // FOCUSED SINGLE PARKING AREA VIEW (full area coverage + clean parkable slots)
-    if (focusedItem) {
-      const polyCoords = getZonePolygonCoords(focusedItem.zone);
-      L.polygon(polyCoords, {
-        color: '#4A9F72',
-        weight: 2.5,
-        fillColor: '#4A9F72',
-        fillOpacity: 0.14,
-        interactive: false,
+      const signMarker = L.marker([item.coords.lat, item.coords.lng], {
+        icon: pSignIcon,
+        zIndexOffset: isSelectedPin ? 260 : 180,
       }).addTo(overlay);
 
-      if (showSectionScanLayer && focusedItem.allSpaces.length > 0) {
-        const parkableSpaces = focusedItem.allSpaces.filter((s) => s.type !== 'Restricted');
-        const total = parkableSpaces.length;
-        parkableSpaces.forEach((bay, idx) => {
-          if (bayFilter === 'FREE' && bay.status !== 'free') return;
-          if (bayFilter === 'EV' && bay.type !== 'EV') return;
-          if (bayFilter === 'POD' && bay.type !== 'POD') return;
+      signMarker.on('click', () => {
+        setClickedPinZoneId(item.zone.id);
+        setFocusedAreaZoneId(item.zone.id);
+        onSelectRecommendationRef.current(item.zone.id, item.bestBay?.id || 'AUTO');
+        map.flyTo([item.coords.lat, item.coords.lng], Math.max(map.getZoom(), 17), { duration: 0.55 });
+      });
+    });
 
-          const bayCoords = getBayCoords(bay, focusedItem.zone, idx, total);
-          let bayColor = '#0284C7';
-          if (bay.status === 'violation') bayColor = '#E11D48';
-          else if (bay.paymentStatus === 'expired') bayColor = '#EA580C';
-          else if (bay.status === 'awaiting_review') bayColor = '#F59E0B';
-          else if (bay.status === 'free' && bay.type === 'EV') bayColor = '#0284C7';
-          else if (bay.status === 'free' && bay.type === 'POD') bayColor = '#6366F1';
-          else if (bay.status === 'free') bayColor = '#10B981';
-
-          if (Array.isArray(bay.vehicleBbox) && bay.vehicleBbox.length >= 3 && bay.status !== 'free') {
-            const ring: [number, number][] = bay.vehicleBbox.map((pt) => [pt.lat, pt.lng]);
-            L.polygon(ring, {
-              color: bay.status === 'violation' ? '#E11D48' : '#0EA5E9',
-              weight: 1.8,
-              fillColor: bay.status === 'violation' ? '#F43F5E' : '#38BDF8',
-              fillOpacity: 0.28,
-              interactive: false,
-            }).addTo(overlay);
-          }
-
-          const dot = L.circleMarker([bayCoords.lat, bayCoords.lng], {
-            radius: 5,
-            color: '#FFFFFF',
-            weight: 1.5,
-            fillColor: bayColor,
-            fillOpacity: 0.96,
-          }).addTo(overlay);
-
-          const statusTxt =
-            bay.status === 'free'
-              ? isAr ? 'متاح' : 'Free'
-              : bay.status === 'violation'
-                ? isAr ? 'مخالفة' : 'Violation'
-                : isAr ? 'مشغول' : 'Occupied';
-
-          dot.bindPopup(
-            `<div style="font-family:system-ui,sans-serif;min-width:130px;">
-              <div style="font-weight:800;font-size:12px;color:#0F172A;">Bay ${escapeHtml(bay.code)} · ${escapeHtml(
-              bay.type
-            )}</div>
-              <div style="font-size:11px;font-weight:700;color:${bayColor};margin-top:2px;">${escapeHtml(statusTxt)}</div>
-            </div>`
-          );
-        });
-      }
-
-      const fitKey = `FOCUS|${focusedItem.zone.id}|${rankedZones.length}`;
-      if (lastFitKeyRef.current !== fitKey) {
-        lastFitKeyRef.current = fitKey;
-        const areaBounds = getAreaBounds(focusedItem);
-        map.fitBounds(areaBounds, { padding: [24, 24], maxZoom: 19, animate: true });
+    const fitKey = `P_SIGNS|${rankedZones.map((r) => r.zone.id).join(',')}`;
+    if (lastFitKeyRef.current !== fitKey && rankedZones.length > 0) {
+      lastFitKeyRef.current = fitKey;
+      if (rankedZones.length === 1) {
+        map.setView([rankedZones[0].coords.lat, rankedZones[0].coords.lng], 16, { animate: true });
+      } else {
+        const allBounds = L.latLngBounds(rankedZones.map((r) => [r.coords.lat, r.coords.lng] as [number, number]));
+        map.fitBounds(allBounds, { padding: [52, 52], maxZoom: 15, animate: true });
       }
     }
-  }, [rankedZones, activeZoneMeta, selectedBayId, driverPin, pinSource, destinationCoords, isAr, showSectionScanLayer, bayFilter, focusedAreaZoneId]);
+  }, [rankedZones, activeZoneMeta, selectedBayId, driverPin, pinSource, destinationCoords, isAr, showSectionScanLayer, bayFilter, focusedAreaZoneId, clickedPinZoneId]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -749,13 +673,53 @@ export function ParkingMapLocator({
           )}
         </div>
 
-        {/* Interactive Yandex Map Canvas */}
+        {/* Interactive Map Canvas (Reduced Height by ~20%, Clean P-Sign Only) */}
         {!tileOffline ? (
-          <div className={`w-full ${compact ? 'h-[320px] sm:h-[360px]' : 'h-[360px] sm:h-[400px]'} relative`}>
+          <div className={`w-full ${compact ? 'h-[245px] sm:h-[275px]' : 'h-[280px] sm:h-[315px]'} relative`}>
             <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-            {/* Interactive Bay Filter Strip & Sections Toggle */}
-            <div className="absolute top-16 inset-x-3.5 z-[450] flex items-center justify-between gap-2 pointer-events-none">
+            {/* Clean Action Card When Customer Clicks a Blue "P" Sign on the Map */}
+            {clickedPinZoneId && (() => {
+              const clickedItem = rankedZones.find((r) => r.zone.id === clickedPinZoneId);
+              if (!clickedItem) return null;
+              return (
+                <div className="absolute bottom-3 inset-x-3 z-[460] rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700 p-3 shadow-xl flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0EA5E9] to-[#0054A6] text-white font-black text-base flex items-center justify-center shrink-0 shadow-xs">
+                      P
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-[#0B2239] dark:text-white truncate">
+                        {clickedItem.zone.name || clickedItem.zone.code}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {clickedItem.freeCount} {isAr ? 'موقف شاغر' : 'bays free'} · AED {clickedItem.zone.tariffPeakAed}/hr
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectRecommendationRef.current(clickedItem.zone.id, clickedItem.bestBay?.id || 'AUTO');
+                      onConfirmToBook?.(clickedItem.zone.id, clickedItem.bestBay?.id || 'AUTO');
+                    }}
+                    className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-sm"
+                  >
+                    {isAr ? 'حجز موقف' : 'Parking'}
+                  </button>
+                </div>
+              );
+            })()}
+
+            {/* Subtle Helper Pill When No Pin Clicked Yet */}
+            {!clickedPinZoneId && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-700 text-[10.5px] font-bold text-[#0B2239] dark:text-slate-200 shadow-xs whitespace-nowrap">
+                {isAr ? 'اضغط على علامة P الزرقاء لبدء الوقوف' : 'Tap any blue P sign on the map to start parking'}
+              </div>
+            )}
+
+            {/* Legacy filter strip hidden to keep map ultra-clean with P signs only */}
+            <div className="hidden absolute top-16 inset-x-3.5 z-[450] items-center justify-between gap-2 pointer-events-none">
               <div className="pointer-events-auto inline-flex items-center gap-1 p-0.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700 shadow-xs">
                 {(
                   [
@@ -771,7 +735,7 @@ export function ParkingMapLocator({
                     onClick={() => setBayFilter(item.id)}
                     className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       bayFilter === item.id
-                        ? 'bg-[#4A9F72] text-white'
+                        ? 'bg-[#0054A6] text-white'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >

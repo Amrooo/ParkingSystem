@@ -7,6 +7,7 @@ import {
   Bell,
   Bot,
   CalendarClock,
+  Car,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -16,12 +17,16 @@ import {
   Globe,
   Heart,
   History,
+  Home,
   Lock,
   LogOut,
   MapPin,
+  Menu,
   MessageSquareWarning,
   Moon,
+  ParkingSquare,
   Pencil,
+  PlayCircle,
   Plus,
   QrCode,
   Radar,
@@ -31,8 +36,10 @@ import {
   Sparkles,
   Star,
   Sun,
+  Ticket,
   TicketCheck,
   Trash2,
+  User,
   Wallet,
   X,
   Zap,
@@ -103,6 +110,13 @@ import {
 } from './PaymentMethodWidgets';
 import { Icon3DAiSparkOrb, Icon3DParkingPin, Icon3DWalletCard } from '../components/Rich3DIcons';
 import { OfflineIndicator, PWAInstallButton } from './usePWAInstall';
+import {
+  CustomerEcosystemSheets,
+  CustomerSmartDock,
+  type CustomerSheetKey,
+  type SavedCarPin,
+} from './CustomerSmartEcosystem';
+import { SaaedCinematicIntro } from './SaaedCinematicIntro';
 import {
   aerialPlazaMap,
   anprCameraFeedA,
@@ -330,7 +344,7 @@ function ToggleSwitch({
       aria-label={label}
       onClick={onChange}
       className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-        checked ? 'bg-[#4A9F72]' : 'bg-slate-300 dark:bg-slate-700'
+        checked ? 'bg-[#0054A6]' : 'bg-slate-300 dark:bg-slate-700'
       }`}
     >
       <div
@@ -404,6 +418,24 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   const [activitySubTab, setActivitySubTab] = useState<ActivitySubTab>('ongoing');
   const [activeQrTicket, setActiveQrTicket] = useState<ParkingTicketData | null>(null);
   const [showLeftDrawer, setShowLeftDrawer] = useState(false);
+  const [activeCustomerSheet, setActiveCustomerSheet] = useState<CustomerSheetKey>(null);
+  const [savedCarPin, setSavedCarPin] = useState<SavedCarPin | null>(() => {
+    try {
+      const raw = window.localStorage.getItem('saaed_customer_saved_car_v1');
+      return raw ? (JSON.parse(raw) as SavedCarPin) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [activeRoadsideReq, setActiveRoadsideReq] = useState<{
+    id: string;
+    service: string;
+    plate: string;
+    zoneName: string;
+    status: 'Dispatched' | 'En Route';
+    etaMin: number;
+    createdAt: string;
+  } | null>(null);
   const [showAiAgent, setShowAiAgent] = useState(false);
   const [walkthroughStep, setWalkthroughStep] = useState(0);
   const [favoriteZones, setFavoriteZones] = useState<string[]>(['PZ_A1']);
@@ -841,12 +873,23 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   };
 
   const handleBookParking = async () => {
+    if (!data?.vehicles || data.vehicles.length === 0) {
+      setToast({
+        kind: 'error',
+        text: isAr
+          ? 'يجب إضافة مركبة واحدة على الأقل في ملفك الشخصي قبل الحجز'
+          : 'You must have at least one vehicle in your profile before parking.',
+      });
+      setActiveTab('vehicles');
+      return;
+    }
     const plateToBook = customPlateMode ? customPlateInput.trim().toUpperCase() : selectedPlate;
     if (!plateToBook) {
       setToast({
         kind: 'error',
-        text: isAr ? 'يرجى إدخال رقم اللوحة أولاً' : 'Please select or enter a UAE license plate',
+        text: isAr ? 'يرجى اختيار مركبة من ملفك الشخصي أولاً' : 'Please select at least one vehicle from your profile first.',
       });
+      setActiveTab('vehicles');
       return;
     }
 
@@ -1115,6 +1158,15 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   };
 
   const handleDeleteVehicle = async (plate: string) => {
+    if (!data || data.vehicles.length <= 1) {
+      setToast({
+        kind: 'error',
+        text: isAr
+          ? 'يجب الاحتفاظ بمركبة واحدة على الأقل في ملفك الشخصي'
+          : 'At least one vehicle is mandatory in your profile.',
+      });
+      return;
+    }
     setBusy(true);
     try {
       const res = await deleteDriverVehicle(plate, activeDriverId);
@@ -1260,7 +1312,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       const slide = walkthroughSlides[walkthroughStep];
       const highlights = isAr ? slide.highlightsAr : slide.highlightsEn;
       return (
-        <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F7F9F8] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6">
+        <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F3F6FA] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6">
           <div
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
@@ -1298,7 +1350,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 <button
                   type="button"
                   onClick={() => setWalkthroughStep(3)}
-                  className="min-h-[38px] px-2.5 rounded-full text-xs font-bold text-[#4A9F72] dark:text-emerald-400 hover:bg-[#EAF5EF] dark:hover:bg-emerald-950/40 cursor-pointer"
+                  className="min-h-[38px] px-2.5 rounded-full text-xs font-bold text-[#0054A6] dark:text-emerald-400 hover:bg-[#E8F2FC] dark:hover:bg-emerald-950/40 cursor-pointer"
                 >
                   {isAr ? 'تخطي' : 'Skip'}
                 </button>
@@ -1307,7 +1359,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
             {/* Middle Stage: Transparent Vehicle Showcase + Step Visual Badge */}
             <div className="flex-1 flex flex-col items-center justify-center px-4 py-1 min-h-0">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF5EF] dark:bg-emerald-950/60 text-[#3B8B61] dark:text-emerald-300 text-[11px] font-bold tracking-tight mb-1">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F2FC] dark:bg-emerald-950/60 text-[#004488] dark:text-emerald-300 text-[11px] font-bold tracking-tight mb-1">
                 <Sparkles className="w-3 h-3" />
                 <span>{isAr ? slide.kickerAr : slide.kickerEn}</span>
               </div>
@@ -1321,10 +1373,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   transition={{ duration: 0.18 }}
                   className="w-full"
                 >
-                  <WalkthroughCarVisual
-                    variant={slide.variant}
-                    alt={isAr ? slide.titleAr : slide.titleEn}
-                  />
+                  <SaaedCinematicIntro step={walkthroughStep} isAr={isAr} />
                 </motion.div>
               </AnimatePresence>
 
@@ -1337,7 +1386,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onClick={() => setWalkthroughStep(idx)}
                     className={`h-2 rounded-full transition-all cursor-pointer ${
                       walkthroughStep === idx
-                        ? 'w-6 bg-[#4A9F72]'
+                        ? 'w-6 bg-[#0054A6]'
                         : 'w-2 bg-slate-200 dark:bg-slate-700'
                     }`}
                     aria-label={`Slide ${idx + 1}`}
@@ -1360,7 +1409,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               <div className="flex items-center justify-center gap-4 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 {highlights.map((item) => (
                   <span key={item} className="inline-flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#4A9F72]" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0054A6]" />
                     <span>{item}</span>
                   </span>
                 ))}
@@ -1387,7 +1436,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       setWalkthroughStep(3);
                     }
                   }}
-                  className="flex-1 min-h-[50px] rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-[#4A9F72] dark:hover:bg-[#3B8B61] text-white font-bold text-sm cursor-pointer shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                  className="flex-1 min-h-[50px] rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-[#0054A6] dark:hover:bg-[#004488] text-white font-bold text-sm cursor-pointer shadow-sm transition-colors flex items-center justify-center gap-1.5"
                 >
                   <span>
                     {walkthroughStep < 2
@@ -1399,7 +1448,23 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               </div>
             </div>
           </div>
-          <OfflineIndicator lang={lang} />
+          {/* SAAED Customer Ecosystem Native Bottom Sheets (My Family · Find My Car · Roadside · Smart Permits · Case Center) */}
+      <CustomerEcosystemSheets
+        openSheet={activeCustomerSheet}
+        onClose={() => setActiveCustomerSheet(null)}
+        isAr={isAr}
+        data={data}
+        selectedPlate={selectedPlate}
+        selectedZone={data.zones.find((z) => z.id === selectedZoneId) || data.zones[0]}
+        savedCar={savedCarPin}
+        onSaveCar={setSavedCarPin}
+        activeRoadside={activeRoadsideReq}
+        onRoadsideRequested={setActiveRoadsideReq}
+        onOpenPermitPurchase={() => setShowPermitsModal(true)}
+        onToast={(kind, text) => setToast({ kind, text })}
+      />
+
+      <OfflineIndicator lang={lang} />
         </div>
       );
     }
@@ -1423,7 +1488,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     };
 
     return (
-      <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F7F9F8] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6 overflow-y-auto">
+      <div className="min-h-[100dvh] bg-white dark:bg-slate-950 sm:bg-[#F3F6FA] sm:dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col justify-between sm:justify-center sm:p-6 overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -1488,7 +1553,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   <ShieldCheck className="w-7 h-7 text-emerald-400 dark:text-emerald-600" />
                 </div>
                 <div className="space-y-1">
-                  <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#4A9F72]">
+                  <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#0054A6]">
                     {isAr ? 'الهوية الرقمية لدولة الإمارات' : 'UAE DIGITAL IDENTITY'}
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-[260px] mx-auto">
@@ -1536,7 +1601,23 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             <PWAInstallButton lang={lang} compact />
           </div>
         </motion.div>
-        <OfflineIndicator lang={lang} />
+        {/* SAAED Customer Ecosystem Native Bottom Sheets (My Family · Find My Car · Roadside · Smart Permits · Case Center) */}
+      <CustomerEcosystemSheets
+        openSheet={activeCustomerSheet}
+        onClose={() => setActiveCustomerSheet(null)}
+        isAr={isAr}
+        data={data}
+        selectedPlate={selectedPlate}
+        selectedZone={data.zones.find((z) => z.id === selectedZoneId) || data.zones[0]}
+        savedCar={savedCarPin}
+        onSaveCar={setSavedCarPin}
+        activeRoadside={activeRoadsideReq}
+        onRoadsideRequested={setActiveRoadsideReq}
+        onOpenPermitPurchase={() => setShowPermitsModal(true)}
+        onToast={(kind, text) => setToast({ kind, text })}
+      />
+
+      <OfflineIndicator lang={lang} />
       </div>
     );
   }
@@ -1547,82 +1628,86 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     icon: React.ComponentType<{ active?: boolean; className?: string }>;
     badge?: number;
   }> = [
-    { id: 'home', label: isAr ? 'الرئيسية' : 'Home', icon: NavHomeIcon },
-    { id: 'book', label: isAr ? 'حجز' : 'Park', icon: NavParkIcon },
+    { id: 'home', label: isAr ? 'الرئيسية' : 'Home', icon: Home },
+    { id: 'book', label: isAr ? 'حجز' : 'Park', icon: ParkingSquare },
     {
       id: 'activity',
       label: isAr ? 'حجوزاتي' : 'Bookings',
-      icon: NavTicketIcon,
+      icon: Ticket,
       badge: myUnpaidCases.length > 0 ? myUnpaidCases.length : undefined,
     },
-    { id: 'vehicles', label: isAr ? 'مركباتي' : 'Vehicles', icon: NavVehicleIcon },
-    { id: 'account', label: isAr ? 'الحساب' : 'Account', icon: NavAccountIcon },
+    { id: 'vehicles', label: isAr ? 'مركباتي' : 'Vehicles', icon: Car },
+    { id: 'account', label: isAr ? 'الحساب' : 'Account', icon: User },
   ];
 
   const headerTitle = (() => {
     switch (activeTab) {
       case 'home':
-        return isAr ? 'المواقف الذكية' : 'Parking Spot';
+        return isAr ? 'تطبيق المتعاملين' : 'Customer App';
       case 'book':
-        return isAr ? 'حجز موقف' : 'Booking';
+        return isAr ? 'حجز موقف' : 'Park & Pay';
       case 'activity':
-        return isAr ? 'الحجوزات والمخالفات' : 'Bookings & Fines';
+        return isAr ? 'الأنشطة والمخالفات' : 'Activities & Fines';
       case 'vehicles':
         return isAr ? 'مركباتي' : 'My Vehicles';
       case 'account':
-        return isAr ? 'الإعدادات والحساب' : 'Settings';
+        return isAr ? 'المحفظة والحساب' : 'Wallet & Account';
     }
   })();
 
   return (
     <div
-      className={`min-h-[100dvh] bg-[#F7F9F8] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 ${
-        activeTab === 'book' ? 'pb-40 lg:pb-24' : 'pb-24 lg:pb-8'
+      className={`relative min-h-[100dvh] bg-[#F4F7FB] dark:bg-[#080E1B] text-slate-900 dark:text-slate-100 overflow-x-hidden ${
+        activeTab === 'book' ? 'pb-44 lg:pb-24' : 'pb-28 lg:pb-10'
       }`}
     >
+      {/* Subtle Modern Abstract Ambient Background Gradient (Barely Noticeable, Refined Depth) */}
+      <div className="pointer-events-none fixed inset-0 -z-0 overflow-hidden" aria-hidden="true">
+        <div className="absolute -top-28 -start-24 w-[420px] h-[420px] rounded-full bg-sky-300/20 dark:bg-sky-500/10 blur-[110px]" />
+        <div className="absolute top-[38%] -end-28 w-[380px] h-[380px] rounded-full bg-[#0054A6]/12 dark:bg-[#0054A6]/15 blur-[120px]" />
+        <div className="absolute -bottom-32 left-[22%] w-[440px] h-[300px] rounded-full bg-blue-200/22 dark:bg-indigo-900/15 blur-[110px]" />
+      </div>
 
-      {/* Airy Top App Bar (Blue Parking Sign Menu Trigger + Adaptive White/Brand SAAED Logo + Utility) */}
-      <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 px-3 sm:px-4">
-        <div className="max-w-6xl mx-auto h-full flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
-            {activeTab !== 'home' ? (
-              <button
+      {/* Modern Centered Glass Top App Bar (SAAED Logo Strictly Centered — Language Moved to Left Drawer) */}
+      <header className="sticky top-0 z-30 h-16 bg-white/88 dark:bg-[#0A1324]/88 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 px-3 sm:px-5 shadow-[0_2px_14px_rgba(11,34,57,0.03)]">
+        <div className="max-w-6xl mx-auto h-full grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          {/* Left: Clean Modern Menu / Back Controls */}
+          <div className="flex items-center gap-1.5 justify-start min-w-0">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={() => setShowLeftDrawer(true)}
+              className="w-10 h-10 rounded-2xl bg-[#EEF4FB] hover:bg-[#E1ECFA] dark:bg-slate-800/90 dark:hover:bg-slate-800 text-[#0B2239] dark:text-sky-300 border border-[#0054A6]/12 dark:border-slate-700 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              title={isAr ? 'فتح القائمة والملف الشخصي' : 'Open Menu & Profile'}
+              aria-label={isAr ? 'فتح القائمة والملف الشخصي' : 'Open Menu & Profile'}
+            >
+              <Menu className="w-5 h-5" />
+            </motion.button>
+            {activeTab !== 'home' && (
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.92 }}
                 onClick={() => setActiveTab('home')}
-                className="lg:hidden min-w-[40px] min-h-[40px] w-10 h-10 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-800 dark:text-white flex items-center justify-center cursor-pointer"
+                className="lg:hidden w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
                 aria-label="Back to Home"
               >
                 <ArrowLeft className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
-              </button>
-            ) : null}
-
-            {/* Blue & White Parking Sign Button -> Opens Left Slide Menu Drawer */}
-            <button
-              type="button"
-              onClick={() => setShowLeftDrawer(true)}
-              className="min-w-[44px] min-h-[44px] -ms-1 flex items-center justify-center cursor-pointer shrink-0 hover:scale-105 active:scale-95 transition-transform"
-              title={isAr ? 'فتح القائمة والملف الشخصي' : 'Open Profile & Menu'}
-              aria-label={isAr ? 'فتح القائمة والملف الشخصي' : 'Open Profile & Menu'}
-            >
-              <img
-                src={ICON_PMS_PNG}
-                alt="Parking Management Sign"
-                className="w-9 h-9 object-contain"
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-center min-w-0">
-            {activeTab === 'home' ? (
-              <SaaedLogo className="h-6 sm:h-7" />
-            ) : (
-              <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
-                {headerTitle}
-              </h1>
+              </motion.button>
             )}
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {/* Center: SAAED Logo Strictly Centered */}
+          <div className="flex flex-col items-center justify-center min-w-0">
+            <SaaedLogo className="h-6 sm:h-7" />
+            {activeTab !== 'home' && (
+              <span className="text-[10px] font-extrabold text-[#0054A6] dark:text-sky-300 leading-none mt-0.5 tracking-wide">
+                {headerTitle}
+              </span>
+            )}
+          </div>
+
+          {/* Right: Clean Compact Notification + Theme Controls */}
+          <div className="flex items-center gap-1.5 justify-end shrink-0">
             <PortalNotificationsBell
               lang={lang}
               viewerRole="driver"
@@ -1639,38 +1724,15 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               }}
             />
 
-            <button
+            <motion.button
               type="button"
-              onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
-              className="inline-flex min-h-[44px] min-w-[44px] px-2.5 rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
-              aria-label="Switch Language"
-            >
-              <Globe className="w-3.5 h-3.5 text-[#4A9F72] shrink-0" />
-              <span>{isAr ? 'EN' : 'AR'}</span>
-            </button>
-
-            <button
-              type="button"
+              whileTap={{ scale: 0.92 }}
               onClick={() => setDarkMode((d) => !d)}
-              className="min-h-[44px] min-w-[44px] rounded-full bg-[#F4F6F5] dark:bg-slate-800 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 rounded-xl bg-[#EEF4FB] dark:bg-slate-800 text-[#0B2239] dark:text-slate-200 border border-[#0054A6]/12 dark:border-slate-700 inline-flex items-center justify-center cursor-pointer"
               aria-label="Toggle theme"
             >
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('account')}
-              className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#4A9F72]/35 bg-slate-200 dark:bg-slate-800 shrink-0 cursor-pointer"
-              aria-label="Account Settings"
-            >
-              <img
-                src={DRIVER_AVATAR_URL}
-                alt={data.driver.fullName}
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-            </button>
+            </motion.button>
           </div>
         </div>
       </header>
@@ -1687,7 +1749,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             <div
               className={`rounded-2xl px-4 py-3 shadow-lg text-xs font-semibold flex items-center gap-2.5 ${
                 toast.kind === 'success'
-                  ? 'bg-[#4A9F72] text-white'
+                  ? 'bg-[#0054A6] text-white'
                   : 'bg-rose-600 text-white'
               }`}
             >
@@ -1725,30 +1787,38 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
-              <button
+              <motion.button
                 key={tab.id}
                 type="button"
+                whileTap={{ scale: 0.97 }}
                 onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[44px] px-3.5 py-2.5 rounded-2xl text-sm font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                className={`relative min-h-[44px] px-3.5 py-2.5 rounded-2xl text-sm font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#4A9F72] text-white shadow-xs'
-                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
+                {active && (
+                  <motion.span
+                    layoutId="customer-desktop-nav-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] shadow-md shadow-[#0054A6]/25"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-2.5">
                   <Icon active={active} className="w-4 h-4 shrink-0" />
                   <span className="whitespace-nowrap">{tab.label}</span>
                 </span>
                 {tab.badge && (
                   <span
-                    className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono font-bold flex items-center justify-center ${
-                      active ? 'bg-white text-[#4A9F72]' : 'bg-rose-600 text-white'
+                    className={`relative z-10 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono font-bold flex items-center justify-center ${
+                      active ? 'bg-white text-[#0054A6]' : 'bg-rose-600 text-white'
                     }`}
                   >
                     {tab.badge}
                   </span>
                 )}
-              </button>
+              </motion.button>
             );
           })}
 
@@ -1788,7 +1858,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               <button
                 type="button"
                 onClick={() => loadDriverData()}
-                className="min-h-[44px] px-5 rounded-xl bg-[#4A9F72] text-white text-xs font-semibold cursor-pointer"
+                className="min-h-[44px] px-5 rounded-xl bg-[#0054A6] text-white text-xs font-semibold cursor-pointer"
               >
                 {isAr ? 'إعادة المحاولة' : 'Retry Sync'}
               </button>
@@ -1804,13 +1874,48 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.18 }}
-                className="space-y-4"
+                className="space-y-4 relative z-10"
               >
-                {/* Customer ParkPay Bank-Style Wallet Card & Quick Actions */}
-                <section className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#0A2520] via-[#0F3D31] to-[#0B1829] text-white p-5 shadow-lg shadow-emerald-950/20 border border-emerald-400/20">
+                {/* 1. FIRST SECTION: Compact Interactive Parking Map (Blue "P" Signs Only · Tap Pin -> Press Parking) */}
+                <ParkingMapLocator
+                  compact
+                  zones={filteredZones}
+                  spaces={data.spaces}
+                  selectedZoneId={selectedZoneId}
+                  selectedBayId={selectedBayId}
+                  activeVehicle={activeSelectedVehicle}
+                  isAr={isAr}
+                  onSelectRecommendation={(zId, bId) => {
+                    setSelectedZoneId(zId);
+                    setSelectedBayId(bId);
+                  }}
+                  onConfirmToBook={(zId, bId) => {
+                    if (!data.vehicles || data.vehicles.length === 0) {
+                      setToast({
+                        kind: 'error',
+                        text: isAr
+                          ? 'يرجى إضافة مركبة واحدة على الأقل في ملفك أولاً'
+                          : 'Please add at least one vehicle to your profile first.',
+                      });
+                      setActiveTab('vehicles');
+                      return;
+                    }
+                    setSelectedZoneId(zId);
+                    setSelectedBayId(bId);
+                    setActiveTab('book');
+                  }}
+                />
+
+                {/* 2. SAAED Customer ParkPay Platinum Wallet Card */}
+                <motion.section
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                  className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#081A2E] via-[#003E7E] to-[#0284C7] text-white p-5 shadow-[0_14px_34px_rgba(0,84,166,0.28)] border border-sky-300/20"
+                >
                   {/* Subtle metallic card sheen */}
-                  <div className="pointer-events-none absolute -top-16 -end-16 w-48 h-48 rounded-full bg-emerald-400/15 blur-2xl" />
-                  <div className="pointer-events-none absolute -bottom-20 -start-12 w-52 h-52 rounded-full bg-sky-400/10 blur-2xl" />
+                  <div className="pointer-events-none absolute -top-16 -end-16 w-48 h-48 rounded-full bg-sky-300/20 blur-2xl" />
+                  <div className="pointer-events-none absolute -bottom-20 -start-12 w-52 h-52 rounded-full bg-indigo-400/15 blur-2xl" />
 
                   <div className="relative space-y-4">
                     {/* Top Row: Bank Brand + Contactless + EMV Chip */}
@@ -1823,33 +1928,33 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           <div className="absolute inset-y-0 right-1/3 w-px bg-amber-900/30" />
                         </div>
                         <div className="leading-tight">
-                          <div className="text-[10px] uppercase tracking-[0.18em] text-emerald-300/90 font-bold">
-                            {isAr ? 'بطاقة بارك باي الرقمية' : 'PARKPAY UAE CARD'}
+                          <div className="text-[10px] uppercase tracking-[0.18em] text-sky-200 font-extrabold">
+                            {isAr ? 'محفظة ساعد الرقمية' : 'SAAED PARKPAY CARD'}
                           </div>
-                          <div className="text-[11px] font-mono text-white/75 tracking-widest">
+                          <div className="text-[11px] font-mono text-white/80 tracking-widest">
                             •••• •••• •••• {String(data.driver.id || '8841').slice(-4)}
                           </div>
                         </div>
                       </div>
-                      <span className="px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold tracking-wider text-emerald-200 backdrop-blur-xs">
-                        {isAr ? 'مفعّلة' : 'PLATINUM'}
+                      <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-[10px] font-extrabold tracking-wider text-white backdrop-blur-xs">
+                        {isAr ? 'بلاتينيوم' : 'PLATINUM'}
                       </span>
                     </div>
 
                     {/* Middle Row: Balance + Status Counters */}
                     <div className="flex flex-wrap items-end justify-between gap-3">
                       <div className="space-y-0.5">
-                        <div className="text-[10px] uppercase tracking-wider text-emerald-200/75 font-semibold">
+                        <div className="text-[10px] uppercase tracking-wider text-sky-200/80 font-semibold">
                           {isAr ? 'الرصيد المتاح' : 'Available Balance'}
                         </div>
                         <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-white">
                           {data.driver.walletBalanceAed.toFixed(2)}{' '}
-                          <span className="text-xs font-bold text-emerald-300">AED</span>
+                          <span className="text-xs font-bold text-sky-200">AED</span>
                         </div>
                       </div>
-                      <div className="text-end text-[11px] text-white/80 font-medium tabular-nums">
-                        <div className="font-mono text-white/95 font-bold">{selectedPlate}</div>
-                        <div className="text-[10.5px] text-emerald-200/80">
+                      <div className="text-end text-[11px] text-white/85 font-medium tabular-nums">
+                        <div className="font-mono text-white font-extrabold">{selectedPlate}</div>
+                        <div className="text-[10.5px] text-sky-100/85">
                           {activeParkingSessions.length} {isAr ? 'نشط' : 'active'} ·{' '}
                           {myActivePermits.length} {isAr ? 'تصاريح' : 'permits'} ·{' '}
                           <span className={myUnpaidCases.length > 0 ? 'text-rose-300 font-bold' : 'text-emerald-300'}>
@@ -1860,10 +1965,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     </div>
 
                     {/* Bottom Row: Cardholder + Expiry + Action Buttons */}
-                    <div className="pt-3 border-t border-white/12 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex items-center gap-4 min-w-0">
                         <div className="min-w-0">
-                          <div className="text-[9px] uppercase tracking-wider text-white/55">
+                          <div className="text-[9px] uppercase tracking-wider text-white/60">
                             {isAr ? 'حامل البطاقة' : 'Card Holder'}
                           </div>
                           <div className="text-xs font-bold tracking-wide text-white truncate max-w-[140px]">
@@ -1871,7 +1976,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           </div>
                         </div>
                         <div>
-                          <div className="text-[9px] uppercase tracking-wider text-white/55">
+                          <div className="text-[9px] uppercase tracking-wider text-white/60">
                             {isAr ? 'صالحة حتى' : 'Valid Thru'}
                           </div>
                           <div className="text-xs font-mono font-bold text-white/95">12/29</div>
@@ -1879,24 +1984,26 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.94 }}
                           disabled={busy}
                           onClick={() => handleWalletTopUp(50)}
-                          className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 backdrop-blur-xs cursor-pointer disabled:opacity-50"
+                          className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 backdrop-blur-xs cursor-pointer disabled:opacity-50"
                         >
-                          <Wallet className="w-3.5 h-3.5 text-emerald-300" />
+                          <Wallet className="w-3.5 h-3.5 text-sky-200" />
                           <span className="tabular-nums">{isAr ? '+50 د.إ' : '+50 AED'}</span>
-                        </button>
+                        </motion.button>
 
                         {myUnpaidCases.length > 0 ? (
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.94 }}
                             onClick={() => {
                               setActivitySubTab('fines');
                               setActiveTab('activity');
                             }}
-                            className="min-h-[38px] px-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                            className="min-h-[38px] px-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                           >
                             <AlertTriangle className="w-3.5 h-3.5" />
                             <span>
@@ -1904,21 +2011,32 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                 ? `سداد المخالفات (${myUnpaidCases.length})`
                                 : `Pay Fines (${myUnpaidCases.length})`}
                             </span>
-                          </button>
+                          </motion.button>
                         ) : (
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.94 }}
                             onClick={() => setActiveTab('book')}
-                            className="min-h-[38px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                            className="min-h-[38px] px-3.5 rounded-xl bg-white hover:bg-sky-50 text-[#0B2239] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                           >
-                            <Clock className="w-3.5 h-3.5" />
+                            <Clock className="w-3.5 h-3.5 text-[#0054A6]" />
                             <span>{isAr ? 'احجز موقف الآن' : 'Quick Park'}</span>
-                          </button>
+                          </motion.button>
                         )}
                       </div>
                     </div>
                   </div>
-                </section>
+                </motion.section>
+
+                {/* SAAED Smart Customer Ecosystem Quick-Action Dock (Find My Car · My Family · Roadside · Smart Permits · Cases · AI) */}
+                <CustomerSmartDock
+                  isAr={isAr}
+                  savedCar={savedCarPin}
+                  activePermitsCount={myActivePermits.length}
+                  activeRoadside={activeRoadsideReq}
+                  onOpenSheet={(sheet) => setActiveCustomerSheet(sheet)}
+                  onOpenAi={() => setShowAiAgent(true)}
+                />
 
                 {/* Perforated QR Parking Ticket Card (Active & Expired Tickets) */}
                 {displayedParkingSessions.map((session) => {
@@ -1956,7 +2074,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       nowMs={nowMs}
                       isAr={isAr}
                       busy={busy}
-                      notchBgClass="bg-[#F7F9F8] dark:bg-[#0B1120]"
+                      notchBgClass="bg-[#F3F6FA] dark:bg-[#0B1120]"
                       onExtend30m={() => handleExtendSession(session.plate, 30)}
                       onExtend60m={() => handleExtendSession(session.plate, 60)}
                       onCheckout={() => handleStopSession(session.plate)}
@@ -2055,7 +2173,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           onClick={() => setSelectedAreaId(area.id)}
                           className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                             active
-                              ? 'bg-[#4A9F72] text-white shadow-xs'
+                              ? 'bg-[#0054A6] text-white shadow-xs'
                               : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                           }`}
                         >
@@ -2067,64 +2185,6 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 )}
 
                 {/* Grace period alerts are strictly internal to Operations, Admin & Field Inspector */}
-
-                {/* Compact Live Network & RMS Patrol Summary Strip */}
-                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      {liveNetworkSummary.freeTotal}/{liveNetworkSummary.total}{' '}
-                      {isAr ? 'موقف شاغر' : 'bays free'}
-                    </span>
-                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                    <span>
-                      {liveNetworkSummary.evFree} EV / {liveNetworkSummary.podFree} POD
-                    </span>
-                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                    <Icon3DParkingPin className="w-6 h-6 shrink-0 drop-shadow-xs" />
-                    <span className="text-[#3B8B61] dark:text-emerald-400 font-semibold">
-                      {isAr ? 'مسح الروبوت نشط' : 'RMS Patrol Synced'}
-                    </span>
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-50 to-sky-50 dark:from-emerald-950/40 dark:to-sky-950/40 border border-emerald-200/70 dark:border-emerald-800/50 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
-                    <Icon3DWalletCard className="w-5 h-5 shrink-0" />
-                    <span className="font-mono tabular-nums">
-                      AED {data.driver.walletBalanceAed.toFixed(0)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Map-First Parking Spot Locator (Yandex Maps) + Bold Parking CTA */}
-                <div className="space-y-2.5">
-                  <ParkingMapLocator
-                    compact
-                    zones={filteredZones}
-                    spaces={data.spaces}
-                    selectedZoneId={selectedZoneId}
-                    selectedBayId={selectedBayId}
-                    activeVehicle={activeSelectedVehicle}
-                    isAr={isAr}
-                    onSelectRecommendation={(zId, bId) => {
-                      setSelectedZoneId(zId);
-                      setSelectedBayId(bId);
-                    }}
-                    onConfirmToBook={(zId, bId) => {
-                      setSelectedZoneId(zId);
-                      setSelectedBayId(bId);
-                      setActiveTab('book');
-                    }}
-                  />
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.985 }}
-                    onClick={() => setActiveTab('book')}
-                    className="w-full min-h-[50px] rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-white dark:text-slate-950 text-white text-sm font-extrabold flex items-center justify-center gap-2.5 shadow-sm cursor-pointer"
-                  >
-                    <span className="w-6 h-6 rounded-md bg-sky-500 text-white font-black text-xs flex items-center justify-center shadow-2xs">
-                      P
-                    </span>
-                    <span>{isAr ? 'حجز موقف الآن' : 'Parking'}</span>
-                  </motion.button>
-                </div>
 
                 {/* Smart Services (AI 2x2 Grid) & Manage (Permits, Subscriptions, Toll Exemptions) */}
                 <SmartServicesAndManageSection
@@ -2159,7 +2219,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     <button
                       type="button"
                       onClick={() => setActiveTab('book')}
-                      className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#4A9F72] flex items-center gap-0.5 cursor-pointer"
+                      className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0054A6] flex items-center gap-0.5 cursor-pointer"
                     >
                       <span>{isAr ? 'عرض الكل' : 'See All'}</span>
                       <ChevronRight className={`w-3.5 h-3.5 ${isAr ? 'rotate-180' : ''}`} />
@@ -2193,7 +2253,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               setActiveTab('book');
                             }
                           }}
-                          className="snap-start shrink-0 w-[228px] bg-white dark:bg-slate-900 rounded-[24px] border border-slate-100 dark:border-slate-800 hover:border-[#4A9F72] p-2.5 text-start shadow-xs transition-all cursor-pointer group"
+                          className="snap-start shrink-0 w-[228px] bg-white dark:bg-slate-900 rounded-[24px] border border-slate-100 dark:border-slate-800 hover:border-[#0054A6] p-2.5 text-start shadow-xs transition-all cursor-pointer group"
                         >
                           <div className="relative h-28 w-full rounded-2xl bg-slate-100 dark:bg-slate-800 overflow-hidden">
                             <img
@@ -2203,7 +2263,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               referrerPolicy="no-referrer"
                             />
                             <div className="absolute top-2 start-2 px-2 py-0.5 rounded-full bg-white/95 text-slate-900 text-[10px] font-bold shadow-xs inline-flex items-center gap-1 font-mono tabular-nums">
-                              <MapPin className="w-2.5 h-2.5 text-[#4A9F72]" />
+                              <MapPin className="w-2.5 h-2.5 text-[#0054A6]" />
                               <span>{distLabel}</span>
                             </div>
                             <button
@@ -2240,7 +2300,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                 <Clock className="w-3 h-3 text-slate-400" />
                                 <span>{etaMin} {isAr ? 'د' : 'min'}</span>
                               </span>
-                              <span className="flex items-center gap-1 font-semibold text-[#3B8B61] dark:text-emerald-400">
+                              <span className="flex items-center gap-1 font-semibold text-[#004488] dark:text-emerald-400">
                                 <NavVehicleIcon className="w-3.5 h-3.5" />
                                 <span className="tabular-nums">{freeCount}/{zSpaces.length} {isAr ? 'متاح' : 'free'}</span>
                               </span>
@@ -2291,7 +2351,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           onClick={() => setBookingMode('now')}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                             bookingMode === 'now'
-                              ? 'bg-[#4A9F72] text-white shadow-2xs'
+                              ? 'bg-[#0054A6] text-white shadow-2xs'
                               : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
@@ -2302,7 +2362,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           onClick={() => setBookingMode('advance')}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1 transition-colors ${
                             bookingMode === 'advance'
-                              ? 'bg-[#4A9F72] text-white shadow-2xs'
+                              ? 'bg-[#0054A6] text-white shadow-2xs'
                               : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
@@ -2314,8 +2374,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
                     {/* Advance Booking Arrival Window Picker */}
                     {bookingMode === 'advance' && (
-                      <div className="rounded-2xl bg-[#EAF5EF]/60 dark:bg-emerald-950/25 border border-[#4A9F72]/30 p-3 space-y-2">
-                        <div className="flex items-center justify-between text-xs font-semibold text-[#3B8B61] dark:text-emerald-300">
+                      <div className="rounded-2xl bg-[#E8F2FC]/60 dark:bg-emerald-950/25 border border-[#0054A6]/30 p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-semibold text-[#004488] dark:text-emerald-300">
                           <span className="inline-flex items-center gap-1.5">
                             <CalendarClock className="w-3.5 h-3.5" />
                             <span>{isAr ? 'موعد الوصول المتوقع' : 'Scheduled Arrival Window'}</span>
@@ -2337,7 +2397,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                 onClick={() => setAdvanceDelayMin(delay)}
                                 className={`min-h-[36px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                                   active
-                                    ? 'bg-[#4A9F72] text-white shadow-2xs'
+                                    ? 'bg-[#0054A6] text-white shadow-2xs'
                                     : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700'
                                 }`}
                               >
@@ -2384,7 +2444,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                   {fmtTime(startDt)} – {fmtTime(endDt)}
                                 </div>
                               </div>
-                              <div className="text-sm font-bold font-mono tabular-nums text-[#4A9F72]">
+                              <div className="text-sm font-bold font-mono tabular-nums text-[#0054A6]">
                                 AED {bookingFare.total.toFixed(2)}
                               </div>
                             </div>
@@ -2397,7 +2457,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               className="w-full h-full object-cover"
                               referrerPolicy="no-referrer"
                             />
-                            <div className="absolute bottom-1 end-1 w-6 h-6 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-md border border-white">
+                            <div className="absolute bottom-1 end-1 w-6 h-6 rounded-full bg-[#0054A6] text-white flex items-center justify-center shadow-md border border-white">
                               <MapPin className="w-3 h-3" />
                             </div>
                           </div>
@@ -2428,8 +2488,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     )}
 
                     {(activePlatePermit || nightFreeActive) && (
-                      <div className="rounded-2xl bg-[#EAF5EF]/70 dark:bg-emerald-950/30 border border-[#4A9F72]/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#2F7550] dark:text-emerald-300">
-                        <ShieldCheck className="w-4 h-4 shrink-0 text-[#4A9F72]" />
+                      <div className="rounded-2xl bg-[#E8F2FC]/70 dark:bg-emerald-950/30 border border-[#0054A6]/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#0B3C6D] dark:text-emerald-300">
+                        <ShieldCheck className="w-4 h-4 shrink-0 text-[#0054A6]" />
                         <span>
                           {activePlatePermit
                             ? isAr
@@ -2463,7 +2523,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             onClick={() => setSelectedAreaId(area.id)}
                             className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                               selectedAreaId === area.id
-                                ? 'bg-[#4A9F72] text-white'
+                                ? 'bg-[#0054A6] text-white'
                                 : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                             }`}
                           >
@@ -2490,12 +2550,12 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             }}
                             className={`p-3 rounded-2xl border text-start transition-colors cursor-pointer ${
                               active
-                                ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30'
+                                ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30'
                                 : 'border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
                             }`}
                           >
                             <div className="flex items-center justify-between">
-                              <span className="font-mono text-xs font-bold text-[#4A9F72]">{zone.code}</span>
+                              <span className="font-mono text-xs font-bold text-[#0054A6]">{zone.code}</span>
                               <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
                                 {freeCount} {isAr ? 'شاغر' : 'free'}
                               </span>
@@ -2549,7 +2609,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       <button
                         type="button"
                         onClick={() => setCustomPlateMode((m) => !m)}
-                        className="text-xs font-semibold text-[#4A9F72] cursor-pointer"
+                        className="text-xs font-semibold text-[#0054A6] cursor-pointer"
                       >
                         {customPlateMode
                           ? isAr ? 'المركبات المحفوظة' : 'Saved Vehicles'
@@ -2563,7 +2623,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         value={customPlateInput}
                         onChange={(e) => setCustomPlateInput(e.target.value.toUpperCase())}
                         placeholder="e.g. DXB A 44812 or AD 5 12345"
-                        className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                        className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
                       />
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2576,7 +2636,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               onClick={() => setSelectedPlate(veh.plate)}
                               className={`p-3 rounded-2xl border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                                 active
-                                  ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30'
+                                  ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30'
                                   : 'border-slate-200/80 dark:border-slate-800'
                               }`}
                             >
@@ -2586,7 +2646,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                   {veh.model}
                                 </div>
                               </div>
-                              {active && <CheckCircle2 className="w-4 h-4 text-[#4A9F72] shrink-0" />}
+                              {active && <CheckCircle2 className="w-4 h-4 text-[#0054A6] shrink-0" />}
                             </button>
                           );
                         })}
@@ -2641,8 +2701,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             onClick={() => setDurationMinutes(mins)}
                             className={`flex-1 min-w-0 min-h-[66px] px-1 py-2 rounded-2xl border flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all ${
                               active
-                                ? 'bg-[#4A9F72] text-white border-[#4A9F72] shadow-sm'
-                                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-[#4A9F72]/50'
+                                ? 'bg-[#0054A6] text-white border-[#0054A6] shadow-sm'
+                                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-[#0054A6]/50'
                             }`}
                           >
                             <span className="text-[11px] font-semibold whitespace-nowrap">
@@ -2675,7 +2735,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             onClick={() => setPaymentMethod(pm)}
                             className={`w-full min-h-[44px] px-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
                               active
-                                ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30 text-[#3B8B61] dark:text-emerald-300'
+                                ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30 text-[#004488] dark:text-emerald-300'
                                 : 'border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                             }`}
                           >
@@ -2694,8 +2754,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     </div>
 
                     {(paymentMethod.toLowerCase().includes('visa') || paymentMethod.toLowerCase().includes('card')) && (
-                      <div className="mt-2 rounded-2xl border border-[#4A9F72]/35 bg-[#EAF5EF]/50 dark:bg-emerald-950/25 p-3 space-y-2">
-                        <div className="text-[11px] font-bold text-[#3B8B61] dark:text-emerald-300">
+                      <div className="mt-2 rounded-2xl border border-[#0054A6]/35 bg-[#E8F2FC]/50 dark:bg-emerald-950/25 p-3 space-y-2">
+                        <div className="text-[11px] font-bold text-[#004488] dark:text-emerald-300">
                           {isAr ? 'بيانات البطاقة ورمز التحقق 3D-Secure OTP' : 'Card & 3D-Secure OTP Verification'}
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" dir="ltr">
@@ -2705,7 +2765,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             value={cardNumberInput}
                             onChange={(e) => setCardNumberInput(e.target.value)}
                             placeholder="4111 1111 1111 1111"
-                            className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                            className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
                           />
                           <input
                             type="text"
@@ -2714,7 +2774,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             value={cardOtpInput}
                             onChange={(e) => setCardOtpInput(e.target.value.replace(/\D/g, ''))}
                             placeholder="OTP 123456"
-                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
                           />
                         </div>
                       </div>
@@ -2740,7 +2800,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       </div>
                     )}
                     {bookingFare.waived && (
-                      <div className="flex justify-between text-[#4A9F72] font-semibold">
+                      <div className="flex justify-between text-[#0054A6] font-semibold">
                         <span>
                           {activePlatePermit
                             ? isAr ? `إعفاء (${activePlatePermit.type})` : `Covered (${activePlatePermit.type})`
@@ -2751,7 +2811,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     )}
                     <div className="flex justify-between text-sm font-bold text-slate-900 dark:text-white pt-1.5 border-t border-slate-100 dark:border-slate-800">
                       <span>{isAr ? 'الإجمالي' : 'Total Due'}</span>
-                      <span className="font-mono tabular-nums text-[#4A9F72]">
+                      <span className="font-mono tabular-nums text-[#0054A6]">
                         {bookingFare.waived
                           ? isAr ? '0.00 د.إ (مجاني)' : '0.00 AED (Free)'
                           : `${bookingFare.total.toFixed(2)} AED`}
@@ -2779,7 +2839,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onClick={() => setActivitySubTab('ongoing')}
                     className={`min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                       activitySubTab === 'ongoing'
-                        ? 'bg-[#4A9F72] text-white shadow-xs'
+                        ? 'bg-[#0054A6] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
@@ -2790,7 +2850,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onClick={() => setActivitySubTab('history')}
                     className={`min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                       activitySubTab === 'history'
-                        ? 'bg-[#4A9F72] text-white shadow-xs'
+                        ? 'bg-[#0054A6] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
@@ -2801,7 +2861,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onClick={() => setActivitySubTab('fines')}
                     className={`min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
                       activitySubTab === 'fines'
-                        ? 'bg-[#4A9F72] text-white shadow-xs'
+                        ? 'bg-[#0054A6] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
@@ -2809,7 +2869,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     {myUnpaidCases.length > 0 && (
                       <span
                         className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                          activitySubTab === 'fines' ? 'bg-white text-[#4A9F72]' : 'bg-rose-600 text-white'
+                          activitySubTab === 'fines' ? 'bg-white text-[#0054A6]' : 'bg-rose-600 text-white'
                         }`}
                       >
                         {myUnpaidCases.length}
@@ -2823,7 +2883,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   <div className="space-y-3">
                     {displayedParkingSessions.length === 0 ? (
                       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-3">
-                        <NavParkIcon active className="w-8 h-8 text-[#4A9F72] mx-auto" />
+                        <NavParkIcon active className="w-8 h-8 text-[#0054A6] mx-auto" />
                         <div className="text-sm font-bold text-slate-900 dark:text-white">
                           {isAr ? 'لا توجد حجوزات جارية حالياً' : 'No Ongoing Parking Bookings'}
                         </div>
@@ -2835,7 +2895,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         <button
                           type="button"
                           onClick={() => setActiveTab('book')}
-                          className="min-h-[44px] px-5 rounded-2xl bg-[#4A9F72] text-white text-xs font-semibold cursor-pointer"
+                          className="min-h-[44px] px-5 rounded-2xl bg-[#0054A6] text-white text-xs font-semibold cursor-pointer"
                         >
                           {isAr ? 'حجز موقف جديد' : 'Book Parking'}
                         </button>
@@ -2873,7 +2933,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             nowMs={nowMs}
                             isAr={isAr}
                             busy={busy}
-                            notchBgClass="bg-[#F7F9F8] dark:bg-[#0B1120]"
+                            notchBgClass="bg-[#F3F6FA] dark:bg-[#0B1120]"
                             onExtend30m={() => handleExtendSession(session.plate, 30)}
                             onExtend60m={() => handleExtendSession(session.plate, 60)}
                             onCheckout={() => handleStopSession(session.plate)}
@@ -2953,7 +3013,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           value={finePlateQuery}
                           onChange={(e) => setFinePlateQuery(e.target.value)}
                           placeholder={isAr ? 'ابحث برقم اللوحة أو المخالفة...' : 'Search plate or CASE ID (e.g. AD 1 98765)'}
-                          className="w-full min-h-[44px] ps-10 pe-10 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                          className="w-full min-h-[44px] ps-10 pe-10 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
                         />
                         {finePlateQuery && (
                           <button
@@ -2986,7 +3046,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             onClick={() => setFinePlateQuery(v.plate)}
                             className={`min-h-[34px] px-3 rounded-xl font-mono text-xs font-semibold cursor-pointer ${
                               finePlateQuery.toUpperCase() === v.plate.toUpperCase()
-                                ? 'bg-[#4A9F72] text-white'
+                                ? 'bg-[#0054A6] text-white'
                                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                             }`}
                           >
@@ -2999,7 +3059,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                       {filteredFines.length === 0 ? (
                         <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-2">
-                          <CheckCircle2 className="w-8 h-8 text-[#4A9F72] mx-auto" />
+                          <CheckCircle2 className="w-8 h-8 text-[#0054A6] mx-auto" />
                           <div className="text-sm font-bold text-slate-900 dark:text-white">
                             {isAr ? 'لا توجد مخالفات مطابقة' : 'Clean Record'}
                           </div>
@@ -3090,7 +3150,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                   )}
 
                                   {isPaid ? (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4A9F72] px-2">
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0054A6] px-2">
                                       <CheckCircle2 className="w-4 h-4" />
                                       <span>{isAr ? 'مدفوعة' : 'Paid'}</span>
                                     </span>
@@ -3150,7 +3210,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   <button
                     type="button"
                     onClick={() => setShowAddVehicle(true)}
-                    className="min-h-[40px] px-4 rounded-xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
+                    className="min-h-[40px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
                   >
                     <Plus className="w-4 h-4" />
                     <span>{isAr ? 'إضافة مركبة' : 'Add Vehicle'}</span>
@@ -3226,7 +3286,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                 livePayment?.paymentStatus === 'unpaid' || livePayment?.paymentStatus === 'expired'
                                   ? 'text-rose-600'
                                   : livePayment?.paymentStatus === 'paid' || livePayment?.paymentStatus === 'permit'
-                                    ? 'text-[#4A9F72]'
+                                    ? 'text-[#0054A6]'
                                     : 'text-slate-500'
                               }`}
                             >
@@ -3308,7 +3368,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                       type="button"
                                       disabled={busy}
                                       onClick={() => handleExtendSession(focusedVehicle.plate, 30)}
-                                      className="min-h-[40px] px-3 rounded-xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                      className="min-h-[40px] px-3 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                                     >
                                       {isAr ? 'تمديد +30 دقيقة' : 'Extend +30m'}
                                     </button>
@@ -3357,7 +3417,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                   className={`flex-1 min-h-[46px] px-3 rounded-2xl font-semibold text-xs sm:text-sm shadow-xs transition-colors ${
                                     activeVehSession
                                       ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
-                                      : 'bg-[#4A9F72] hover:bg-[#3B8B61] text-white cursor-pointer'
+                                      : 'bg-[#0054A6] hover:bg-[#004488] text-white cursor-pointer'
                                   }`}
                                 >
                                   {activeVehSession
@@ -3382,7 +3442,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               setNewCategory(focusedVehicle.category);
                               setShowAddVehicle(true);
                             }}
-                            className="min-h-[46px] px-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F4F6F5] dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#4A9F72] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[46px] px-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F4F6F5] dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#0054A6] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                             aria-label={isAr ? 'تعديل المركبة' : 'Edit Vehicle'}
                           >
                             <Pencil className="w-3.5 h-3.5" />
@@ -3395,11 +3455,11 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             onClick={() => handleSetDefaultVehicle(focusedVehicle)}
                             className={`min-h-[46px] px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
                               focusedVehicle.isDefault
-                                ? 'bg-[#EAF5EF] dark:bg-emerald-950/40 border-[#4A9F72]/40 text-[#3B8B61] dark:text-emerald-300 cursor-default'
-                                : 'bg-[#F4F6F5] dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#4A9F72] cursor-pointer'
+                                ? 'bg-[#E8F2FC] dark:bg-emerald-950/40 border-[#0054A6]/40 text-[#004488] dark:text-emerald-300 cursor-default'
+                                : 'bg-[#F4F6F5] dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#0054A6] cursor-pointer'
                             }`}
                           >
-                            <Star className={`w-3.5 h-3.5 ${focusedVehicle.isDefault ? 'fill-[#4A9F72] text-[#4A9F72]' : ''}`} />
+                            <Star className={`w-3.5 h-3.5 ${focusedVehicle.isDefault ? 'fill-[#0054A6] text-[#0054A6]' : ''}`} />
                                   <span>
                                     {focusedVehicle.isDefault
                                       ? isAr ? 'الافتراضية' : 'Default'
@@ -3417,7 +3477,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           </div>
                           <div className="grid grid-cols-3 gap-2">
                             <div className="rounded-2xl bg-[#F4F6F5] dark:bg-slate-800/70 p-3 space-y-1.5">
-                              <div className="w-8 h-8 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-2xs">
+                              <div className="w-8 h-8 rounded-full bg-[#0054A6] text-white flex items-center justify-center shadow-2xs">
                                 {focusedVehicle.category === 'EV' ? (
                                   <EvBoltBadgeIcon className="w-4 h-4" />
                                 ) : focusedVehicle.category === 'POD' ? (
@@ -3435,7 +3495,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             </div>
 
                             <div className="rounded-2xl bg-[#F4F6F5] dark:bg-slate-800/70 p-3 space-y-1.5">
-                              <div className="w-8 h-8 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-2xs">
+                              <div className="w-8 h-8 rounded-full bg-[#0054A6] text-white flex items-center justify-center shadow-2xs">
                                 <ParkingPrecinctIcon className="w-4 h-4" />
                               </div>
                               <div>
@@ -3447,7 +3507,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             </div>
 
                             <div className="rounded-2xl bg-[#F4F6F5] dark:bg-slate-800/70 p-3 space-y-1.5">
-                              <div className="w-8 h-8 rounded-full bg-[#4A9F72] text-white flex items-center justify-center shadow-2xs">
+                              <div className="w-8 h-8 rounded-full bg-[#0054A6] text-white flex items-center justify-center shadow-2xs">
                                 <ColorSwatchIcon className="w-4 h-4" />
                               </div>
                               <div>
@@ -3478,7 +3538,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               >
                 {/* Profile Header Card */}
                 <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 text-center space-y-3">
-                  <div className="w-20 h-20 rounded-full overflow-hidden mx-auto border-2 border-[#4A9F72]/40 shadow-sm">
+                  <div className="w-20 h-20 rounded-full overflow-hidden mx-auto border-2 border-[#0054A6]/40 shadow-sm">
                     <img
                       src={DRIVER_AVATAR_URL}
                       alt={data.driver.fullName}
@@ -3491,7 +3551,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       {isAr ? data.driver.fullNameAr : data.driver.fullName}
                     </h2>
                     <p className="text-xs text-slate-500 font-mono mt-0.5">{data.driver.email || data.driver.phone}</p>
-                    <div className="text-[11px] font-semibold text-[#4A9F72] mt-1 inline-flex items-center gap-1">
+                    <div className="text-[11px] font-semibold text-[#0054A6] mt-1 inline-flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5" />
                       <span>{isAr ? 'موثق عبر الهوية الرقمية UAE PASS' : 'Verified via UAE PASS'}</span>
                     </div>
@@ -3596,14 +3656,14 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                   >
                     <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      <CreditCard className="w-4 h-4 text-[#4A9F72]" />
+                      <CreditCard className="w-4 h-4 text-[#0054A6]" />
                       <span>{isAr ? 'بطاقات الدفع المسجلة' : 'My Payment Methods'}</span>
                     </span>
                     <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${showCardsSheet ? 'rotate-90' : ''}`} />
                   </button>
 
                   {showCardsSheet && (
-                    <div className="px-5 py-3 bg-[#F7F9F8] dark:bg-slate-800/40 space-y-2">
+                    <div className="px-5 py-3 bg-[#F3F6FA] dark:bg-slate-800/40 space-y-2">
                       {(
                         [
                           { pm: 'Visa •• 4821' as const, badge: 'VISA', sub: '•••• 4821', badgeBg: 'bg-slate-900' },
@@ -3612,7 +3672,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             pm: 'ParkPay Wallet' as const,
                             badge: 'WALLET',
                             sub: `${data.driver.walletBalanceAed.toFixed(2)} AED`,
-                            badgeBg: 'bg-[#4A9F72]',
+                            badgeBg: 'bg-[#0054A6]',
                           },
                         ] as const
                       ).map((item) => {
@@ -3632,7 +3692,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             }}
                             className={`w-full rounded-2xl bg-white dark:bg-slate-900 border p-3 flex items-center justify-between text-xs cursor-pointer transition-colors ${
                               selected
-                                ? 'border-[#4A9F72] bg-[#EAF5EF]/40 dark:bg-emerald-950/25'
+                                ? 'border-[#0054A6] bg-[#E8F2FC]/40 dark:bg-emerald-950/25'
                                 : 'border-slate-200/80 dark:border-slate-700'
                             }`}
                           >
@@ -3642,7 +3702,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               </span>
                               <span className="font-mono font-bold text-slate-900 dark:text-white">{item.sub}</span>
                             </div>
-                            <span className={`font-semibold text-[11px] ${selected ? 'text-[#4A9F72]' : 'text-slate-400'}`}>
+                            <span className={`font-semibold text-[11px] ${selected ? 'text-[#0054A6]' : 'text-slate-400'}`}>
                               {selected ? (isAr ? 'مفعّلة ✓' : 'Active ✓') : isAr ? 'اختر' : 'Select'}
                             </span>
                           </button>
@@ -3657,7 +3717,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                   >
                     <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      <NavVehicleIcon className="w-4 h-4 text-[#4A9F72]" />
+                      <NavVehicleIcon className="w-4 h-4 text-[#0054A6]" />
                       <span>
                         {isAr ? 'مركباتي' : 'My Vehicles'} ({data.vehicles.length})
                       </span>
@@ -3671,12 +3731,12 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                   >
                     <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      <TicketCheck className="w-4 h-4 text-[#4A9F72]" />
+                      <TicketCheck className="w-4 h-4 text-[#0054A6]" />
                       <span>
                         {isAr ? 'التصاريح والباقات الشهرية' : 'Permits & Monthly Passes'} ({myActivePermits.length})
                       </span>
                     </span>
-                    <span className="text-[11px] font-bold text-[#4A9F72]">
+                    <span className="text-[11px] font-bold text-[#0054A6]">
                       {isAr ? 'إدارة / شراء' : 'Manage'}
                     </span>
                   </button>
@@ -3690,7 +3750,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     className="w-full px-5 py-3.5 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                   >
                     <span className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      <SwitchDriverIcon className="w-4 h-4 text-[#4A9F72]" />
+                      <SwitchDriverIcon className="w-4 h-4 text-[#0054A6]" />
                       <span>{isAr ? 'تبديل حساب العميل التجريبي' : 'Switch Demo Customer Profile'}</span>
                     </span>
                     <span className="text-[11px] font-mono text-slate-400">{activeDriverId}</span>
@@ -3804,7 +3864,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 type="button"
                 disabled={busy}
                 onClick={handleBookParking}
-                className="min-h-[44px] px-5 sm:px-7 rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+                className="min-h-[44px] px-5 sm:px-7 rounded-2xl bg-[#0054A6] hover:bg-[#004488] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
               >
                 <Clock className="w-4 h-4 shrink-0" />
                 <span>
@@ -3820,38 +3880,47 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         )}
       </AnimatePresence>
 
-      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar with Top Active Bar Indicator */}
+      {/* Native Floating Glass Bottom Footer with 3D Icons & Spring Active Pill */}
       <nav
-        aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 grid grid-cols-5 items-center px-1"
+        aria-label="Customer App Navigation"
+        className="lg:hidden fixed bottom-3 inset-x-3 z-40 h-[68px] rounded-[24px] bg-white/94 dark:bg-[#0D1628]/94 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/70 shadow-[0_12px_36px_rgba(11,34,57,0.16)] grid grid-cols-5 items-center px-1.5"
       >
         {navTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
-            <button
+            <motion.button
               key={tab.id}
               type="button"
+              whileTap={{ scale: 0.9 }}
               onClick={() => setActiveTab(tab.id)}
-              className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-                active ? 'text-[#4A9F72] dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
+              className={`relative h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                active ? 'text-white' : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {active && (
-                <span className="absolute top-0 w-7 h-1 rounded-b-full bg-[#4A9F72] dark:bg-emerald-400" />
+                <motion.span
+                  layoutId="customer-bottom-nav-pill"
+                  transition={{ type: 'spring', stiffness: 440, damping: 32 }}
+                  className="absolute inset-0 rounded-2xl bg-gradient-to-br from-[#0B2239] via-[#0054A6] to-[#0284C7] shadow-md shadow-[#0054A6]/30"
+                />
               )}
-              <div className="relative">
-                <Icon active={active} className="w-5 h-5" />
+              <motion.div
+                animate={{ scale: active ? 1.06 : 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                className="relative z-10"
+              >
+                <Icon className={`w-5 h-5 ${active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} />
                 {tab.badge && (
-                  <span className="absolute -top-1.5 -end-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[9px] font-bold flex items-center justify-center">
+                  <span className="absolute -top-1.5 -end-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[9px] font-bold flex items-center justify-center ring-2 ring-white dark:ring-[#0D1628]">
                     {tab.badge}
                   </span>
                 )}
-              </div>
-              <span className={`text-[10px] tracking-tight whitespace-nowrap ${active ? 'font-bold' : 'font-medium'}`}>
+              </motion.div>
+              <span className={`relative z-10 text-[10px] tracking-tight whitespace-nowrap ${active ? 'font-extrabold' : 'font-semibold'}`}>
                 {tab.label}
               </span>
-            </button>
+            </motion.button>
           );
         })}
       </nav>
@@ -3892,7 +3961,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-[#F7F9F8] dark:bg-slate-800/70 p-3.5 space-y-1.5 text-xs">
+              <div className="rounded-2xl bg-[#F3F6FA] dark:bg-slate-800/70 p-3.5 space-y-1.5 text-xs">
                 <div className="flex justify-between">
                   <span className="text-slate-500">{isAr ? 'نوع المخالفة' : 'Violation'}</span>
                   <span className="font-semibold text-slate-900 dark:text-white">{payingCase.violationType}</span>
@@ -3902,7 +3971,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   <span className="font-mono tabular-nums">{payingCase.fineAed || 150} AED</span>
                 </div>
                 {earlyDiscountPct > 0 && (
-                  <div className="flex justify-between text-[#4A9F72] font-semibold">
+                  <div className="flex justify-between text-[#0054A6] font-semibold">
                     <span>{isAr ? 'خصم السداد المبكر' : `Early Settlement (-${earlyDiscountPct}%)`}</span>
                     <span className="font-mono tabular-nums">
                       -{Math.round(((payingCase.fineAed || 150) * earlyDiscountPct) / 100)} AED
@@ -3925,7 +3994,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onClick={() => setFinePaymentMethod(pm)}
                     className={`w-full min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${
                       finePaymentMethod === pm
-                        ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/30 text-[#3B8B61]'
+                        ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30 text-[#004488]'
                         : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
@@ -3941,8 +4010,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               </div>
 
               {(finePaymentMethod.toLowerCase().includes('visa') || finePaymentMethod.toLowerCase().includes('card')) && (
-                <div className="rounded-2xl border border-[#4A9F72]/35 bg-[#EAF5EF]/50 dark:bg-emerald-950/25 p-3 space-y-2">
-                  <div className="text-[11px] font-bold text-[#3B8B61] dark:text-emerald-300">
+                <div className="rounded-2xl border border-[#0054A6]/35 bg-[#E8F2FC]/50 dark:bg-emerald-950/25 p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-[#004488] dark:text-emerald-300">
                     {isAr ? 'بيانات البطاقة ورمز التحقق OTP' : 'Card & OTP Verification'}
                   </div>
                   <div className="grid grid-cols-3 gap-2" dir="ltr">
@@ -3952,7 +4021,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       value={cardNumberInput}
                       onChange={(e) => setCardNumberInput(e.target.value)}
                       placeholder="4111 1111 1111 1111"
-                      className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                      className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
                     />
                     <input
                       type="text"
@@ -3961,7 +4030,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       value={cardOtpInput}
                       onChange={(e) => setCardOtpInput(e.target.value.replace(/\D/g, ''))}
                       placeholder="123456"
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
                     />
                   </div>
                 </div>
@@ -4060,7 +4129,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   <select
                     value={newEmirate}
                     onChange={(e) => setNewEmirate(e.target.value as DriverVehicle['emirate'])}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs font-semibold"
                   >
                     {EMIRATES.map((em) => (
                       <option key={em} value={em}>
@@ -4076,7 +4145,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value as DriverVehicle['category'])}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs font-semibold"
                   >
                     <option value="Standard">Standard</option>
                     <option value="EV">EV</option>
@@ -4096,7 +4165,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onChange={(e) => setNewCode(e.target.value.toUpperCase())}
                     placeholder="5 / A"
                     maxLength={3}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono uppercase"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-sm font-mono uppercase"
                   />
                 </div>
                 <div>
@@ -4110,7 +4179,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onChange={(e) => setNewNumber(e.target.value)}
                     placeholder="77410"
                     maxLength={7}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-sm font-mono"
                   />
                 </div>
               </div>
@@ -4125,7 +4194,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     value={newModel}
                     onChange={(e) => setNewModel(e.target.value)}
                     placeholder="Nissan Patrol"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs"
                   />
                 </div>
                 <div>
@@ -4135,7 +4204,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   <select
                     value={newVehicleType}
                     onChange={(e) => setNewVehicleType(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs font-semibold"
                   >
                     <option value="Sedan">Sedan</option>
                     <option value="Executive Sedan">Executive Sedan</option>
@@ -4154,7 +4223,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     value={newColor}
                     onChange={(e) => setNewColor(e.target.value)}
                     placeholder="Pearl White"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs"
                   />
                 </div>
               </div>
@@ -4162,7 +4231,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[48px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+                className="w-full min-h-[48px] rounded-2xl bg-[#0054A6] hover:bg-[#004488] text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
               >
                 {busy ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : isAr ? 'حفظ المركبة' : 'Save Vehicle'}
               </button>
@@ -4221,7 +4290,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
                     className="min-h-[40px] px-3 rounded-xl bg-[#F4F6F5] dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Globe className="w-3.5 h-3.5 text-[#4A9F72]" />
+                    <Globe className="w-3.5 h-3.5 text-[#0054A6]" />
                     <span>{isAr ? 'English' : 'العربية'}</span>
                   </button>
                   <button
@@ -4249,7 +4318,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         }}
                         className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-start flex items-center justify-between cursor-pointer ${
                           active
-                            ? 'bg-[#EAF5EF] dark:bg-emerald-950/40 text-[#4A9F72]'
+                            ? 'bg-[#E8F2FC] dark:bg-emerald-950/40 text-[#0054A6]'
                             : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                         }`}
                       >
@@ -4267,15 +4336,54 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   })}
                 </div>
 
+                {/* Language Switch & Replay Intro inside Left Menu Drawer */}
+                <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div className="text-xs font-bold text-slate-500">
+                    {isAr ? 'اللغة والتجربة' : 'Language & Intro'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F3F6FA] dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => setLang('en')}
+                      className={`py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                        !isAr ? 'bg-[#0054A6] text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      English
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLang('ar')}
+                      className={`py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                        isAr ? 'bg-[#0054A6] text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      العربية
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLeftDrawer(false);
+                      setWalkthroughStep(0);
+                      setSignedIn(false);
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-[#E8F2FC] hover:bg-[#D7E8FA] dark:bg-sky-950/40 text-[#0054A6] dark:text-sky-300 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <PlayCircle className="w-4 h-4" />
+                    <span>{isAr ? 'عرض جولة ساعد الترحيبية' : 'Watch SAAED Intro Walkthrough'}</span>
+                  </button>
+                </div>
+
                 {/* Registered Payment Cards Summary */}
                 <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                   <div className="text-xs font-bold text-slate-500">
                     {isAr ? 'البطاقات والمحفظة' : 'Cards & Wallet'}
                   </div>
-                  <div className="rounded-2xl bg-[#F7F9F8] dark:bg-slate-800/60 p-3 space-y-1.5 text-xs">
+                  <div className="rounded-2xl bg-[#F3F6FA] dark:bg-slate-800/60 p-3 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between font-bold font-mono">
                       <span>{paymentMethod}</span>
-                      <span className="text-[10px] text-[#4A9F72]">{isAr ? 'المفعلة' : 'Active'}</span>
+                      <span className="text-[10px] text-[#0054A6]">{isAr ? 'المفعلة' : 'Active'}</span>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-slate-500">
                       <span>{isAr ? 'الرصيد' : 'Wallet'}</span>
@@ -4384,7 +4492,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-[#F7F9F8] dark:bg-slate-800/70 p-3.5 space-y-2 text-xs">
+                <div className="rounded-2xl bg-[#F3F6FA] dark:bg-slate-800/70 p-3.5 space-y-2 text-xs">
                   <div className="font-semibold text-slate-800 dark:text-slate-200">
                     {isAr ? 'ملخص التحقق التلقائي' : 'Automated Enforcement Audit'}
                   </div>
@@ -4411,7 +4519,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         {inspectedCase.initialObservation.facesMasked && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-[#3B8B61] dark:text-emerald-400 font-semibold">
+                            <span className="text-[#004488] dark:text-emerald-400 font-semibold">
                               {isAr ? 'إخفاء الوجوه مفعل' : 'Faces Masked'}
                             </span>
                           </>
@@ -4423,7 +4531,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         </div>
                       )}
                       {inspectedCase.rmsMeta?.departedAt && (
-                        <div className="text-[11px] text-[#3B8B61] dark:text-emerald-400 font-medium">
+                        <div className="text-[11px] text-[#004488] dark:text-emerald-400 font-medium">
                           {isAr ? 'تم رصد مغادرة المركبة:' : 'Departure confirmed:'}{' '}
                           <span className="font-mono tabular-nums">
                             {new Date(inspectedCase.rmsMeta.departedAt).toLocaleTimeString(isAr ? 'ar-AE' : 'en-GB', {
@@ -4452,7 +4560,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       : `Proceed to Pay · AED ${discountedFine}`}
                   </button>
                 ) : (
-                  <div className="rounded-2xl bg-[#EAF5EF] dark:bg-emerald-950/40 px-4 py-3 text-xs font-semibold text-[#3B8B61] dark:text-emerald-300 flex items-center justify-center gap-2">
+                  <div className="rounded-2xl bg-[#E8F2FC] dark:bg-emerald-950/40 px-4 py-3 text-xs font-semibold text-[#004488] dark:text-emerald-300 flex items-center justify-center gap-2">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>{isAr ? 'تم سداد هذه المخالفة بالكامل' : 'Citation Fully Settled'}</span>
                   </div>
@@ -4522,8 +4630,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     onClick={() => setDisputeReason(preset)}
                     className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-start cursor-pointer border ${
                       disputeReason === preset
-                        ? 'bg-[#EAF5EF] border-[#4A9F72] text-[#3B8B61] dark:bg-emerald-950/40 dark:text-emerald-300'
-                        : 'bg-[#F7F9F8] dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        ? 'bg-[#E8F2FC] border-[#0054A6] text-[#004488] dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : 'bg-[#F3F6FA] dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     {preset}
@@ -4535,7 +4643,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 rows={3}
                 value={disputeReason}
                 onChange={(e) => setDisputeReason(e.target.value)}
-                className="w-full p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
+                className="w-full p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
               />
 
               <button
@@ -4590,14 +4698,14 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   {myActivePermits.map((perm, idx) => (
                     <div
                       key={`${perm.plate}-${perm.type}-${idx}`}
-                      className="rounded-2xl bg-[#EAF5EF]/70 dark:bg-emerald-950/35 border border-[#4A9F72]/30 p-3 flex items-center justify-between gap-2 text-xs"
+                      className="rounded-2xl bg-[#E8F2FC]/70 dark:bg-emerald-950/35 border border-[#0054A6]/30 p-3 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 dark:text-white">{perm.type}</div>
                         <div className="font-mono text-[11px] text-slate-500">
                           {perm.plate} · {perm.zoneId === 'ALL' ? 'All Zones' : perm.zoneId}
                         </div>
-                        <div className="font-mono text-[10px] font-bold text-[#3B8B61] mt-0.5">
+                        <div className="font-mono text-[10px] font-bold text-[#004488] mt-0.5">
                           {isAr ? 'ساري حتى' : 'Until'} {new Date(perm.validUntil).toLocaleDateString()}
                         </div>
                       </div>
@@ -4635,12 +4743,12 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       onClick={() => setPermitTypeInput(item.t)}
                       className={`p-2.5 rounded-2xl border text-start cursor-pointer ${
                         permitTypeInput === item.t
-                          ? 'border-[#4A9F72] bg-[#EAF5EF]/60 dark:bg-emerald-950/35'
+                          ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/35'
                           : 'border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       <div className="text-xs font-bold text-slate-900 dark:text-white">{item.t}</div>
-                      <div className="text-[11px] font-mono text-[#4A9F72]">
+                      <div className="text-[11px] font-mono text-[#0054A6]">
                         {item.price === 0 ? 'Free (Verified)' : `${item.price} AED / 30d`}
                       </div>
                     </button>
@@ -4655,7 +4763,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     <select
                       value={permitZoneInput}
                       onChange={(e) => setPermitZoneInput(e.target.value)}
-                      className="w-full min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                      className="w-full min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs font-semibold"
                     >
                       <option value="ALL">All Abu Dhabi Zones</option>
                       {data.zones.map((z) => (
@@ -4672,7 +4780,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     <select
                       value={permitDaysInput}
                       onChange={(e) => setPermitDaysInput(Number(e.target.value))}
-                      className="w-full min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-xs font-semibold"
+                      className="w-full min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs font-semibold"
                     >
                       <option value={30}>30 Days</option>
                       <option value={90}>90 Days</option>
@@ -4684,7 +4792,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full min-h-[46px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+                  className="w-full min-h-[46px] rounded-2xl bg-[#0054A6] hover:bg-[#004488] text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
                 >
                   {busy
                     ? isAr ? 'جارٍ التفعيل...' : 'Activating Pass...'
@@ -4696,28 +4804,28 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         )}
       </AnimatePresence>
 
-      {/* Smart Floating AI Concierge Action Button (Unique Violet/Indigo Gradient — Hidden on Book Tab & Modals so it never overlaps Start Booking) */}
+      {/* Smart Floating AI Concierge Action Button (Cohesive Frosted Sapphire Blue — Zero Purple) */}
       {!showAiAgent && activeTab !== 'book' && !payingCase && !disputingCase && !simGateway && (
         <motion.button
           type="button"
           initial={{ scale: 0.85, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          whileHover={{ scale: 1.07, y: -2 }}
+          whileHover={{ scale: 1.05, y: -2 }}
           whileTap={{ scale: 0.94 }}
           onClick={() => setShowAiAgent(true)}
           aria-label={isAr ? 'افتح المساعد الذكي' : 'Open Smart AI Assistant'}
           title={isAr ? 'المساعد الذكي للمواقف' : 'Smart Parking AI Assistant'}
-          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-gradient-to-r from-violet-600 via-indigo-600 to-fuchsia-600 hover:from-violet-500 hover:via-indigo-500 hover:to-fuchsia-500 text-white border border-white/25 shadow-[0_14px_38px_rgba(124,58,237,0.42)] hover:shadow-[0_18px_46px_rgba(124,58,237,0.55)] transition-all cursor-pointer"
+          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-gradient-to-r from-[#0B3C6D] via-[#0054A6] to-[#0EA5E9] hover:brightness-105 text-white border border-white/35 shadow-[0_14px_34px_rgba(0,84,166,0.34)] transition-all cursor-pointer"
         >
           <span className="relative flex items-center justify-center">
-            <span className="absolute inset-0 rounded-full bg-fuchsia-300/40 animate-ping" />
+            <span className="absolute inset-0 rounded-full bg-sky-300/40 animate-ping" />
             <Icon3DAiSparkOrb className="relative w-10 h-10 drop-shadow-md" />
           </span>
           <span className="flex flex-col items-start text-start leading-tight">
             <span className="text-xs font-extrabold text-white tracking-tight">
-              {isAr ? 'المساعد الذكي' : 'Smart AI'}
+              {isAr ? 'اسأل حمد AI' : 'Ask Hamad AI'}
             </span>
-            <span className="text-[10px] font-semibold text-violet-100/95">
+            <span className="text-[10px] font-semibold text-sky-100/95">
               {(data.unreadFineCount ?? 0) > 0
                 ? isAr
                   ? `${data.unreadFineCount ?? 0} مخالفة للدفع`
@@ -4758,6 +4866,22 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
           setSelectedBayId(bId || 'AUTO');
           setActiveTab('home');
         }}
+      />
+
+      {/* SAAED Customer Ecosystem Native Bottom Sheets (My Family · Find My Car · Roadside · Smart Permits · Case Center) */}
+      <CustomerEcosystemSheets
+        openSheet={activeCustomerSheet}
+        onClose={() => setActiveCustomerSheet(null)}
+        isAr={isAr}
+        data={data}
+        selectedPlate={selectedPlate}
+        selectedZone={data.zones.find((z) => z.id === selectedZoneId) || data.zones[0]}
+        savedCar={savedCarPin}
+        onSaveCar={setSavedCarPin}
+        activeRoadside={activeRoadsideReq}
+        onRoadsideRequested={setActiveRoadsideReq}
+        onOpenPermitPurchase={() => setShowPermitsModal(true)}
+        onToast={(kind, text) => setToast({ kind, text })}
       />
 
       <OfflineIndicator lang={lang} />

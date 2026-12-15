@@ -718,10 +718,10 @@ export default function App() {
           </p>
           <div className="flex items-center justify-center gap-2 pt-1">
             <a
-              href="/driver"
+              href="/customer"
               className="px-5 py-2.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold"
             >
-              {pickLang(lang, { en: 'Open Customer App', ar: 'فتح تطبيق العميل' })}
+              {pickLang(lang, { en: 'Open Customer App', ar: 'فتح تطبيق المتعاملين' })}
             </a>
             <button
               type="button"
@@ -1437,24 +1437,24 @@ export default function App() {
             />
 
             <a
-              href="/driver"
+              href="/customer"
               target="_blank"
               rel="noopener noreferrer"
               aria-label={pickLang(lang, {
-                en: 'Open Customer Mobile App (ParkPay UAE)',
-                ar: 'فتح تطبيق العميل (ParkPay UAE)',
-                ur: 'ڈرائیور موبائل ایپ کھولیں',
-                ru: 'Открыть мобильное приложение',
+                en: 'Open SAAED Customer App',
+                ar: 'فتح تطبيق المتعاملين (ساعد)',
+                ur: 'کسٹمر موبائل ایپ کھولیں',
+                ru: 'Открыть приложение клиента',
               })}
               title={pickLang(lang, {
-                en: 'Open Customer Mobile App (ParkPay UAE)',
-                ar: 'فتح تطبيق العميل (ParkPay UAE)',
-                ur: 'ڈرائیور موبائل ایپ کھولیں',
-                ru: 'Открыть мобильное приложение',
+                en: 'Open SAAED Customer App',
+                ar: 'فتح تطبيق المتعاملين (ساعد)',
+                ur: 'کسٹمر موبائل ایپ کھولیں',
+                ru: 'Открыть приложение клиента',
               })}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-teal-500/10 hover:bg-teal-500/18 border border-teal-500/25 text-teal-700 dark:text-teal-300 transition-colors shrink-0"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#0054A6]/10 hover:bg-[#0054A6]/18 border border-[#0054A6]/25 text-[#0054A6] dark:text-sky-300 transition-colors shrink-0"
             >
-              <Smartphone className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <Smartphone className="w-4 h-4 text-[#0054A6] dark:text-sky-400 shrink-0" />
             </a>
 
             {hubState && (hubState.parkingAreas?.length ?? 0) > 0 && (

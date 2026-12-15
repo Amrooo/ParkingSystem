@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BatteryCharging,
@@ -21,11 +22,13 @@ import {
   PanelLeftOpen,
   RotateCcw,
   ScanLine,
+  Send,
   ShieldAlert,
   Trash2,
   X,
   Zap,
 } from 'lucide-react';
+import { authFetch } from '../utils/authClient';
 import type {
   CameraUnit,
   ParkingHubState,
@@ -271,6 +274,10 @@ export function DigitalTwinView({
   const isAr = lang === 'ar';
   const isRtl = isRtlLanguage(lang);
   const [leftPanelTab, setLeftPanelTab] = useState<'zones' | 'robots'>('zones');
+  const [dispatchSpaceTarget, setDispatchSpaceTarget] = useState<ParkingSpace | null>(null);
+  const [dispatchTab, setDispatchTab] = useState<'inspectors' | 'robots' | 'patrols'>('inspectors');
+  const [dispatchBusyId, setDispatchBusyId] = useState<string | null>(null);
+  const [dispatchFeedback, setDispatchFeedback] = useState<string | null>(null);
   const [zoneFilter, setZoneFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   // Always render the real live GeoPackage / GIS Network Map (no dummy 3D Spatial Twin)
@@ -466,9 +473,17 @@ export function DigitalTwinView({
     ) {
       lastAppliedInitialFocusRef.current = focusKey;
       openZoneSeparately(initialFocusZoneId);
-      if (initialFocusSpaceId && state.spaces.some((s) => s.id === initialFocusSpaceId)) {
-        setSelectedEntity({ kind: 'space', id: initialFocusSpaceId });
-        setInspectorOpen(true);
+      if (initialFocusSpaceId) {
+        const matchedSp =
+          state.spaces.find(
+            (s) =>
+              (s.id === initialFocusSpaceId || s.code === initialFocusSpaceId) &&
+              s.zoneId === initialFocusZoneId
+          ) || state.spaces.find((s) => s.id === initialFocusSpaceId || s.code === initialFocusSpaceId);
+        if (matchedSp) {
+          setSelectedEntity({ kind: 'space', id: matchedSp.id });
+          setInspectorOpen(true);
+        }
       }
       if (!ZONE_AISLE_CONFIG[initialFocusZoneId]) {
         setMapLayer('yandex_geo');
@@ -2027,6 +2042,7 @@ export function DigitalTwinView({
                 spaces={state.spaces}
                 entities={state.entities || []}
                 focusedZoneId={zoneFilter}
+                highlightedSpaceId={selectedEntity?.kind === 'space' ? selectedEntity.id : null}
                 layersTopOffsetPx={zonesTopBarBottom}
                 onSelectZone={(zId) => openZoneSeparately(zId)}
                 onSelectSpace={(spId) => {
@@ -2716,19 +2732,17 @@ export function DigitalTwinView({
                       <div className="grid grid-cols-2 gap-2 pt-0.5">
                         <button
                           type="button"
-                          onClick={() => handleDispatchNearestRobot(selectedSpace)}
+                          onClick={() => {
+                            setDispatchFeedback(null);
+                            setDispatchTab('inspectors');
+                            setDispatchSpaceTarget(selectedSpace);
+                          }}
                           disabled={busyAction !== null}
-                          className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-xs shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:from-[#004488] hover:to-sky-500 text-white shadow-xs shadow-[#0054A6]/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer disabled:opacity-50"
                         >
-                          <Bot className="w-3.5 h-3.5 shrink-0" />
+                          <Send className="w-3.5 h-3.5 shrink-0" />
                           <span>
-                            {busyAction === 'robot'
-                              ? isAr
-                                ? 'جارٍ الإرسال...'
-                                : 'Sending...'
-                              : isAr
-                                ? 'إرسال الروبوت'
-                                : 'Dispatch Robot'}
+                            {isAr ? 'إرسال وحدة' : 'Dispatch Unit'}
                           </span>
                         </button>
 
@@ -2901,8 +2915,13 @@ export function DigitalTwinView({
             lang={lang}
             onClose={() => setPopupSpaceId(null)}
             onDispatchRobot={(spaceId) => {
-              const target = state.spaces.find((s) => s.id === spaceId);
-              if (target) handleDispatchNearestRobot(target);
+              const target = state.spaces.find((s) => s.id === spaceId || s.code === spaceId);
+              if (target) {
+                setPopupSpaceId(null);
+                setDispatchFeedback(null);
+                setDispatchTab('inspectors');
+                setDispatchSpaceTarget(target);
+              }
             }}
             onSimulateAnpr={(spaceId, plate) => {
               const target = state.spaces.find((s) => s.id === spaceId);
@@ -2916,6 +2935,376 @@ export function DigitalTwinView({
           />
         )}
       </AnimatePresence>
+
+      {/* UNIFIED 4-TAB DISPATCH INSPECTION ORDER POPUP (Inspectors · Robots · Patrols · Drone) */}
+      {typeof document !== 'undefined' &&
+        dispatchSpaceTarget &&
+        (() => {
+          const targetSp = dispatchSpaceTarget;
+          const targetZone = state.zones.find((z) => z.id === targetSp.zoneId);
+          const targetCase = findMatchingCaseForSpace(targetSp);
+          const areaId = targetZone?.areaId;
+          const areaName = targetZone?.areaName || targetZone?.name || targetSp.zoneId;
+
+          const allInspectors = state.fieldInspectors || [];
+          const areaMatchedInspectors = allInspectors.filter(
+            (ins) =>
+              ins.isLoggedIn ||
+              ins.zoneId === targetSp.zoneId ||
+              (areaId && ins.areaId === areaId)
+          );
+          const inspectorPool = areaMatchedInspectors.length > 0 ? areaMatchedInspectors : allInspectors;
+          const areaInspectors = [...inspectorPool]
+            .sort((a, b) => {
+              const aLogged = a.isLoggedIn ? 1 : 0;
+              const bLogged = b.isLoggedIn ? 1 : 0;
+              if (aLogged !== bLogged) return bLogged - aLogged;
+              const aZone = a.zoneId === targetSp.zoneId ? 1 : 0;
+              const bZone = b.zoneId === targetSp.zoneId ? 1 : 0;
+              if (aZone !== bZone) return bZone - aZone;
+              const aAvail = a.status === 'available' ? 1 : 0;
+              const bAvail = b.status === 'available' ? 1 : 0;
+              return bAvail - aAvail;
+            })
+            .slice(0, 2);
+
+          const areaRobots = [
+            ...(state.robots.filter((r) => r.zoneId === targetSp.zoneId) || []),
+            ...(state.robots.filter((r) => r.zoneId !== targetSp.zoneId) || []),
+          ].slice(0, 1);
+
+          const patrolCode = `PATROL-${targetZone?.code || targetSp.zoneId}`;
+          const areaPatrols = [
+            {
+              id: patrolCode,
+              name: isAr
+                ? `دورية المسح الذكي · ${targetZone?.code || targetSp.zoneId}`
+                : `Mobile ANPR Patrol · ${targetZone?.code || targetSp.zoneId}`,
+              vehicle: 'SAAED Smart Patrol SUV · 360° ANPR',
+              zoneId: targetSp.zoneId,
+            },
+          ];
+
+          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols' | 'drone', size = 40) => {
+            const srcMap: Record<'inspectors' | 'robots' | 'patrols' | 'drone', { src: string; alt: string }> = {
+              inspectors: { src: '/assets/icons/dispatch-inspector-3d.png?v=2', alt: 'Field Inspector' },
+              robots: { src: '/assets/icons/dispatch-robot-3d.png?v=2', alt: 'Patrol Robot' },
+              patrols: { src: '/assets/icons/dispatch-patrol-3d.png?v=2', alt: 'Smart ANPR Patrol' },
+              drone: { src: '/assets/icons/dispatch-drone-3d.png?v=1', alt: 'Inspection Drone' },
+            };
+            const item = srcMap[kind];
+            return (
+              <div
+                style={{ width: size, height: size }}
+                className={`rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0 ${
+                  kind === 'drone' ? 'grayscale opacity-75' : ''
+                }`}
+              >
+                <img
+                  src={item.src}
+                  alt={item.alt}
+                  className="w-full h-full object-contain p-0.5 select-none pointer-events-none"
+                  loading="eager"
+                />
+              </div>
+            );
+          };
+
+          const handleDispatchInspectorToSlot = async (inspectorId: string) => {
+            setDispatchBusyId(inspectorId);
+            setDispatchFeedback(null);
+            try {
+              if (targetCase) {
+                const res = await authFetch(`/api/hub/cases/${encodeURIComponent(targetCase.id)}/dispatch-inspector`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ inspectorId }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+              } else {
+                const createRes = await authFetch('/api/hub/incidents', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    title: `Inspect Slot ${targetSp.code}${targetSp.plate ? ` (${targetSp.plate})` : ''}`,
+                    titleAr: `تفتيش الموقف ${targetSp.code}${targetSp.plate ? ` (${targetSp.plate})` : ''}`,
+                    type: targetSp.type === 'POD' ? 'pod_misuse' : 'unpaid_cluster',
+                    severity: targetSp.status === 'violation' ? 'high' : 'medium',
+                    zoneId: targetSp.zoneId,
+                    spaceId: targetSp.code,
+                    plate: targetSp.plate || undefined,
+                    lat: targetSp.lat,
+                    lng: targetSp.lng,
+                    description: `Dispatched from Admin Live Map for bay ${targetSp.code}.`,
+                  }),
+                });
+                const created = await createRes.json().catch(() => ({}));
+                if (!createRes.ok || !created.incident?.id) throw new Error(created.error || 'Failed to create task');
+                const dispRes = await authFetch(
+                  `/api/hub/incidents/${encodeURIComponent(created.incident.id)}/dispatch`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ inspectorId }),
+                  }
+                );
+                const dispData = await dispRes.json().catch(() => ({}));
+                if (!dispRes.ok) throw new Error(dispData.error || 'Failed to assign inspector');
+              }
+              setDispatchSpaceTarget(null);
+            } catch (err) {
+              setDispatchFeedback(err instanceof Error ? err.message : 'Dispatch failed');
+            } finally {
+              setDispatchBusyId(null);
+            }
+          };
+
+          const handleDispatchRobotToSlot = async (robotId: string) => {
+            setDispatchBusyId(robotId);
+            setDispatchFeedback(null);
+            try {
+              await onDispatchRobot({
+                robotId,
+                taskType: 'reinspect',
+                targetZoneId: targetSp.zoneId,
+                targetSpaceId: targetSp.id,
+              });
+              setDispatchSpaceTarget(null);
+            } catch (err) {
+              setDispatchFeedback(err instanceof Error ? err.message : 'Robot dispatch failed');
+            } finally {
+              setDispatchBusyId(null);
+            }
+          };
+
+          const handleDispatchPatrolToSlot = async (pId: string) => {
+            setDispatchBusyId(pId);
+            setDispatchFeedback(null);
+            try {
+              if (targetCase) {
+                const res = await authFetch(`/api/hub/cases/${encodeURIComponent(targetCase.id)}/dispatch-patrol`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ patrolId: pId }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+              } else {
+                const res = await authFetch('/api/hub/incidents', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    title: `Patrol ${pId} → Slot ${targetSp.code}`,
+                    titleAr: `توجيه الدورية ${pId} للموقف ${targetSp.code}`,
+                    type: 'unpaid_cluster',
+                    severity: 'medium',
+                    zoneId: targetSp.zoneId,
+                    spaceId: targetSp.code,
+                    plate: targetSp.plate || undefined,
+                    lat: targetSp.lat,
+                    lng: targetSp.lng,
+                    description: `Mobile ANPR Patrol ${pId} dispatched to ${targetSp.code}.`,
+                  }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+              }
+              setDispatchSpaceTarget(null);
+            } catch (err) {
+              setDispatchFeedback(err instanceof Error ? err.message : 'Patrol dispatch failed');
+            } finally {
+              setDispatchBusyId(null);
+            }
+          };
+
+          const tabDefs: Array<{
+            id: 'inspectors' | 'robots' | 'patrols' | 'drone';
+            label: string;
+            count: number;
+            maxCap: number;
+            disabled?: boolean;
+          }> = [
+            { id: 'inspectors', label: isAr ? 'المفتشون' : 'Inspectors', count: areaInspectors.length, maxCap: 2 },
+            { id: 'robots', label: isAr ? 'الروبوتات' : 'Robots', count: areaRobots.length, maxCap: 1 },
+            { id: 'patrols', label: isAr ? 'الدوريات' : 'Patrols', count: areaPatrols.length, maxCap: 1 },
+            { id: 'drone', label: isAr ? 'الدرون' : 'Drone', count: 0, maxCap: 1, disabled: true },
+          ];
+
+          return createPortal(
+            <div
+              className="fixed inset-0 z-[1320] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => !dispatchBusyId && setDispatchSpaceTarget(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-xl rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+              >
+                <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-50 to-white dark:from-slate-900 dark:to-[#0F172A]">
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                      <span>{isAr ? 'توجيه أمر تفتيش للموقف' : 'Dispatch Inspection Order'}</span>
+                      <span className="px-2 py-0.5 rounded-md bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300 font-mono text-[10.5px] font-extrabold">
+                        {targetSp.code}
+                      </span>
+                      {targetSp.plate && (
+                        <span className="font-mono text-xs font-bold text-slate-600 dark:text-slate-300">
+                          {targetSp.plate}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      {areaName} · {targetSp.zoneId}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => !dispatchBusyId && setDispatchSpaceTarget(null)}
+                    className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* 4-Tab Bar: Inspectors · Robots · Patrols · Drone (Inactive) */}
+                <div className="px-4 pt-3 pb-2 grid grid-cols-4 gap-2">
+                  {tabDefs.map((tb) => {
+                    const active = !tb.disabled && dispatchTab === tb.id;
+                    return (
+                      <button
+                        key={tb.id}
+                        type="button"
+                        disabled={tb.disabled}
+                        onClick={() => {
+                          if (!tb.disabled && tb.id !== 'drone') setDispatchTab(tb.id);
+                        }}
+                        className={`relative p-2.5 rounded-2xl border flex flex-col items-center gap-1.5 transition-all ${
+                          tb.disabled
+                            ? 'border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 opacity-65 cursor-not-allowed'
+                            : active
+                              ? 'border-[#0054A6] bg-[#0054A6]/8 dark:bg-sky-950/40 shadow-xs cursor-pointer'
+                              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 cursor-pointer'
+                        }`}
+                      >
+                        {render3DIcon(tb.id, 38)}
+                        <div className="text-[11px] font-extrabold text-slate-900 dark:text-white leading-tight">
+                          {tb.label}
+                        </div>
+                        <span className="text-[9.5px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                          {tb.disabled ? (isAr ? 'قريباً' : 'Inactive') : `${tb.count}/${tb.maxCap}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {dispatchFeedback && (
+                  <div className="mx-4 mb-2 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300">
+                    {dispatchFeedback}
+                  </div>
+                )}
+
+                <div className="px-4 pb-5 pt-1 min-h-[180px] space-y-2">
+                  {dispatchTab === 'inspectors' &&
+                    areaInspectors.map((ins) => (
+                      <div
+                        key={ins.id}
+                        className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${
+                          ins.isLoggedIn
+                            ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/25'
+                            : 'border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {render3DIcon('inspectors', 36)}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                {isAr ? ins.nameAr || ins.name : ins.name}
+                              </span>
+                              {ins.isLoggedIn && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold">
+                                  {isAr ? 'متصل الآن' : 'Logged In'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                              {ins.id} · {ins.email}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(dispatchBusyId)}
+                          onClick={() => void handleDispatchInspectorToSlot(ins.id)}
+                          className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-110 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {dispatchBusyId === ins.id ? '...' : isAr ? 'إرسال مهمة' : 'Assign Task'}
+                        </button>
+                      </div>
+                    ))}
+
+                  {dispatchTab === 'robots' &&
+                    areaRobots.map((rob) => (
+                      <div
+                        key={rob.id}
+                        className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {render3DIcon('robots', 36)}
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                              {rob.id} · {rob.model}
+                            </div>
+                            <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                              Battery {rob.battery1}% · {rob.zoneId}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(dispatchBusyId)}
+                          onClick={() => void handleDispatchRobotToSlot(rob.id)}
+                          className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {dispatchBusyId === rob.id ? '...' : isAr ? 'توجيه الروبوت' : 'Dispatch Robot'}
+                        </button>
+                      </div>
+                    ))}
+
+                  {dispatchTab === 'patrols' &&
+                    areaPatrols.map((pt) => (
+                      <div
+                        key={pt.id}
+                        className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {render3DIcon('patrols', 36)}
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                              {pt.name}
+                            </div>
+                            <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                              {pt.vehicle}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(dispatchBusyId)}
+                          onClick={() => void handleDispatchPatrolToSlot(pt.id)}
+                          className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {dispatchBusyId === pt.id ? '...' : isAr ? 'توجيه الدورية' : 'Dispatch Patrol'}
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 }

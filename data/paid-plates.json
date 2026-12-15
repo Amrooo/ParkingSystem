@@ -1,5 +1,18 @@
 [
   {
+    "reference": "PP-1797332109819-970",
+    "plate": "DXB P 34969",
+    "zoneId": "PZ_A1",
+    "validFrom": "2026-12-15T10:44:09.818Z",
+    "validUntil": "2026-12-15T12:55:09.818Z",
+    "source": "driver_app",
+    "provider": "ParkPay Mobile",
+    "amountAed": 12,
+    "status": "active",
+    "createdAt": "2026-12-15T10:55:09.819Z",
+    "createdBy": "Journey Simulator"
+  },
+  {
     "reference": "PP-1796719307896-624",
     "plate": "DXB Z 77009",
     "zoneId": "PZ_A1",

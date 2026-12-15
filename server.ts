@@ -11388,13 +11388,23 @@ async function startServer() {
   app.post('/api/hub/field/followups/:id/clear', (req, res) => {
     const item = fieldFollowUps.find((f) => f.id === req.params.id);
     if (!item) return res.status(404).json({ error: 'Follow-up not found' });
-    const { reinspectPhotoUrl, vehiclePresent, closeReason, note } = (req.body || {}) as {
+    const { reinspectPhotoUrl, vehiclePresent, closeReason, reasonLabel, note } = (req.body || {}) as {
       reinspectPhotoUrl?: string;
       vehiclePresent?: boolean;
-      closeReason?: 'vehicle_not_found' | 'compliant' | string;
+      closeReason?: string;
+      reasonLabel?: string;
       note?: string;
     };
-    const isNotFound = vehiclePresent === false || closeReason === 'vehicle_not_found';
+    const isNotFound =
+      vehiclePresent === false ||
+      closeReason === 'vehicle_not_found' ||
+      closeReason === 'vehicle_departed';
+    const resolvedReasonText =
+      (reasonLabel && reasonLabel.trim()) ||
+      (isNotFound ? 'Vehicle Departed / Bay Vacated' : 'Verified Compliant');
+    const combinedNote = note?.trim()
+      ? `${resolvedReasonText} — ${note.trim()}`
+      : resolvedReasonText;
     if (typeof reinspectPhotoUrl === 'string' && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(reinspectPhotoUrl)) {
       item.reinspectPhotoUrl = reinspectPhotoUrl;
     }
@@ -11443,27 +11453,21 @@ async function startServer() {
         c.settlementStatus = 'waived';
         c.decisionBy = item.inspector || 'Field Inspector';
         c.decisionAt = clearedAt;
-        c.notes = isNotFound
-          ? note?.trim() || 'Case ended on re-inspection: Vehicle not found (departed)'
-          : note?.trim() || 'Closed on re-inspection: Vehicle verified compliant';
+        c.notes = combinedNote;
         appendCaseLifecycle(c, {
-          action: isNotFound
-            ? 'Case Closed · Car Not Available (Departed)'
-            : 'Case Closed · Verified Compliant on Re-Inspection',
+          action: `Clear Observation · ${resolvedReasonText}`,
           actor: item.inspector || 'Field Inspector',
           actorRole: 'inspector',
           stage: 'rejected',
-          details: c.notes,
+          details: combinedNote,
           timestamp: clearedAt,
         });
-        if (note && note.trim()) {
-          appendCaseMessage(c, {
-            senderName: item.inspector || 'Field Inspector',
-            senderRole: 'inspector',
-            message: `[CLOSED · ${isNotFound ? 'CAR NOT AVAILABLE' : 'COMPLIANT'}] ${note.trim()}`,
-            timestamp: clearedAt,
-          });
-        }
+        appendCaseMessage(c, {
+          senderName: item.inspector || 'Field Inspector',
+          senderRole: 'inspector',
+          message: `[CLEAR OBSERVATION · ${resolvedReasonText}] ${note?.trim() || 'Observation cleared with evidence photo.'}`,
+          timestamp: clearedAt,
+        });
         if (c.rmsMeta && isNotFound) {
           c.rmsMeta.closedReason = 'departed';
           c.rmsMeta.departedAt = clearedAt;
@@ -11476,9 +11480,7 @@ async function startServer() {
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
       operator: item.inspector || 'Field Inspector',
-      action: isNotFound
-        ? `RE-INSPECTION CASE ENDED (VEHICLE NOT FOUND): ${item.plate} at ${item.zoneId}/${item.spaceId}`
-        : `RE-INSPECTION CLEARED: ${item.plate} at ${item.zoneId}/${item.spaceId}`,
+      action: `CLEAR OBSERVATION (${resolvedReasonText}): ${item.plate} at ${item.zoneId}/${item.spaceId}${note?.trim() ? ` — ${note.trim()}` : ''}`,
       caseId: item.id,
       timestamp: clearedAt,
     });
@@ -14241,7 +14243,7 @@ async function startServer() {
       appType: 'spa',
     });
 
-    app.get(['/driver', '/driver/*'], async (req, res, next) => {
+    app.get(['/customer', '/customer/*', '/driver', '/driver/*'], async (req, res, next) => {
       try {
         const driverHtmlPath = path.join(__dirname, 'driver.html');
         const template = fs.readFileSync(driverHtmlPath, 'utf-8');
@@ -14262,7 +14264,7 @@ async function startServer() {
   } else {
     app.use(express.static(path.join(__dirname, 'dist')));
     app.use(express.static(path.join(__dirname, 'public')));
-    app.get(['/driver', '/driver/*'], (_req, res) => {
+    app.get(['/customer', '/customer/*', '/driver', '/driver/*'], (_req, res) => {
       res.sendFile(path.join(__dirname, 'dist', 'driver.html'));
     });
     app.get('*', (_req, res) => {
@@ -14272,7 +14274,7 @@ async function startServer() {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ParkHub Server running on http://0.0.0.0:${PORT}`);
-    console.log(`Driver Mobile App available at http://0.0.0.0:${PORT}/driver`);
+    console.log(`Customer App available at http://0.0.0.0:${PORT}/customer (alias: /driver)`);
   });
 
   // Also serve HTTPS on port 3443 (enables native live Microphone & Camera on tablets/phones over LAN)

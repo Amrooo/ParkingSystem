@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Archive,
@@ -229,56 +230,53 @@ export function InspectorInquiryResultModal({
       ? 'from-rose-600 via-red-600 to-rose-700'
       : 'from-amber-500 via-orange-500 to-amber-600';
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[1350] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
       <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Top Verdict Banner */}
-        <div className={`bg-gradient-to-r ${toneHeader} text-white p-4 sm:p-5 relative`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+        <div className={`bg-gradient-to-r ${toneHeader} text-white px-4 py-3 relative`}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
                 {isCompliant ? (
-                  <ShieldCheck className="w-6 h-6 text-white" />
+                  <ShieldCheck className="w-5 h-5 text-white" />
                 ) : isZeroGrace || isPostGraceViolation ? (
-                  <ShieldAlert className="w-6 h-6 text-white" />
+                  <ShieldAlert className="w-5 h-5 text-white" />
                 ) : (
-                  <Clock className="w-6 h-6 text-white" />
+                  <Clock className="w-5 h-5 text-white" />
                 )}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/85">
-                    {isPostGraceViolation
-                      ? pickLang(lang, { en: 'Post-Grace Violation Suggestion', ar: 'مخالفة مقترحة بعد انتهاء المهلة' })
-                      : pickLang(lang, { en: 'Live Plate Inquiry Result', ar: 'نتيجة الاستعلام الفوري عن المركبة' })}
-                  </span>
+                  <h2 className="text-sm sm:text-[15px] font-extrabold leading-tight truncate">
+                    {isCompliant
+                      ? pickLang(lang, { en: 'Compliant — Valid Payment / Permit', ar: 'مركبة ملتزمة — دفع / تصريح ساري' })
+                      : isZeroGrace
+                        ? pickLang(lang, { en: 'Rule Violation — Immediate Audit', ar: 'مخالفة ضوابط — إرسال فوري للتدقيق' })
+                        : isPostGraceViolation
+                          ? pickLang(lang, { en: 'Grace Expired — Violation Suggested', ar: 'انتهت المهلة — مخالفة مقترحة للتأكيد' })
+                          : isGraceRunning
+                            ? pickLang(lang, { en: '5-Min Grace Timer Active', ar: 'مهلة الـ 5 دقائق قيد العدّ' })
+                            : pickLang(lang, { en: 'Unpaid — 5-Min Grace Required', ar: 'غير مدفوع — يلزم بدء مهلة 5 دقائق' })}
+                  </h2>
                   {resolvedRefId && (
-                    <span className="px-2 py-0.5 rounded-full bg-white/20 border border-white/30 font-mono text-[10px] font-extrabold text-white">
-                      REF: {resolvedRefId}
+                    <span className="px-2 py-0.5 rounded-md bg-white/20 border border-white/25 font-mono text-[10px] font-bold text-white">
+                      {resolvedRefId}
                     </span>
                   )}
                 </div>
-                <h2 className="text-base sm:text-lg font-extrabold leading-tight truncate">
-                  {isCompliant
-                    ? pickLang(lang, { en: 'Compliant — Valid Payment / Permit', ar: 'مركبة ملتزمة — دفع / تصريح ساري' })
-                    : isZeroGrace
-                      ? pickLang(lang, { en: 'Rule Violation — Immediate Audit', ar: 'مخالفة ضوابط — إرسال فوري للتدقيق' })
-                      : isPostGraceViolation
-                        ? pickLang(lang, { en: 'Grace Expired — Violation Suggested', ar: 'انتهت المهلة — مخالفة مقترحة للتأكيد' })
-                        : isGraceRunning
-                          ? pickLang(lang, { en: '5-Min Grace Timer Active', ar: 'مهلة الـ 5 دقائق قيد العدّ' })
-                          : pickLang(lang, { en: 'Unpaid — 5-Min Grace Required', ar: 'غير مدفوع — يلزم بدء مهلة 5 دقائق' })}
-                </h2>
               </div>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Close inquiry popup"
             >
               <X className="w-4 h-4" />
@@ -287,11 +285,11 @@ export function InspectorInquiryResultModal({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-5 space-y-4">
+        <div className="p-4 space-y-3">
           {/* Plate + Location + Photo Snapshot */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
             <div className="space-y-1.5 min-w-0">
-              <UaeLicensePlate plate={checkResult.plate || plate} size="md" />
+              <UaeLicensePlate plate={checkResult.plate || plate} size="sm" />
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
                   <MapPin className="w-3 h-3 text-[#0054A6]" />
@@ -306,7 +304,7 @@ export function InspectorInquiryResultModal({
               <img
                 src={evidencePhotoUrl}
                 alt="Stamped vehicle evidence"
-                className="w-full sm:w-28 h-24 sm:h-20 object-cover rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
+                className="w-full sm:w-24 h-20 sm:h-16 object-cover rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
               />
             )}
           </div>
@@ -480,7 +478,15 @@ export function InspectorInquiryResultModal({
                 />
               </div>
 
-              {/* Step 4: Two Clear Action Buttons */}
+              {/* Step 4: Two Clear Action Buttons (Evidence Photo Mandatory for Both Found & Not Found) */}
+              {!evidencePhotoUrl && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                  {pickLang(lang, {
+                    en: 'Evidence photo is mandatory before submitting a violation or closing as Car Not Available.',
+                    ar: 'صورة الدليل إلزامية قبل رفع المخالفة أو إغلاق الحالة كمركبة غير متواجدة.',
+                  })}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
@@ -498,9 +504,9 @@ export function InspectorInquiryResultModal({
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !evidencePhotoUrl}
                   onClick={() => onCloseCarNotAvailable(effectiveFollowUp.id, fineNote)}
-                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 hover:bg-emerald-700 dark:bg-slate-700 dark:hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-45"
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 hover:bg-emerald-700 dark:bg-slate-700 dark:hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <XCircle className="w-4 h-4 shrink-0" />
                   <span>
@@ -524,45 +530,36 @@ export function InspectorInquiryResultModal({
                   <button
                     type="button"
                     onClick={onArchiveAndNext}
-                    className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                    className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>{pickLang(lang, { en: 'Archive & Next Vehicle', ar: 'حفظ والانتقال للمركبة التالية' })}</span>
+                    <span>{pickLang(lang, { en: 'Done · Next Vehicle', ar: 'تم · المركبة التالية' })}</span>
                   </button>
                   <button
                     type="button"
                     onClick={onOpenCustomizeViolation}
-                    className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-rose-400 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-rose-400 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <AlertTriangle className="w-4 h-4 text-rose-500" />
                     <span>{pickLang(lang, { en: 'Report Rule Violation', ar: 'الإبلاغ عن مخالفة ضوابط' })}</span>
                   </button>
                 </div>
               ) : !isZeroGrace && !effectiveFollowUp ? (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={onStartGrace}
-                    className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
-                  >
-                    <Clock className="w-4 h-4" />
-                    <span>{pickLang(lang, { en: 'Start 5-Min Grace Timer (With Photo)', ar: 'بدء مهلة 5 دقائق (مع الصورة المختومة)' })}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onArchiveAndNext}
-                    className="w-full min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    {pickLang(lang, { en: 'Archive & Inspect Next Vehicle', ar: 'حفظ في الأرشيف وفحص مركبة أخرى' })}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onStartGrace}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Clock className="w-4 h-4" />
+                  <span>{pickLang(lang, { en: 'Start 5-Min Grace Timer', ar: 'بدء مهلة 5 دقائق' })}</span>
+                </button>
               ) : !isZeroGrace && isGraceRunning && effectiveFollowUp ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={onArchiveAndNext}
-                    className="min-h-[46px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="min-h-[42px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <ScanLine className="w-4 h-4" />
                     <span>{pickLang(lang, { en: 'Keep Grace · Next Car', ar: 'إبقاء المهلة · مركبة تالية' })}</span>
@@ -571,10 +568,10 @@ export function InspectorInquiryResultModal({
                     type="button"
                     disabled={busy}
                     onClick={() => onClearFollowUp(effectiveFollowUp.id)}
-                    className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الرصد' })}</span>
+                    <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الملاحظة' })}</span>
                   </button>
                 </div>
               ) : (
@@ -584,7 +581,7 @@ export function InspectorInquiryResultModal({
                       type="button"
                       disabled={busy}
                       onClick={onSubmitViolationNow}
-                      className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                      className="w-full min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
                     >
                       <ShieldAlert className="w-4 h-4" />
                       <span>
@@ -598,7 +595,7 @@ export function InspectorInquiryResultModal({
                     <button
                       type="button"
                       onClick={onOpenCustomizeViolation}
-                      className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                      className="w-full min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                     >
                       <Camera className="w-4 h-4" />
                       <span>
@@ -609,29 +606,21 @@ export function InspectorInquiryResultModal({
                       </span>
                     </button>
                   )}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={onOpenCustomizeViolation}
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
-                    >
-                      {pickLang(lang, { en: 'Edit Violation / Note', ar: 'تعديل النوع / الملاحظة' })}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onArchiveAndNext}
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
-                    >
-                      {pickLang(lang, { en: 'Archive & Next Car', ar: 'حفظ والانتقال لتالية' })}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenCustomizeViolation}
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {pickLang(lang, { en: 'Edit Violation / Note', ar: 'تعديل النوع / الملاحظة' })}
+                  </button>
                 </div>
               )}
             </div>
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -1545,54 +1534,93 @@ export function InspectorVehiclesArchiveView({
       )}
 
       {/* ===================== FULL VEHICLE PROFILE MODAL ===================== */}
-      {activeProfile && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setSelectedProfileKey(null)}
-        >
-          <div
-            className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Profile Top Header */}
-            <div className="bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-sky-700 text-white p-4 sm:p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-2 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-sky-200">
-                      {pickLang(lang, { en: 'Live Vehicle Profile', ar: 'ملف المركبة المباشر' })}
-                    </span>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${stateBadge(activeProfile).cls}`}>
-                      {stateBadge(activeProfile).label}
-                    </span>
-                    {activeProfile.isLiveParked && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-100 text-[10px] font-bold">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
-                        {pickLang(lang, { en: 'Currently Parked', ar: 'متوقفة حالياً' })}
-                      </span>
-                    )}
-                  </div>
-                  {activeProfile.plate.startsWith('BAY ') || activeProfile.plate === 'ZONE ALERT' ? (
-                    <div className="font-mono text-lg font-black">{activeProfile.plate}</div>
-                  ) : (
-                    <UaeLicensePlate plate={activeProfile.plate} size="md" />
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedProfileKey(null)}
-                  className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
-                  aria-label="Close vehicle profile"
+      {activeProfile &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const isViolatedProfile =
+            Boolean(activeProfile.hasViolation) ||
+            activeProfile.citations.some((c) => c.stage !== 'rejected') ||
+            Boolean(activeProfile.latestCitation && activeProfile.latestCitation.stage !== 'rejected');
+          return createPortal(
+            <div
+              className="fixed inset-0 z-[1350] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setSelectedProfileKey(null)}
+            >
+              <div
+                className="w-full sm:max-w-2xl max-h-[90dvh] bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Profile Top Header — Red Gradient for Violated Case, Navy/Blue otherwise */}
+                <div
+                  className={`bg-gradient-to-r ${
+                    isViolatedProfile
+                      ? 'from-rose-700 via-red-600 to-rose-500'
+                      : 'from-[#0F2942] via-[#0054A6] to-sky-700'
+                  } text-white px-4 py-3.5 sm:px-5 sm:py-4 shrink-0`}
                 >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-2 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-[10.5px] font-extrabold uppercase tracking-wider ${
+                            isViolatedProfile ? 'text-rose-100' : 'text-sky-200'
+                          }`}
+                        >
+                          {isViolatedProfile
+                            ? pickLang(lang, { en: 'Violated Vehicle Case', ar: 'ملف مركبة مخالفة' })
+                            : pickLang(lang, { en: 'Live Vehicle Profile', ar: 'ملف المركبة المباشر' })}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${
+                            isViolatedProfile
+                              ? 'bg-white/20 text-white border border-white/30'
+                              : stateBadge(activeProfile).cls
+                          }`}
+                        >
+                          {stateBadge(activeProfile).label}
+                        </span>
+                        {activeProfile.isLiveParked && (
+                          <span className="inline-flex flex-col items-start gap-0.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/20 text-white/95 text-[10px] font-bold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                              {pickLang(lang, { en: 'Currently Parked', ar: 'متوقفة حالياً' })}
+                            </span>
+                            {isViolatedProfile && activeProfile.lastUpdatedAt && (
+                              <span className="ps-1 text-[10px] font-mono text-rose-100/95 tabular-nums">
+                                {pickLang(lang, { en: 'Latest scan:', ar: 'آخر مسح:' })}{' '}
+                                {new Date(activeProfile.lastUpdatedAt).toLocaleString('en-GB', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      {activeProfile.plate.startsWith('BAY ') || activeProfile.plate === 'ZONE ALERT' ? (
+                        <div className="font-mono text-base font-black">{activeProfile.plate}</div>
+                      ) : (
+                        <UaeLicensePlate plate={activeProfile.plate} size="sm" />
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProfileKey(null)}
+                      className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      aria-label="Close vehicle profile"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
 
-            {/* Profile Body */}
-            <div className="p-4 sm:p-5 space-y-4">
+                {/* Profile Body */}
+                <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
               {/* Telemetry & Location Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70">
@@ -1870,46 +1898,9 @@ export function InspectorVehiclesArchiveView({
                 )}
               </div>
 
-              {/* Direct Field Actions to Update Vehicle State */}
-              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = activeProfile;
-                    setSelectedProfileKey(null);
-                    onReinspectVehicle({
-                      plate: p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? '' : p.plate,
-                      zoneId: p.zoneId,
-                      spaceId: p.spaceId,
-                      spaceType: p.spaceType,
-                      followUpId: p.activeFollowUp?.id,
-                    });
-                  }}
-                  className="min-h-[46px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                >
-                  <ScanLine className="w-4 h-4" />
-                  <span>
-                    {activeProfile.activeFollowUp
-                      ? pickLang(lang, { en: 'Re-Inspect Vehicle (10m Grace)', ar: 'إعادة فحص المركبة (المهلة)' })
-                      : pickLang(lang, { en: 'Inspect / Verify Vehicle', ar: 'فحص / استعلام عن المركبة' })}
-                  </span>
-                </button>
-
-                {activeProfile.activeFollowUp ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      const id = activeProfile.activeFollowUp!.id;
-                      onClearFollowUp(id);
-                      setSelectedProfileKey(null);
-                    }}
-                    className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>{pickLang(lang, { en: 'Clear Observation / Paid', ar: 'إغلاق الرصد / ملتزم' })}</span>
-                  </button>
-                ) : (
+              {/* Direct Field Actions — Hidden Once Vehicle Is Already Violated */}
+              {!isViolatedProfile && (
+                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1920,49 +1911,93 @@ export function InspectorVehiclesArchiveView({
                         zoneId: p.zoneId,
                         spaceId: p.spaceId,
                         spaceType: p.spaceType,
-                        openViolationPanel: true,
+                        followUpId: p.activeFollowUp?.id,
                       });
                     }}
-                    className="min-h-[46px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
                   >
-                    <ShieldAlert className="w-4 h-4" />
-                    <span>{pickLang(lang, { en: 'Propose Violation for Audit', ar: 'تسجيل مخالفة للتدقيق' })}</span>
+                    <ScanLine className="w-4 h-4" />
+                    <span>
+                      {activeProfile.activeFollowUp
+                        ? pickLang(lang, { en: 'Re-Inspect Vehicle', ar: 'إعادة فحص المركبة' })
+                        : pickLang(lang, { en: 'Inspect / Verify Vehicle', ar: 'فحص / استعلام عن المركبة' })}
+                    </span>
                   </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* Full-Screen Photo Lightbox */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-[60] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setLightboxUrl(null)}
-        >
+                  {activeProfile.activeFollowUp ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const id = activeProfile.activeFollowUp!.id;
+                        onClearFollowUp(id);
+                        setSelectedProfileKey(null);
+                      }}
+                      className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الملاحظة' })}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const p = activeProfile;
+                        setSelectedProfileKey(null);
+                        onReinspectVehicle({
+                          plate: p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? '' : p.plate,
+                          zoneId: p.zoneId,
+                          spaceId: p.spaceId,
+                          spaceType: p.spaceType,
+                          openViolationPanel: true,
+                        });
+                      }}
+                      className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <ShieldAlert className="w-4 h-4" />
+                      <span>{pickLang(lang, { en: 'Propose Violation for Audit', ar: 'تسجيل مخالفة للتدقيق' })}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+                </div>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
+
+      {/* Full-Screen Photo Lightbox — Portaled Top Overlay (Always Above Profile Popup) */}
+      {lightboxUrl &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="max-w-3xl w-full bg-slate-900 rounded-2xl border border-slate-700 overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[1500] bg-slate-950/92 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setLightboxUrl(null)}
           >
-            <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-800 text-white">
-              <span className="text-xs font-mono font-bold truncate">{lightboxUrl.caption}</span>
-              <button
-                type="button"
-                onClick={() => setLightboxUrl(null)}
-                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div
+              className="max-w-3xl w-full bg-slate-900 rounded-2xl border border-slate-700 overflow-hidden shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-800 text-white">
+                <span className="text-xs font-mono font-bold truncate">{lightboxUrl.caption}</span>
+                <button
+                  type="button"
+                  onClick={() => setLightboxUrl(null)}
+                  className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <img
+                src={lightboxUrl.url}
+                alt={lightboxUrl.caption}
+                className="w-full max-h-[78dvh] object-contain bg-black"
+              />
             </div>
-            <img
-              src={lightboxUrl.url}
-              alt={lightboxUrl.caption}
-              className="w-full max-h-[75dvh] object-contain bg-black"
-            />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

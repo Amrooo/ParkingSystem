@@ -85,7 +85,8 @@ interface InspectorSideDrawerProps {
   shiftElapsedSec: number;
   geofence: GeofenceCheckState;
   onRefreshGps: () => void;
-  onToggleOffDuty: () => void;
+  onChangeStatus: (status: 'available' | 'break' | 'off_duty') => void;
+  roundCoverage: UnitScanRoundCoverage[];
   library: InspectorLibraryItem[];
   opsChat: InspectorDirectChatMessage[];
   supportChat: InspectorDirectChatMessage[];
@@ -107,7 +108,8 @@ export function InspectorSideDrawer({
   shiftElapsedSec,
   geofence,
   onRefreshGps,
-  onToggleOffDuty,
+  onChangeStatus,
+  roundCoverage,
   library,
   opsChat,
   supportChat,
@@ -136,6 +138,12 @@ export function InspectorSideDrawer({
   const [chatText, setChatText] = useState('');
   const [sending, setSending] = useState(false);
   const [expandedLibId, setExpandedLibId] = useState<string | null>(null);
+  const [kpiPopupOpen, setKpiPopupOpen] = useState(false);
+
+  const myKpi = useMemo(
+    () => roundCoverage.find((c) => c.unitType === 'inspector') || roundCoverage[0] || null,
+    [roundCoverage]
+  );
 
   const unreadLibCount = useMemo(
     () => library.filter((item) => !item.readBy.includes(userEmail)).length,
@@ -280,43 +288,129 @@ export function InspectorSideDrawer({
               {section === 'profile' && (
                 <div className="space-y-3.5">
                   {/* Live Shift Timer Card */}
-                  <div className="rounded-2xl bg-gradient-to-br from-slate-900 to-[#0F2942] text-white p-4 space-y-3">
+                  <div className="rounded-2xl bg-gradient-to-br from-slate-900 to-[#0F2942] text-white p-4 space-y-2.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <span className="text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
                         {pickLang(lang, { en: 'On-Duty Shift Timer', ar: 'مؤقت المناوبة الحية' })}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
                           inspectorStatus === 'off_duty'
                             ? 'bg-slate-700 text-slate-300'
+                            : inspectorStatus === 'break'
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
                             : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
                         }`}
                       >
                         {inspectorStatus === 'off_duty'
                           ? pickLang(lang, { en: 'OFF DUTY', ar: 'خارج الخدمة' })
+                          : inspectorStatus === 'break'
+                          ? pickLang(lang, { en: 'ON BREAK', ar: 'في استراحة' })
                           : pickLang(lang, { en: 'ACTIVE SHIFT', ar: 'في المناوبة' })}
                       </span>
                     </div>
                     <div className="text-3xl font-mono font-extrabold tracking-widest tabular-nums text-center py-1">
                       {formatShiftTimer(shiftElapsedSec)}
                     </div>
-                    <button
-                      type="button"
-                      onClick={onToggleOffDuty}
-                      className={`w-full min-h-[42px] rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                        inspectorStatus === 'off_duty'
-                          ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                          : 'bg-rose-500 hover:bg-rose-600 text-white'
-                      }`}
-                    >
-                      <Power className="w-4 h-4" />
-                      <span>
-                        {inspectorStatus === 'off_duty'
-                          ? pickLang(lang, { en: 'Start Duty Shift', ar: 'بدء المناوبة' })
-                          : pickLang(lang, { en: 'End Shift (Off Duty)', ar: 'إنهاء المناوبة (خارج الخدمة)' })}
-                      </span>
-                    </button>
                   </div>
+
+                  {/* Dedicated Duty Status Section (Spacious UX) */}
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {pickLang(lang, { en: 'Duty Status', ar: 'حالة المناوبة' })}
+                      </span>
+                      <span className="text-[11px] font-bold text-[#0054A6] dark:text-sky-400">
+                        {inspectorStatus === 'available'
+                          ? pickLang(lang, { en: 'Available', ar: 'متاح' })
+                          : inspectorStatus === 'break'
+                          ? pickLang(lang, { en: 'On Break', ar: 'استراحة' })
+                          : pickLang(lang, { en: 'Off Duty', ar: 'خارج الخدمة' })}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'available',
+                            en: 'Available',
+                            ar: 'متاح',
+                            dot: 'bg-emerald-500',
+                            activeCls:
+                              'bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-500/25',
+                          },
+                          {
+                            id: 'break',
+                            en: 'On Break',
+                            ar: 'استراحة',
+                            dot: 'bg-amber-400',
+                            activeCls:
+                              'bg-amber-500 text-slate-950 border-amber-500 shadow-sm ring-2 ring-amber-400/30',
+                          },
+                          {
+                            id: 'off_duty',
+                            en: 'Off Duty',
+                            ar: 'خارج الخدمة',
+                            dot: 'bg-rose-500',
+                            activeCls:
+                              'bg-rose-600 text-white border-rose-600 shadow-sm ring-2 ring-rose-500/25',
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = inspectorStatus === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChangeStatus(opt.id)}
+                            className={`min-h-[46px] px-2 py-2 rounded-xl border text-[11.5px] font-extrabold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                              active
+                                ? opt.activeCls
+                                : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full ${active ? 'bg-white/90' : opt.dot}`}
+                            />
+                            <span className="leading-none">{pickLang(lang, { en: opt.en, ar: opt.ar })}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Patrol Scanning KPIs Launcher Button (Opens Detailed KPI Popup) */}
+                  <button
+                    type="button"
+                    onClick={() => setKpiPopupOpen(true)}
+                    className="w-full text-start rounded-2xl bg-gradient-to-r from-sky-50 to-emerald-50 dark:from-sky-950/35 dark:to-emerald-950/30 border border-sky-200/80 dark:border-sky-800/60 hover:border-[#0054A6] p-3.5 transition-all cursor-pointer space-y-2 shadow-2xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#0F2942] dark:text-white inline-flex items-center gap-1.5">
+                        <ScanLine className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
+                        <span>{pickLang(lang, { en: 'My Patrol Scanning KPIs', ar: 'مؤشرات جولة التفتيش' })}</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#0054A6] text-white font-mono text-[10px] font-extrabold">
+                        {myKpi ? `${myKpi.currentRoundCoveragePct}%` : '0%'}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-white/90 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#0054A6] to-emerald-500 transition-all duration-500"
+                        style={{ width: `${myKpi ? myKpi.currentRoundCoveragePct : 0}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                      <span>
+                        {myKpi
+                          ? `${myKpi.scannedSlotsInRound}/${myKpi.totalParkableSlots} ${pickLang(lang, { en: 'slots scanned', ar: 'مواقف ممسوحة' })}`
+                          : pickLang(lang, { en: 'View scanning progress', ar: 'عرض تقدم المسح' })}
+                      </span>
+                      <span className="text-[#0054A6] dark:text-sky-400 font-extrabold">
+                        {pickLang(lang, { en: 'Open KPIs →', ar: 'فتح المؤشرات ←' })}
+                      </span>
+                    </div>
+                  </button>
 
                   {/* GPS Geofence Card (10m Radius + Moscow Pilot Exception) */}
                   <div
@@ -516,6 +610,97 @@ export function InspectorSideDrawer({
               )}
             </div>
           </motion.aside>
+        </motion.div>
+      )}
+      {kpiPopupOpen && myKpi && (
+        <motion.div
+          key="patrol-kpi-modal"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-[1310] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+          dir={isRtl ? 'rtl' : 'ltr'}
+          onClick={() => setKpiPopupOpen(false)}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: 12 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold">
+                  {pickLang(lang, { en: 'My Patrol Scanning KPIs', ar: 'مؤشرات جولة التفتيش الخاصة بي' })}
+                </h3>
+                <p className="text-[11px] text-sky-200">
+                  {assignedArea ? (isRtl && assignedArea.nameAr ? assignedArea.nameAr : assignedArea.name) : 'Active Area'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKpiPopupOpen(false)}
+                className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800 p-3">
+                  <div className="text-lg font-mono font-extrabold text-[#0054A6] dark:text-sky-300">
+                    {myKpi.scannedSlotsInRound}/{myKpi.totalParkableSlots}
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                    {pickLang(lang, { en: 'Slots Scanned', ar: 'المواقف الممسوحة' })}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800 p-3">
+                  <div className="text-lg font-mono font-extrabold text-emerald-700 dark:text-emerald-300">
+                    {myKpi.completedRoundsToday}/{myKpi.targetRoundsPerDay}
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                    {pickLang(lang, { en: 'Rounds Today', ar: 'جولات اليوم' })}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800 p-3">
+                  <div className="text-lg font-mono font-extrabold text-indigo-700 dark:text-indigo-300">
+                    {myKpi.dailyProgressPct}%
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                    {pickLang(lang, { en: 'Daily Target', ar: 'الهدف اليومي' })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    {pickLang(lang, { en: 'Current Round Coverage', ar: 'تغطية الجولة الحالية' })}
+                  </span>
+                  <span className="font-mono font-extrabold text-[#0054A6] dark:text-sky-300">
+                    {myKpi.currentRoundCoveragePct}%
+                  </span>
+                </div>
+                <div className="h-3 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#0054A6] to-emerald-500 transition-all duration-500"
+                    style={{ width: `${myKpi.currentRoundCoveragePct}%` }}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setKpiPopupOpen(false)}
+                className="w-full min-h-[42px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-extrabold cursor-pointer"
+              >
+                {pickLang(lang, { en: 'Done', ar: 'تم' })}
+              </button>
+            </div>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>,

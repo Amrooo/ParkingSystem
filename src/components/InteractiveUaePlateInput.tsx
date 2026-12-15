@@ -15,6 +15,7 @@ interface InteractiveUaePlateInputProps {
   onChangeNumber: (next: string) => void;
   onChangeCategory: (next: string) => void;
   onReset?: () => void;
+  compact?: boolean;
 }
 
 interface EmiratePlateTheme {
@@ -123,6 +124,7 @@ export function InteractiveUaePlateInput({
   onChangeNumber,
   onChangeCategory,
   onReset,
+  compact = false,
 }: InteractiveUaePlateInputProps) {
   const isRtl = isRtlLanguage(lang);
   const theme = EMIRATE_THEMES[emirate] || EMIRATE_THEMES.AD;
@@ -240,18 +242,18 @@ export function InteractiveUaePlateInput({
       </div>
 
       {/* Interactive Physical Emirate License Plate Frame (Always LTR inside the plate) */}
-      <div className="flex flex-col items-center justify-center py-2">
+      <div className={`flex flex-col items-center justify-center ${compact ? 'py-0.5' : 'py-2'}`}>
         <motion.div
           key={`${emirate}-${category}`}
           initial={{ scale: 0.97, opacity: 0.85 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.22, ease: 'easeOut' }}
           dir="ltr"
-          className={`relative w-full max-w-[460px] rounded-[16px] p-[5px] bg-gradient-to-b from-slate-800 via-slate-950 to-slate-800 shadow-[0_14px_34px_rgba(15,23,42,0.22)] ring-4 ${theme.borderTint}`}
+          className={`relative w-full ${compact ? 'max-w-[380px]' : 'max-w-[460px]'} rounded-[16px] p-[4px] bg-gradient-to-b from-slate-800 via-slate-950 to-slate-800 shadow-[0_10px_24px_rgba(15,23,42,0.18)] ring-2 ${theme.borderTint}`}
         >
           {/* Inner Aluminum Plate Body */}
           <div
-            className={`relative overflow-hidden rounded-[12px] border-2 border-slate-900 ${plateBgClass} min-h-[104px] sm:min-h-[114px] flex items-stretch`}
+            className={`relative overflow-hidden rounded-[12px] border-2 border-slate-900 ${plateBgClass} ${compact ? 'min-h-[76px]' : 'min-h-[104px] sm:min-h-[114px]'} flex items-stretch`}
           >
             {/* Subtle top metallic gloss highlight */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/55 to-transparent" />

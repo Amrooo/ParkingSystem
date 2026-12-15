@@ -354,7 +354,7 @@ export function SmartServicesAndManageSection({
                   {isAr ? 'تصاريح السكان' : 'Residential permits'}
                 </div>
                 {activePermitsCount > 0 && (
-                  <div className="text-[11px] text-[#4A9F72] font-semibold">
+                  <div className="text-[11px] text-[#0054A6] font-semibold">
                     {activePermitsCount} {isAr ? 'تصريح نشط' : 'active permit(s)'}
                   </div>
                 )}
@@ -498,8 +498,8 @@ export function SmartServicesAndManageSection({
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     {isAr ? 'صورة إثبات (اختياري)' : 'Photo Evidence (Optional)'}
                   </label>
-                  <label className="flex items-center justify-center gap-2 min-h-[46px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer hover:border-[#4A9F72]">
-                    <Camera className="w-4 h-4 text-[#4A9F72]" />
+                  <label className="flex items-center justify-center gap-2 min-h-[46px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer hover:border-[#0054A6]">
+                    <Camera className="w-4 h-4 text-[#0054A6]" />
                     <span>{reportPhoto ? (isAr ? 'تم إرفاق الصورة ✓' : 'Photo attached ✓') : isAr ? 'التقاط أو رفع صورة' : 'Take or upload photo'}</span>
                     <input type="file" accept="image/*" capture="environment" onChange={handlePhotoUpload} className="hidden" />
                   </label>
@@ -557,7 +557,7 @@ export function SmartServicesAndManageSection({
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#4A9F72] flex items-center justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0054A6] flex items-center justify-center">
                     <Headphones className="w-4.5 h-4.5" />
                   </div>
                   <div>
@@ -583,7 +583,7 @@ export function SmartServicesAndManageSection({
                   href="tel:80072233"
                   className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center gap-2.5 text-xs font-bold text-slate-900 dark:text-white"
                 >
-                  <PhoneCall className="w-4 h-4 text-[#4A9F72]" />
+                  <PhoneCall className="w-4 h-4 text-[#0054A6]" />
                   <span>800-SAAED</span>
                 </a>
                 <button
@@ -732,7 +732,7 @@ export function SmartServicesAndManageSection({
                   type="button"
                   disabled={exemptionBusy || data.vehicles.length === 0}
                   onClick={handleSubmitExemption}
-                  className="w-full min-h-[46px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  className="w-full min-h-[46px] rounded-2xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                 >
                   {exemptionBusy
                     ? isAr ? 'جاري التفعيل...' : 'Activating...'
@@ -993,7 +993,7 @@ export function WalletModernExtras({
                   setTopUpSheetOpen(false);
                   onTopUp(customTopUpAmt);
                 }}
-                className="w-full min-h-[48px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-sm font-extrabold cursor-pointer"
+                className="w-full min-h-[48px] rounded-2xl bg-[#0054A6] hover:bg-[#004488] text-white text-sm font-extrabold cursor-pointer"
               >
                 {isAr ? `شحن ${customTopUpAmt} د.إ الآن` : `Top up AED ${customTopUpAmt} Now`}
               </button>
@@ -1196,7 +1196,7 @@ export function ActivitiesSummaryAndHistory({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder={isAr ? 'ابحث برقم اللوحة أو المنطقة أو المرجع...' : 'Search by plate, zone, or reference...'}
-          className="w-full min-h-[44px] ps-10 pe-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#4A9F72]/40"
+          className="w-full min-h-[44px] ps-10 pe-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]/40"
         />
       </div>
 
@@ -1292,7 +1292,7 @@ export function ActivitiesSummaryAndHistory({
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-slate-800 dark:text-slate-100 shrink-0">
                             {rcp.kind === 'wallet_topup' ? (
-                              <Wallet className="w-4.5 h-4.5 text-[#4A9F72]" />
+                              <Wallet className="w-4.5 h-4.5 text-[#0054A6]" />
                             ) : rcp.kind === 'fine_settlement' ? (
                               <AlertTriangle className="w-4.5 h-4.5 text-rose-500" />
                             ) : (

@@ -162,20 +162,6 @@ export function PortalNotificationsBell({
           setLiveBanner(brandNew);
           if (soundEnabledRef.current) {
             playPortalNotificationSound(brandNew.severity);
-            // Spoken voice notification via Web Speech API
-            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-              try {
-                window.speechSynthesis.cancel();
-                const spoken = new SpeechSynthesisUtterance(
-                  isAr ? brandNew.titleAr || brandNew.title : brandNew.title
-                );
-                spoken.lang = isAr ? 'ar-AE' : 'en-US';
-                spoken.rate = 1.02;
-                window.speechSynthesis.speak(spoken);
-              } catch {
-                // ignore speech synthesis restrictions
-              }
-            }
           }
           if (
             typeof window !== 'undefined' &&
