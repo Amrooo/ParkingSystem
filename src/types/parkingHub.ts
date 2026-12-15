@@ -1000,6 +1000,15 @@ export interface DriverReceipt {
   driverId?: string | null;
 }
 
+export interface DriverTollExemption {
+  id: string;
+  plate: string;
+  category: 'POD' | 'EV' | 'Senior Citizen' | 'Resident';
+  status: 'Active' | 'Pending Review';
+  validUntil: string;
+  createdAt: string;
+}
+
 export interface DriverProfileSummary {
   id: string;
   fullName: string;
@@ -1010,6 +1019,10 @@ export interface DriverProfileSummary {
   walletBalanceAed: number;
   smsAlertsEnabled: boolean;
   autoRenewEnabled: boolean;
+  autoTopUpEnabled?: boolean;
+  autoTopUpThresholdAed?: number;
+  autoTopUpAmountAed?: number;
+  tollExemptions?: DriverTollExemption[];
 }
 
 export interface DriverBootstrapPayload {

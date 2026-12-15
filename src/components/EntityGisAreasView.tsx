@@ -99,7 +99,7 @@ export function EntityGisAreasView({
     setBusyId(area.id);
     setBanner(null);
     const configId = selectedConfigByArea[area.id] || state.activeConfigId;
-    const entityId = selectedEntityByArea[area.id] || state.entities[0]?.id;
+    const entityId = selectedEntityByArea[area.id] || state.entities?.[0]?.id;
     try {
       const res = await authFetch(`/api/hub/incoming-gis-areas/${encodeURIComponent(area.id)}/activate`, {
         method: 'POST',
@@ -381,7 +381,7 @@ Content-Type: application/json
               {incomingAreas.map((area) => {
                 const chosenCfgId = selectedConfigByArea[area.id] || area.selectedConfigId || state.activeConfigId;
                 const chosenCfg = state.configs.find((c) => c.id === chosenCfgId) || state.configs[0];
-                const chosenEntityId = selectedEntityByArea[area.id] || area.selectedEntityId || state.entities[0]?.id || '';
+                const chosenEntityId = selectedEntityByArea[area.id] || area.selectedEntityId || state.entities?.[0]?.id || '';
                 const parkableTotal =
                   area.bayMix.standard + area.bayMix.pod + area.bayMix.ev + area.bayMix.premium;
                 const isActivated = area.status === 'activated';
@@ -499,7 +499,7 @@ Content-Type: application/json
                               }
                               className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100"
                             >
-                              {state.entities.map((ent) => (
+                              {(state.entities || []).map((ent) => (
                                 <option key={ent.id} value={ent.id}>
                                   {isAr ? ent.nameAr : ent.name}
                                 </option>

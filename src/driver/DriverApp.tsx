@@ -68,6 +68,11 @@ import {
   SwitchDriverIcon,
 } from './DriverIcons';
 import {
+  ActivitiesSummaryAndHistory,
+  SmartServicesAndManageSection,
+  WalletModernExtras,
+} from './DriverModernServices';
+import {
   bookParkingSession,
   deleteDriverVehicle,
   disputeCitationFine,
@@ -1191,42 +1196,42 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   if (!signedIn) {
     const walkthroughSlides = [
       {
-        titleEn: 'Live Robot Patrols & Smart GIS Bays',
-        titleAr: 'دوريات الروبوت الحية ومواقف GIS الذكية',
+        titleEn: 'Smart Parking & Live Bay Availability',
+        titleAr: 'المواقف الذكية وتوافر الأماكن الفوري',
         descEn:
-          'View real-time bay occupancy scanned by RMS patrol robots & cameras on Yandex Maps, with EV and POD bay filtering.',
+          'Discover open parking areas on the live map, let the system auto-assign your bay, and park seamlessly with AI assistance.',
         descAr:
-          'استعرض إشغال المواقف الفوري الممسوح عبر روبوتات الدوريات والكاميرات على خريطة ياندكس مع تصفية مواقف EV وPOD.',
-        kickerEn: 'RMS Live Scan · Yandex Maps',
-        kickerAr: 'مسح الروبوت الحي · خرائط ياندكس',
-        highlightsEn: ['Live Bay Footprints', 'EV & POD Filter'],
-        highlightsAr: ['إشغال حي للمواقف', 'تصفية EV وPOD'],
+          'استكشف مناطق المواقف المتاحة على الخريطة الحية مع تخصيص تلقائي للموقف ومساعد ذكاء اصطناعي فوري.',
+        kickerEn: 'AI Smart Parking · Live Map',
+        kickerAr: 'مواقف ذكية بالذكاء الاصطناعي',
+        highlightsEn: ['Auto-Assigned Bays', 'AI Spot Finder'],
+        highlightsAr: ['تخصيص تلقائي للموقف', 'بحث ذكي AI'],
         variant: 'coupe' as const,
       },
       {
-        titleEn: 'Reserve Protected Bays Before Arrival',
-        titleAr: 'احجز موقفك مسبقاً قبل وصولك',
+        titleEn: 'ParkPay Wallet, Auto Top-Up & Permits',
+        titleAr: 'محفظة بارك باي، التعبئة التلقائية والتصاريح',
         descEn:
-          'Auto-applies Resident/EV permits & Night-Free hours with AED 0 waiver, plus automated ANPR & patrol-robot bay protection.',
+          'Link your UAE vehicles to ParkPay Wallet, turn on Auto Top-Up, and manage residential permits, subscriptions & toll exemptions.',
         descAr:
-          'يطبق التصاريح والساعات الليلية المجانية تلقائياً مع حماية كاملة للموقف عبر كاميرات ANPR وروبوتات الدوريات.',
-        kickerEn: 'ANPR Advance Hold + Permits',
-        kickerAr: 'حجز مسبق + تصاريح',
-        highlightsEn: ['Permit Fee Waiver', 'EV & POD Guard'],
-        highlightsAr: ['إعفاء التصاريح', 'حماية EV وPOD'],
+          'اربط مركباتك بمحفظة بارك باي، فعّل التعبئة التلقائية، وأدر تصاريح السكان والاشتراكات وإعفاءات التعرفة.',
+        kickerEn: 'Cashless Mobility · Auto Top-Up',
+        kickerAr: 'محفظة ذكية · تصاريح وإعفاءات',
+        highlightsEn: ['Auto Top-Up', 'Permits & Exemptions'],
+        highlightsAr: ['تعبئة تلقائية', 'تصاريح وإعفاءات'],
         variant: 'ev_crossover' as const,
       },
       {
-        titleEn: 'QR Gate Passes, Garage & Citation Appeals',
-        titleAr: 'تذاكر QR، المركبات واعتراضات المخالفات',
+        titleEn: 'Unified Activities, Citations & 24/7 Support',
+        titleAr: 'سجل الأنشطة والمخالفات والدعم الفوري',
         descEn:
-          'Open enlarged QR gate passes, manage UAE plates & monthly passes, extend active tickets, or pay/dispute citations in seconds.',
+          'Track every parking session and receipt by date, view or pay fines in one tap, or report illegal parking directly to Operations.',
         descAr:
-          'اعرض تذكرة QR للبوابات، أدر مركباتك وتصاريحك الشهرية، مدّد الوقوف أو سدد/اعترض على المخالفات فوراً.',
-        kickerEn: 'Saeed ParkPay Unified',
-        kickerAr: 'سعيد بارك باي المتكامل',
-        highlightsEn: ['QR Gate Pass', 'Dispute & Early Pay'],
-        highlightsAr: ['تذكرة QR', 'سداد أو اعتراض'],
+          'تابع جميع معاملاتك وإيصالاتك حسب التاريخ، سدد المخالفات بضغطة واحدة، أو أبلغ عن الوقوف المخالف للعمليات.',
+        kickerEn: 'UAE PASS Verified · All-in-One',
+        kickerAr: 'موثق عبر الهوية الرقمية UAE PASS',
+        highlightsEn: ['Instant Receipts', 'Report Illegal Parking'],
+        highlightsAr: ['إيصالات فورية', 'بلاغ وقوف مخالف'],
         variant: 'roadster' as const,
       },
     ];
@@ -1376,29 +1381,18 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 <button
                   type="button"
                   onClick={() => {
-                    setSignedIn(true);
-                    loadDriverData(activeDriverId);
-                  }}
-                  className="min-h-[48px] px-3.5 rounded-2xl border border-[#4A9F72]/40 bg-[#EAF5EF]/70 dark:bg-emerald-950/40 text-[#3B8B61] dark:text-emerald-300 font-semibold text-xs cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {isAr ? 'دخول سريع' : 'Enter Demo'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
                     if (walkthroughStep < 2) {
                       setWalkthroughStep(walkthroughStep + 1);
                     } else {
                       setWalkthroughStep(3);
                     }
                   }}
-                  className="flex-1 min-h-[48px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                  className="flex-1 min-h-[50px] rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-[#4A9F72] dark:hover:bg-[#3B8B61] text-white font-bold text-sm cursor-pointer shadow-sm transition-colors flex items-center justify-center gap-1.5"
                 >
                   <span>
                     {walkthroughStep < 2
                       ? isAr ? 'التالي' : 'Next'
-                      : isAr ? 'ابدأ الآن' : 'Get Started'}
+                      : isAr ? 'المتابعة إلى UAE PASS' : 'Continue to UAE PASS'}
                   </span>
                   <ChevronRight className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
                 </button>
@@ -1487,96 +1481,54 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               </div>
             </div>
 
-            {/* Quick Auth Action Cards */}
-            <div className="space-y-2">
-              <button
+            {/* UAE PASS Official Digital Identity Sign-In */}
+            <div className="space-y-4">
+              <div className="rounded-[24px] bg-gradient-to-br from-[#F2F7F5] via-white to-[#EDF4FA] dark:from-slate-800/80 dark:to-slate-900 border border-slate-200/80 dark:border-slate-700/80 p-5 text-center space-y-3">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-950 dark:bg-white text-white dark:text-slate-950 flex items-center justify-center shadow-md">
+                  <ShieldCheck className="w-7 h-7 text-emerald-400 dark:text-emerald-600" />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#4A9F72]">
+                    {isAr ? 'الهوية الرقمية لدولة الإمارات' : 'UAE DIGITAL IDENTITY'}
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-[260px] mx-auto">
+                    {isAr
+                      ? 'تسجيل دخول آمن وفوري لربط مركباتك، تصاريحك السكنية ومحفظة بارك باي تلقائياً.'
+                      : 'Sign in securely with UAE PASS to sync your vehicles, residential permits, exemptions, and ParkPay wallet.'}
+                  </p>
+                </div>
+              </div>
+
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={async () => {
                   setLoginError(null);
-                  await updateDriverAuth({ mode: 'uae_pass', phone: loginPhone }).catch(() => null);
+                  await updateDriverAuth({ mode: 'uae_pass', driverId: activeDriverId, phone: loginPhone }).catch(() => null);
                   setSignedIn(true);
                   loadDriverData(activeDriverId);
                 }}
-                className="w-full min-h-[44px] px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:border-[#4A9F72] text-slate-800 dark:text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="w-full min-h-[54px] px-5 rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-white dark:text-slate-950 text-white font-extrabold text-sm flex items-center justify-center gap-3 cursor-pointer shadow-lg shadow-slate-950/15 transition-all"
               >
-                <ShieldCheck className="w-4 h-4 text-[#4A9F72]" />
+                <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
+                </span>
                 <span>{isAr ? 'تسجيل الدخول عبر الهوية الرقمية UAE PASS' : 'Sign in with UAE PASS'}</span>
-              </button>
+              </motion.button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginError(null);
-                  setSignedIn(true);
-                  loadDriverData('DRV-UAE-8841');
-                }}
-                className="w-full min-h-[44px] px-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:border-[#4A9F72] text-slate-800 dark:text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                <img
-                  src={DRIVER_AVATAR_URL}
-                  alt="Khalid Al Mansoori"
-                  className="w-5 h-5 rounded-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-                <span>{isAr ? 'دخول سريع · خالد المنصوري' : 'Quick Sign-In · Khalid Al Mansoori'}</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3 text-[11px] text-slate-400">
-              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
-              <span>{isAr ? 'أو' : 'or'}</span>
-              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
-            </div>
-
-            {/* Mobile Number & Passcode Inputs */}
-            <div className="space-y-2.5">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {isAr ? 'رقم الهاتف الإماراتي' : 'UAE Mobile Number'}
-                </label>
-                <input
-                  type="tel"
-                  value={loginPhone}
-                  onChange={(e) => {
-                    setLoginPhone(e.target.value);
-                    if (loginError) setLoginError(null);
-                  }}
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
-                  placeholder="+971 50 XXX XXXX"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {isAr ? 'رمز التحقق السريع' : 'Quick PIN / OTP'}
-                </label>
-                <input
-                  type="password"
-                  value={loginOtp}
-                  onChange={(e) => {
-                    setLoginOtp(e.target.value);
-                    if (loginError) setLoginError(null);
-                  }}
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F7F9F8] dark:bg-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
-                  placeholder="••••"
-                />
-              </div>
-
-              {loginError && (
-                <div className="text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{loginError}</span>
+              <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 py-2 px-1.5 border border-slate-100 dark:border-slate-800">
+                  {isAr ? 'توثيق بيومتري' : 'Biometric Auth'}
                 </div>
-              )}
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 py-2 px-1.5 border border-slate-100 dark:border-slate-800">
+                  {isAr ? 'مزامنة المركبات' : 'Auto Vehicles'}
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 py-2 px-1.5 border border-slate-100 dark:border-slate-800">
+                  {isAr ? 'تصاريح فورية' : 'Instant Permits'}
+                </div>
+              </div>
             </div>
-
-            <button
-              type="button"
-              onClick={handleManualLogin}
-              className="w-full min-h-[48px] rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white font-semibold text-sm cursor-pointer shadow-xs transition-colors"
-            >
-              {isAr ? 'تسجيل الدخول' : 'Login'}
-            </button>
           </div>
 
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 shrink-0">
@@ -2141,24 +2093,61 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 </div>
 
-                {/* Map-First Parking Spot Locator (Yandex Maps) */}
-                <ParkingMapLocator
-                  compact
-                  zones={filteredZones}
-                  spaces={data.spaces}
-                  selectedZoneId={selectedZoneId}
-                  selectedBayId={selectedBayId}
-                  activeVehicle={activeSelectedVehicle}
+                {/* Map-First Parking Spot Locator (Yandex Maps) + Bold Parking CTA */}
+                <div className="space-y-2.5">
+                  <ParkingMapLocator
+                    compact
+                    zones={filteredZones}
+                    spaces={data.spaces}
+                    selectedZoneId={selectedZoneId}
+                    selectedBayId={selectedBayId}
+                    activeVehicle={activeSelectedVehicle}
+                    isAr={isAr}
+                    onSelectRecommendation={(zId, bId) => {
+                      setSelectedZoneId(zId);
+                      setSelectedBayId(bId);
+                    }}
+                    onConfirmToBook={(zId, bId) => {
+                      setSelectedZoneId(zId);
+                      setSelectedBayId(bId);
+                      setActiveTab('book');
+                    }}
+                  />
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.985 }}
+                    onClick={() => setActiveTab('book')}
+                    className="w-full min-h-[50px] rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-white dark:text-slate-950 text-white text-sm font-extrabold flex items-center justify-center gap-2.5 shadow-sm cursor-pointer"
+                  >
+                    <span className="w-6 h-6 rounded-md bg-sky-500 text-white font-black text-xs flex items-center justify-center shadow-2xs">
+                      P
+                    </span>
+                    <span>{isAr ? 'حجز موقف الآن' : 'Parking'}</span>
+                  </motion.button>
+                </div>
+
+                {/* Smart Services (AI 2x2 Grid) & Manage (Permits, Subscriptions, Toll Exemptions) */}
+                <SmartServicesAndManageSection
+                  data={data}
                   isAr={isAr}
-                  onSelectRecommendation={(zId, bId) => {
-                    setSelectedZoneId(zId);
-                    setSelectedBayId(bId);
-                  }}
-                  onConfirmToBook={(zId, bId) => {
-                    setSelectedZoneId(zId);
-                    setSelectedBayId(bId);
+                  onFindAvailableParking={() => {
+                    const bestZone =
+                      filteredZones.find((z) =>
+                        data.spaces.some((s) => s.zoneId === z.id && s.status === 'free' && s.type !== 'Restricted')
+                      ) || filteredZones[0];
+                    if (bestZone) {
+                      setSelectedZoneId(bestZone.id);
+                      setSelectedBayId('AUTO');
+                    }
                     setActiveTab('book');
                   }}
+                  onOpenAiAssistant={() => setShowAiAgent(true)}
+                  onOpenPermitsModal={() => setShowPermitsModal(true)}
+                  onRefreshState={(next) => {
+                    if (next) setData(next);
+                    else loadDriverData(activeDriverId);
+                  }}
+                  onToast={setToast}
                 />
 
                 {/* Concept Horizontal Carousel: "Parking Spot" + "See All" */}
@@ -2896,85 +2885,15 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 )}
 
-                {/* Subtab 2: Receipts & Booking History */}
+                {/* Subtab 2: Receipts & Booking History (Modern Search + Fines Summary + Date-Grouped History) */}
                 {activitySubTab === 'history' && (
-                  <div className="space-y-3">
-                    {data.receipts.length === 0 ? (
-                      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-2">
-                        <History className="w-8 h-8 text-slate-400 mx-auto" />
-                        <div className="text-sm font-bold text-slate-900 dark:text-white">
-                          {isAr ? 'لا توجد إيصالات بعد' : 'No Transaction History Yet'}
-                        </div>
-                      </div>
-                    ) : (
-                      data.receipts.map((rcp) => {
-                        const isParkingReceipt =
-                          rcp.kind === 'parking_booking' || rcp.kind === 'parking_extension';
-                        const activeMatch = activeParkingSessions.find(
-                          (s) => rcp.plate && s.plate.toUpperCase() === rcp.plate.toUpperCase()
-                        );
-                        const zone = rcp.zoneId ? data.zones.find((z) => z.id === rcp.zoneId) : undefined;
-                        return (
-                          <div
-                            key={rcp.id}
-                            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                {rcp.title}
-                              </div>
-                              <div className="text-[11px] text-slate-500 font-mono mt-0.5 truncate">
-                                {rcp.referenceCode} · {rcp.paymentMethod}
-                                {rcp.plate ? ` · ${rcp.plate}` : ''}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2.5 shrink-0">
-                              <div className="text-end">
-                                <div className="text-sm font-mono font-bold tabular-nums text-[#4A9F72]">
-                                  {rcp.kind === 'wallet_topup' ? '+' : ''}
-                                  {rcp.totalAed.toFixed(2)} AED
-                                </div>
-                                <div className="text-[10px] text-slate-400">
-                                  {new Date(rcp.createdAt).toLocaleTimeString([], {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </div>
-                              </div>
-                              {isParkingReceipt && rcp.plate && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveQrTicket({
-                                      referenceCode: rcp.referenceCode,
-                                      plate: rcp.plate!,
-                                      zoneId: rcp.zoneId || 'PZ_A1',
-                                      zoneName: zone?.name,
-                                      zoneAddress: zone?.address,
-                                      bayCode: rcp.spaceId || undefined,
-                                      validUntil:
-                                        activeMatch?.validUntil ||
-                                        new Date(
-                                          new Date(rcp.createdAt).getTime() +
-                                            (rcp.durationMinutes || 60) * 60_000
-                                        ).toISOString(),
-                                      amountAed: rcp.totalAed,
-                                      statusLabel: isAr ? 'إيصال تذكرة معتمد' : 'Verified Ticket Receipt',
-                                    })
-                                  }
-                                  className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-[#EAF5EF] dark:bg-emerald-950/50 text-[#4A9F72] hover:bg-[#4A9F72] hover:text-white flex items-center justify-center gap-1 text-[11px] font-bold cursor-pointer transition-colors"
-                                  aria-label={isAr ? 'عرض تذكرة QR' : 'View Ticket QR'}
-                                >
-                                  <QrCode className="w-4 h-4" />
-                                  <span>QR</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                  <ActivitiesSummaryAndHistory
+                    receipts={data.receipts}
+                    zones={data.zones}
+                    unpaidCases={myUnpaidCases}
+                    isAr={isAr}
+                    onOpenFinesView={() => setActivitySubTab('fines')}
+                  />
                 )}
 
                 {/* Subtab 3: Citations & Fines */}
@@ -3643,6 +3562,27 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     </div>
                   </div>
                 </div>
+
+                {/* Modern My Wallet Features: Top-Up, Auto Top-Up, Monthly Spend & Linked Vehicles */}
+                <WalletModernExtras
+                  data={data}
+                  isAr={isAr}
+                  busy={busy}
+                  onTopUp={(amt) => handleWalletTopUp(amt)}
+                  onViewAllTransactions={() => {
+                    setActivitySubTab('history');
+                    setActiveTab('activity');
+                  }}
+                  onAddVehicle={() => {
+                    setActiveTab('vehicles');
+                    setShowAddVehicle(true);
+                  }}
+                  onRefreshState={(next) => {
+                    if (next) setData(next);
+                    else loadDriverData(activeDriverId);
+                  }}
+                  onToast={setToast}
+                />
 
                 {/* Concept "Content" Section */}
                 <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">

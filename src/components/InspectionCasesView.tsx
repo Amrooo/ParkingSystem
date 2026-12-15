@@ -2247,8 +2247,8 @@ export function InspectionCasesView({
             },
           ];
 
-          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols', size = 44) => {
-            const srcMap: Record<'inspectors' | 'robots' | 'patrols', { src: string; alt: string }> = {
+          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols' | 'drone', size = 44) => {
+            const srcMap: Record<'inspectors' | 'robots' | 'patrols' | 'drone', { src: string; alt: string }> = {
               inspectors: {
                 src: '/assets/icons/dispatch-inspector-3d.png?v=2',
                 alt: isAr ? 'المفتش الميداني' : 'Field Inspector',
@@ -2261,12 +2261,18 @@ export function InspectionCasesView({
                 src: '/assets/icons/dispatch-patrol-3d.png?v=2',
                 alt: isAr ? 'دورية المسح الذكي' : 'Smart ANPR Patrol SUV',
               },
+              drone: {
+                src: '/assets/icons/dispatch-drone-3d.png?v=1',
+                alt: isAr ? 'طائرة التفتيش الذكية (درون)' : 'Autonomous Inspection Drone',
+              },
             };
             const item = srcMap[kind];
             return (
               <div
                 style={{ width: size, height: size }}
-                className="rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0"
+                className={`rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0 ${
+                  kind === 'drone' ? 'grayscale opacity-75' : ''
+                }`}
               >
                 <img
                   src={item.src}
@@ -2279,10 +2285,11 @@ export function InspectionCasesView({
           };
 
           const tabDefs: Array<{
-            id: 'inspectors' | 'robots' | 'patrols';
+            id: 'inspectors' | 'robots' | 'patrols' | 'drone';
             label: string;
             count: number;
             maxCap: number;
+            disabled?: boolean;
           }> = [
             {
               id: 'inspectors',
@@ -2302,6 +2309,13 @@ export function InspectionCasesView({
               count: areaPatrols.length,
               maxCap: 1,
             },
+            {
+              id: 'drone',
+              label: isAr ? 'الدرون' : 'Drone',
+              count: 0,
+              maxCap: 1,
+              disabled: true,
+            },
           ];
 
           return createPortal(
@@ -2317,7 +2331,7 @@ export function InspectionCasesView({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+                className="w-full max-w-xl rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
               >
                 {/* Header */}
                 <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-50 to-white dark:from-slate-900 dark:to-[#0F172A]">
@@ -2343,20 +2357,34 @@ export function InspectionCasesView({
                   </button>
                 </div>
 
-                {/* Animated 3-Tab Switcher with 3D Icons */}
+                {/* Animated 4-Tab Switcher with 3D Icons (Drone tab prepared as inactive) */}
                 <div className="px-4 pt-3.5 pb-2">
-                  <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                  <div className="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
                     {tabDefs.map((tb) => {
-                      const active = dispatchTab === tb.id;
+                      const active = !tb.disabled && dispatchTab === tb.id;
                       return (
                         <button
                           key={tb.id}
                           type="button"
-                          onClick={() => setDispatchTab(tb.id)}
-                          className={`relative py-2.5 px-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                            active
-                              ? 'text-slate-900 dark:text-white'
-                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                          disabled={tb.disabled}
+                          title={
+                            tb.disabled
+                              ? isAr
+                                ? 'وحدة الدرون غير مفعّلة حالياً — جاهزة للتكامل المستقبلي'
+                                : 'Autonomous Drone dispatch is currently inactive — ready for future activation'
+                              : undefined
+                          }
+                          onClick={() => {
+                            if (!tb.disabled && tb.id !== 'drone') {
+                              setDispatchTab(tb.id);
+                            }
+                          }}
+                          className={`relative py-2.5 px-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors ${
+                            tb.disabled
+                              ? 'opacity-55 cursor-not-allowed text-slate-400 dark:text-slate-500 select-none'
+                              : active
+                                ? 'cursor-pointer text-slate-900 dark:text-white'
+                                : 'cursor-pointer text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                           }`}
                         >
                           {active && (
@@ -2366,12 +2394,18 @@ export function InspectionCasesView({
                               className="absolute inset-0 rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200/80 dark:border-slate-700"
                             />
                           )}
-                          <div className="relative z-10">{render3DIcon(tb.id, 52)}</div>
-                          <div className="relative z-10 flex items-center gap-1 text-[11px] font-extrabold">
+                          <div className="relative z-10">{render3DIcon(tb.id, 46)}</div>
+                          <div className="relative z-10 flex items-center gap-1 text-[10.5px] font-extrabold">
                             <span>{tb.label}</span>
-                            <span className="px-1.5 py-0.2 rounded-full bg-slate-200/80 dark:bg-slate-700 text-[9.5px] font-mono">
-                              {tb.count}/{tb.maxCap}
-                            </span>
+                            {tb.disabled ? (
+                              <span className="px-1.5 py-0.2 rounded-full bg-slate-200/90 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[8.5px] font-bold uppercase">
+                                {isAr ? 'غير مفعل' : 'Inactive'}
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.2 rounded-full bg-slate-200/80 dark:bg-slate-700 text-[9px] font-mono">
+                                {tb.count}/{tb.maxCap}
+                              </span>
+                            )}
                           </div>
                         </button>
                       );

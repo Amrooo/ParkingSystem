@@ -8668,21 +8668,25 @@ async function startServer() {
       : item.zoneCode;
 
     const parkableCount = item.slots.filter((s) => s.type !== 'Restricted').length;
+    const areaBoundaryPolygon: Array<{ lat: number; lng: number }> = [
+      { lat: item.centerLat + 0.00045, lng: item.centerLng - 0.00055 },
+      { lat: item.centerLat + 0.00045, lng: item.centerLng + 0.00055 },
+      { lat: item.centerLat - 0.00045, lng: item.centerLng + 0.00055 },
+      { lat: item.centerLat - 0.00045, lng: item.centerLng - 0.00055 },
+    ];
+
     const newArea: ParkingArea = {
       id: newAreaId,
       code: item.areaCode,
       name: item.areaName,
       nameAr: item.areaNameAr || item.areaName,
-      emirate: item.emirate,
-      city: item.emirate,
+      district: item.emirate,
       address: `${item.areaName}, ${item.emirate}, UAE`,
       entityId: chosenEntity?.id,
       entityName: chosenEntity?.name || item.sourceEntityName,
-      entityType: chosenEntity?.type,
       lat: item.centerLat,
       lng: item.centerLng,
-      zoneIds: [uniqueZoneId],
-      totalSpaces: parkableCount,
+      polygon: areaBoundaryPolygon,
       isCustom: true,
       createdAt: nowIso(),
     };
@@ -8694,18 +8698,22 @@ async function startServer() {
       name: `${item.areaName} Zone`,
       areaId: newAreaId,
       areaName: item.areaName,
+      category: item.bayMix.premium > 0 ? 'Premium' : item.bayMix.ev > 0 || item.bayMix.pod > 0 ? 'EV & POD' : 'Standard',
       entityId: chosenEntity?.id,
       entityName: chosenEntity?.name || item.sourceEntityName,
       entityType: chosenEntity?.type,
-      district: item.emirate,
+      address: `${item.areaName}, ${item.emirate}, UAE`,
       tariffPeakAed: chosenCfg.fines.nonPaymentAed >= 200 ? 8 : 6,
       tariffOffPeakAed: 3,
-      maxStayHours: 4,
+      maxDurationHours: 4,
       gracePeriodMinutes: chosenCfg.enforcement.initialGraceMin || TESTING_GRACE_MINUTES,
-      status: 'Open',
+      bounds: { x: 40, y: 40, w: 720, h: 420 },
       lat: item.centerLat,
       lng: item.centerLng,
+      polygon: areaBoundaryPolygon,
       isCustom: true,
+      createdAt: nowIso(),
+      createdBy: authUser.fullName,
       bayMix: {
         standard: item.bayMix.standard,
         ev: item.bayMix.ev,
@@ -8713,11 +8721,41 @@ async function startServer() {
         premium: item.bayMix.premium,
         loading: 0,
       },
-      gisLayers: item.layers.map((l) => ({
-        name: l.name,
+      gpkgLayers: item.layers.map((l) => ({
+        tableName: l.name,
         geometryType: l.kind === 'roads' ? 'LineString' : 'Polygon',
         featureCount: l.featureCount,
-        category: l.kind,
+        srsId: 4326,
+        crsLabel: 'WGS 84 (EPSG:4326)',
+        role:
+          l.kind === 'zones'
+            ? 'boundary'
+            : l.kind === 'parking_slots' || l.kind === 'restricted_areas'
+              ? 'slots'
+              : l.kind === 'roads'
+                ? 'aisles'
+                : 'mixed',
+        colorHex:
+          l.kind === 'restricted_areas'
+            ? '#64748B'
+            : l.kind === 'parking_slots'
+              ? '#10B981'
+              : l.kind === 'zones'
+                ? '#0284C7'
+                : '#6366F1',
+        columns: ['code', 'type', 'source'],
+        features:
+          l.kind === 'parking_slots'
+            ? item.slots
+                .filter((s) => s.type !== 'Restricted' && s.polygon && s.polygon.length >= 3)
+                .map((s) => ({ kind: 'polygon' as const, coords: s.polygon!, label: s.code, props: { type: s.type } }))
+            : l.kind === 'restricted_areas'
+              ? item.slots
+                  .filter((s) => s.type === 'Restricted' && s.polygon && s.polygon.length >= 3)
+                  .map((s) => ({ kind: 'polygon' as const, coords: s.polygon!, label: s.code, props: { type: 'Restricted' } }))
+              : l.kind === 'zones'
+                ? [{ kind: 'polygon' as const, coords: areaBoundaryPolygon, label: item.areaName }]
+                : [],
       })),
     };
     zones.push(newZone);
@@ -8725,12 +8763,19 @@ async function startServer() {
     // Provision all GIS slots onto the live Digital Twin
     item.slots.forEach((sl, idx) => {
       const spId = `${uniqueZoneId}_${sl.code}`;
+      const col = idx % 7;
+      const row = Math.floor(idx / 7);
       spaces.push({
         id: spId,
         zoneId: uniqueZoneId,
         code: sl.code,
         type: sl.type,
         status: 'free',
+        x: 70 + col * 92,
+        y: 80 + row * 125,
+        w: 76,
+        h: 100,
+        angle: 0,
         plate: null,
         vehicleType: null,
         motionState: 'empty',
@@ -8739,24 +8784,20 @@ async function startServer() {
         sourceSystem: 'RMS',
         sourceId: item.sourceVendor,
         confidence: 0.99,
-        row: Math.floor(idx / 7),
-        col: idx % 7,
         lat: sl.lat,
         lng: sl.lng,
-        polygon: sl.polygon,
+        vehicleBbox: sl.polygon,
       });
     });
 
     // Apply selected Fines & Rules Template to this new zone
     chosenCfg.zoneConfigs[uniqueZoneId] = {
-      zoneId: uniqueZoneId,
-      enabled: true,
       tariffPeakAed: newZone.tariffPeakAed,
       tariffOffPeakAed: newZone.tariffOffPeakAed,
-      maxStayHours: 4,
+      maxDurationHours: 4,
       gracePeriodMinutes: chosenCfg.enforcement.initialGraceMin || TESTING_GRACE_MINUTES,
-      robotPatrolIntervalMin: 10,
-      cameraAnprEnabled: true,
+      evSurchargePct: 15,
+      operatingHours: '08:00 - 22:00',
     };
 
     // Provision default Site VMS Camera slot for this parking area
@@ -8795,6 +8836,7 @@ async function startServer() {
       id: `AUD-${Date.now()}`,
       operator: authUser.fullName,
       action: `ACTIVATED GIS AREA ${item.areaName} (${uniqueZoneId}) with Rules Template ${chosenCfg.name} (${parkableCount} slots + ${item.bayMix.restricted} restricted)`,
+      caseId: uniqueZoneId,
       timestamp: nowIso(),
     });
 
@@ -12791,6 +12833,7 @@ async function startServer() {
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
 
+
   app.post('/api/driver/extend', (req, res) => {
     const {
       driverId,
@@ -12904,6 +12947,7 @@ async function startServer() {
     broadcastState();
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
+
 
   app.post('/api/driver/stop', (req, res) => {
     const { driverId, plate } = (req.body || {}) as { driverId?: string; plate?: string };
@@ -13145,6 +13189,7 @@ async function startServer() {
     broadcastState();
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
+
 
   app.post('/api/driver/dispute-fine', (req, res) => {
     const {
@@ -13481,155 +13526,49 @@ async function startServer() {
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
 
-  // Unified Role & User-Scoped Portal Notifications API (Admin, Ops, Owner, Inspector, Driver)
-  seedLivePortalNotificationsFromState();
-
-  const resolveNotificationContext = (req: express.Request): {
-    role: UserRole;
-    viewerKey: string;
-    email?: string;
-    inspectorId?: string;
-    driverId?: string;
-  } | null => {
-    const authUser = getAuthUser(req);
-    if (authUser) {
-      return {
-        role: authUser.role,
-        viewerKey: `user:${authUser.email}`,
-        email: authUser.email,
-        inspectorId: authUser.inspectorId,
-        driverId: authUser.role === 'driver' ? getActiveDriverProfile(String(req.query.driverId || req.body?.driverId || '')).id : undefined,
-      };
-    }
-    const qDriverId = typeof req.query.driverId === 'string' ? req.query.driverId : typeof req.body?.driverId === 'string' ? req.body.driverId : '';
-    const portalHint = String(req.query.portal || req.body?.portal || '');
-    if (qDriverId || portalHint === 'driver') {
-      const drv = getActiveDriverProfile(qDriverId || undefined);
-      return {
-        role: 'driver',
-        viewerKey: `driver:${drv.id}`,
-        driverId: drv.id,
-      };
-    }
-    return null;
-  };
-
-  const filterNotificationsForContext = (ctx: NonNullable<ReturnType<typeof resolveNotificationContext>>) => {
-    const ownedDriverPlates =
-      ctx.role === 'driver' && ctx.driverId
-        ? new Set(driverVehicles.filter((v) => v.ownerId === ctx.driverId).map((v) => plateFingerprint(v.plate)))
-        : null;
-
-    return portalNotifications.filter((n) => {
-      if (!n.targetRoles.includes(ctx.role)) return false;
-      if (ctx.role === 'inspector') {
-        if (n.targetEmail && ctx.email && n.targetEmail !== ctx.email) return false;
-        if (n.targetInspectorId && ctx.inspectorId && n.targetInspectorId !== ctx.inspectorId) return false;
-      }
-      if (ctx.role === 'driver' || ctx.role === 'owner') {
-        // Grace period notifications are strictly internal (Admin, Operations & Field Inspector only)
-        if (n.category === 'grace_followup') return false;
-        if (/\bgrace\b|فترة سماح|مهلة/i.test(`${n.title} ${n.message} ${n.titleAr || ''} ${n.messageAr || ''}`)) {
-          return false;
-        }
-        if (n.targetDriverId && ctx.driverId && n.targetDriverId !== ctx.driverId) {
-          if (!n.plate || !ownedDriverPlates?.has(plateFingerprint(n.plate))) return false;
-        }
-      }
-      return true;
-    });
-  };
-
-  app.get('/api/notifications', (req, res) => {
-    const ctx = resolveNotificationContext(req);
-    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
-    const list = filterNotificationsForContext(ctx).slice(0, 60);
-    const items = list.map((n) => ({
-      ...n,
-      read: n.readBy.includes(ctx.viewerKey),
-    }));
-    const unreadCount = items.filter((n) => !n.read).length;
-    res.json({ ok: true, viewerKey: ctx.viewerKey, unreadCount, notifications: items });
+  app.post('/api/driver/wallet/auto-topup', (req, res) => {
+    const { driverId, enabled, thresholdAed = 25, amountAed = 100 } = (req.body || {}) as {
+      driverId?: string;
+      enabled?: boolean;
+      thresholdAed?: number;
+      amountAed?: number;
+    };
+    const driverProfile = getActiveDriverProfile(driverId);
+    driverProfile.autoTopUpEnabled = Boolean(enabled);
+    driverProfile.autoTopUpThresholdAed = Math.max(10, Math.min(500, Number(thresholdAed) || 25));
+    driverProfile.autoTopUpAmountAed = Math.max(25, Math.min(1000, Number(amountAed) || 100));
+    savePersistedWorkspaceState();
+    res.json({ ok: true, driverState: computeDriverState(driverProfile.id) });
   });
 
-  app.post('/api/notifications/:id/read', (req, res) => {
-    const ctx = resolveNotificationContext(req);
-    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
-    const item = portalNotifications.find((n) => n.id === req.params.id);
-    if (!item) return res.status(404).json({ error: 'Notification not found' });
-    if (!item.readBy.includes(ctx.viewerKey)) {
-      item.readBy.push(ctx.viewerKey);
-      savePersistedWorkspaceState();
-    }
-    res.json({ ok: true, id: item.id });
-  });
-
-  app.post('/api/notifications/read-all', (req, res) => {
-    const ctx = resolveNotificationContext(req);
-    if (!ctx) return res.status(401).json({ error: 'Authentication required' });
-    const list = filterNotificationsForContext(ctx);
-    let marked = 0;
-    for (const n of list) {
-      if (!n.readBy.includes(ctx.viewerKey)) {
-        n.readBy.push(ctx.viewerKey);
-        marked += 1;
-      }
-    }
-    if (marked > 0) savePersistedWorkspaceState();
-    res.json({ ok: true, marked });
-  });
-
-  const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
-
-  if (process.env.NODE_ENV !== 'production') {
-    const fs = await import('fs');
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        allowedHosts: true,
-        watch: null,
-      },
-      appType: 'spa',
-    });
-
-    app.get(['/driver', '/driver/*'], async (req, res, next) => {
-      try {
-        const driverHtmlPath = path.join(__dirname, 'driver.html');
-        const template = fs.readFileSync(driverHtmlPath, 'utf-8');
-        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
-        res
-          .status(200)
-          .set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-store, no-cache, must-revalidate' })
-          .end(transformed);
-      } catch (err) {
-        next(err);
-      }
-    });
-
-    app.use((req, res, next) => {
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-      vite.middlewares(req, res, next);
-    });
-  } else {
-    app.use(express.static(path.join(__dirname, 'dist')));
-    app.use(express.static(path.join(__dirname, 'public')));
-    app.get(['/driver', '/driver/*'], (_req, res) => {
-      res.sendFile(path.join(__dirname, 'dist', 'driver.html'));
-    });
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
-    });
-  }
-
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`ParkHub Server running on http://0.0.0.0:${PORT}`);
-    console.log(`Driver Mobile App available at http://0.0.0.0:${PORT}/driver`);
-  });
-}
-
-startServer().catch((err) => {
-  console.error('Failed to start ParkHub server:', err);
-});
-
+  app.post('/api/driver/report-illegal-parking', (req, res) => {
+    const { driverId, zoneId, plate, reason, notes, photoDataUrl } = (req.body || {}) as {
+      driverId?: string;
+      zoneId?: string;
+      plate?: string;
+      reason?: string;
+      notes?: string;
+      photoDataUrl?: string;
+    };
+    const driverProfile = getActiveDriverProfile(driverId);
+    const targetZone = zones.find((z) => z.id === zoneId) || zones[0];
+    const cleanPlate = String(plate || 'UNREAD PLATE').trim().toUpperCase();
+    const incidentId = `INC-CIT-${Date.now().toString().slice(-5)}`;
+    const isPod = /pod|disabled|handicap/i.test(String(reason || ''));
+    const newIncident: OpsIncident = {
+      id: incidentId,
+      type: isPod ? 'pod_misuse' : 'obstruction',
+      severity: isPod ? 'critical' : 'high',
+      status: 'open',
+      title: `Citizen Report: ${reason || 'Illegal Parking'} · ${cleanPlate}`,
+      titleAr: `بلاغ متعامل: ${reason || 'وقوف غير قانوني'} · ${cleanPlate}`,
+      description: `${notes || 'Reported via Customer Mobile App'} (Reporter: ${driverProfile.fullName})`,
+      descriptionAr: `${notes || 'تم الإبلاغ عبر تطبيق المتعاملين'} (المُبلّغ: ${driverProfile.fullNameAr})`,
+      areaId: targetZone?.areaId,
+      zoneId: targetZone?.id || 'PZ_A1',
+      zoneCode: targetZone?.code || 'PZ_A1',
+      zoneName: targetZone?.name || 'Parking Zone',
+      plate: cleanPlate,
+      lat: targetZone?.lat || 24.4948,
+      lng: targetZone?.lng || 54.3602,
+... [truncated for diff preview]

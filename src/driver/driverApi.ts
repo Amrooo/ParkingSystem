@@ -170,3 +170,52 @@ export function toggleDriverPermitAutoRenew(payload: {
   });
 }
 
+export function updateWalletAutoTopUp(payload: {
+  driverId?: string;
+  enabled: boolean;
+  thresholdAed: number;
+  amountAed: number;
+}): Promise<{ ok: boolean; driverState: DriverBootstrapPayload }> {
+  return requestJson('/api/driver/wallet/auto-topup', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function reportIllegalParking(payload: {
+  driverId?: string;
+  zoneId: string;
+  plate: string;
+  reason: string;
+  notes?: string;
+  photoDataUrl?: string;
+}): Promise<{ ok: boolean; incident: { id: string }; driverState: DriverBootstrapPayload }> {
+  return requestJson('/api/driver/report-illegal-parking', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyTollExemption(payload: {
+  driverId?: string;
+  plate: string;
+  category: 'POD' | 'EV' | 'Senior Citizen' | 'Resident';
+}): Promise<{ ok: boolean; driverState: DriverBootstrapPayload }> {
+  return requestJson('/api/driver/toll-exemptions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function submitSupportTicket(payload: {
+  driverId?: string;
+  topic: string;
+  message: string;
+  plate?: string;
+}): Promise<{ ok: boolean; ticketId: string }> {
+  return requestJson('/api/driver/support-ticket', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+

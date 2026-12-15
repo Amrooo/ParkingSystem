@@ -52,8 +52,8 @@ const HANDBOOK_ROLES: Array<{
     email: 'admin@saaed.ae',
     titleEn: 'System Admin',
     titleAr: 'مدير النظام',
-    shortEn: 'Full + ANPR Lab',
-    shortAr: 'شامل + مختبر ANPR',
+    shortEn: 'Full · KPI, Tariffs & ANPR',
+    shortAr: 'شامل · الإيرادات والتعرفة وANPR',
   },
   {
     email: 'ops@saaed.ae',
@@ -61,13 +61,6 @@ const HANDBOOK_ROLES: Array<{
     titleAr: 'العمليات',
     shortEn: 'Control & Robots',
     shortAr: 'التحكم والروبوتات',
-  },
-  {
-    email: 'owner@saaed.ae',
-    titleEn: 'Owner',
-    titleAr: 'المالك',
-    shortEn: 'KPI & Tariffs',
-    shortAr: 'اللوحة والتعرفة',
   },
   {
     email: 'inspector1@saaed.ae',
@@ -102,7 +95,7 @@ export function LoginScreen({ lang, onChangeLang, onLoginSuccess }: LoginScreenP
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [selectedRoleIdx, setSelectedRoleIdx] = useState(() =>
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/field') ? 3 : 0
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/field') ? 2 : 0
   );
   const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

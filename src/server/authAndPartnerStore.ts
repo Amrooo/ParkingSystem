@@ -85,17 +85,6 @@ const BASE_USERS: AuthSessionUser[] = [
     defaultRoute: '/ops',
   },
   {
-    id: 'USR-OWNER-01',
-    email: 'owner@saaed.ae',
-    fullName: 'Eng. Tariq Al Dhaheri',
-    fullNameAr: 'م. طارق الظاهري',
-    role: 'owner',
-    roleTitle: 'Parking Portfolio Owner',
-    roleTitleAr: 'المالك التنفيذي',
-    department: 'Executive Revenue & Tariffs',
-    defaultRoute: '/owner',
-  },
-  {
     id: 'USR-DRV-01',
     email: 'customer@saaed.ae',
     fullName: 'Khalid Al Mansoori',

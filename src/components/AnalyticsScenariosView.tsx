@@ -134,13 +134,13 @@ export function AnalyticsScenariosView({
 
   return (
     <div className="space-y-4">
-      {/* Owner Executive Portfolio Banner (UC-44) */}
-      {userRole === 'owner' && (
+      {/* Admin Executive Portfolio Banner (Merged from Owner Role) */}
+      {userRole === 'admin' && (
         <div className="rounded-3xl border border-emerald-200/80 dark:border-emerald-900/50 bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] p-4 sm:p-5 text-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
-                {isAr ? 'لوحة المالك التنفيذية' : 'Executive Owner Dashboard'}
+                {isAr ? 'لوحة الإدارة التنفيذية والإيرادات' : 'Executive Portfolio & Revenue Dashboard'}
               </div>
               <h2 className="mt-0.5 text-lg font-extrabold tracking-tight">
                 {isAr ? 'ملخص الإيرادات ومحفظة المناطق والتعرفة' : 'Portfolio Revenue, Entity Payouts & Tariff Yield'}

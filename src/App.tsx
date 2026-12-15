@@ -7,6 +7,7 @@ import {
   Camera,
   ClipboardCheck,
   Globe,
+  Layers,
   LogOut,
   MapPin,
   Menu,
@@ -33,6 +34,7 @@ import { AnalyticsScenariosView } from './components/AnalyticsScenariosView';
 import { ConfiguratorView } from './components/ConfiguratorView';
 import { PermitsBillingView } from './components/PermitsBillingView';
 import { AnprWorkbenchView } from './components/AnprWorkbenchView';
+import { EntityGisAreasView } from './components/EntityGisAreasView';
 import { FieldInspectorApp } from './components/FieldInspectorApp';
 import { DriverApp } from './driver/DriverApp';
 import { OpsIncidentsPanel } from './components/OpsIncidentsPanel';
@@ -53,6 +55,7 @@ type NavTab =
   | 'inspection'
   | 'robots'
   | 'cameras_anpr'
+  | 'gis_areas'
   | 'anpr_workbench'
   | 'integration'
   | 'permits_billing'
@@ -591,6 +594,15 @@ export default function App() {
       icon: Camera,
     },
     {
+      id: 'gis_areas',
+      label: pickLang(lang, { en: 'GIS Areas & Cameras', ar: 'مناطق GIS والكاميرات' }),
+      breadcrumb: pickLang(lang, {
+        en: 'Entity GIS Areas Activation & Site Cameras (VMS)',
+        ar: 'تفعيل مناطق GIS الواردة وإدارة كاميرات المواقع',
+      }),
+      icon: Layers,
+    },
+    {
       id: 'anpr_workbench',
       label: pickLang(lang, { en: 'ANPR Test & Teach', ar: 'اختبار وتعليم ANPR' }),
       breadcrumb: pickLang(lang, { en: 'ANPR Test & Teach Workbench', ar: 'اختبار وتعليم محرك ANPR' }),
@@ -642,9 +654,7 @@ export default function App() {
                 (a) => a.id === 'PA-04' || /pilot/i.test(a.name) || /pilot/i.test(a.code)
               );
               if (pilotArea) setSelectedAreaId(pilotArea.id);
-              if (op.role === 'owner') {
-                setActiveTab('analytics');
-              } else if (op.role === 'admin' && window.location.pathname.startsWith('/anpr')) {
+              if (op.role === 'admin' && window.location.pathname.startsWith('/anpr')) {
                 setActiveTab('anpr_workbench');
               } else {
                 setActiveTab('digital_twin');
@@ -723,7 +733,7 @@ export default function App() {
     );
   }
 
-  // Role-based allowed tabs (Admin = all, Ops = operational only, Owner = executive KPI + Tariffs + Billing)
+  // Role-based allowed tabs (Admin = all including executive KPI, Tariffs & Billing; Ops = operational only)
   const allowedTabSet = new Set<NavTab>(
     operator.role === 'admin'
       ? [
@@ -731,15 +741,14 @@ export default function App() {
           'inspection',
           'robots',
           'cameras_anpr',
+          'gis_areas',
           'anpr_workbench',
           'integration',
           'permits_billing',
           'analytics',
           'configurator',
         ]
-      : operator.role === 'owner'
-        ? ['analytics', 'configurator', 'permits_billing']
-        : ['digital_twin', 'inspection', 'robots', 'cameras_anpr', 'integration', 'analytics']
+      : ['digital_twin', 'inspection', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'analytics']
   );
 
   const pathForbiddenForOps =
@@ -1032,6 +1041,21 @@ export default function App() {
           <div className="pt-1.5 border-t border-slate-200/60 dark:border-slate-800/75 space-y-1">
             {(
               [
+                {
+                  id: 'gis_areas' as const,
+                  code: 'HUB' as const,
+                  badgeCode: 'GIS',
+                  label: pickLang(lang, { en: 'GIS Areas & Cameras', ar: 'مناطق GIS والكاميرات' }),
+                  sub: pickLang(lang, {
+                    en: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} pending · Site VMS`,
+                    ar: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} بانتظار التفعيل · كاميرات`,
+                  }),
+                  activeBorder: 'border-cyan-300/90 dark:border-cyan-500/50 shadow-[0_8px_22px_rgba(8,145,178,0.09)]',
+                  accentBar: 'bg-cyan-600',
+                  accentText: 'text-cyan-600 dark:text-cyan-400',
+                  badgeBg: 'bg-cyan-600 text-white',
+                  icon: Layers,
+                },
                 {
                   id: 'anpr_workbench' as const,
                   code: 'CFG' as const,
@@ -1545,6 +1569,17 @@ export default function App() {
                     onCameraAction={handleCameraAction}
                     onIngestAnpr={handleIngestAnpr}
                     onRefreshState={fetchState}
+                  />
+                )}
+                {activeTab === 'gis_areas' && allowedTabSet.has('gis_areas') && (
+                  <EntityGisAreasView
+                    state={hubState || scopedHubState}
+                    lang={lang}
+                    onRefreshState={fetchState}
+                    onLocateZone={(zId) => {
+                      setFocusedZoneId(zId);
+                      setActiveTab('digital_twin');
+                    }}
                   />
                 )}
                 {activeTab === 'anpr_workbench' && operator.role === 'admin' && (
