@@ -86,9 +86,67 @@ export function VehiclesRegistryGrid({
   const todayStr = useMemo(() => getRelativeDayStr(0), []);
   const yesterdayStr = useMemo(() => getRelativeDayStr(1), []);
 
+  // Merge unified observedVehicles (Robot RMS + Field Inspector + Customer App after system plate correction)
+  // with raw anprReads so EVERY triggered vehicle appears in ONE cohesive paginated grid!
+  const unifiedReads = useMemo<AnprRead[]>(() => {
+    const byKey = new Map<string, AnprRead>();
+    const normKey = (plate: string, zoneId: string) =>
+      `${plate.replace(/[^A-Z0-9]/gi, '').toUpperCase()}|${zoneId}`;
+
+    // 1. Seed from unified observedVehicles (highest priority — already carries corrected canonical plate, photo & status)
+    for (const ov of state.observedVehicles || []) {
+      const paymentCheck: AnprRead['paymentCheck'] =
+        ov.status === 'paid'
+          ? 'Active Session'
+          : ov.activeViolationType === 'Restricted zone'
+            ? 'Restricted Zone'
+            : 'Not Found';
+      const sourceType: AnprRead['sourceType'] =
+        ov.source === 'robot_rms'
+          ? 'Robot'
+          : ov.source === 'field_inspector'
+            ? 'Mobile Vehicle'
+            : 'Camera';
+      const synth: AnprRead = {
+        id: ov.activeCaseId || ov.caseIds[0] || ov.id,
+        timestamp: ov.lastSeenAt,
+        rawPlate: ov.rawPlate || ov.plate,
+        correctedPlate: ov.plate,
+        exactMatchVerified: !ov.plateCorrected && !ov.lowConfidenceException,
+        confidence: typeof ov.confidence === 'number' ? ov.confidence : 0.98,
+        sourceType,
+        sourceId:
+          ov.source === 'robot_rms'
+            ? `RMS · ${ov.sourceId || 'Robot'}`
+            : ov.source === 'field_inspector'
+              ? `Inspector · ${ov.sourceId || 'Field'}`
+              : ov.source === 'customer_app'
+                ? 'Customer App'
+                : ov.sourceId || 'ANPR',
+        zoneId: ov.zoneId,
+        spaceId: ov.spaceId,
+        vehicleType: ov.vehicleModel || (ov.towingRequired ? 'Towing Eligible' : 'Passenger Vehicle'),
+        paymentCheck,
+        imageUrl: ov.photoUrl || '',
+      };
+      byKey.set(normKey(ov.plate, ov.zoneId), synth);
+    }
+
+    // 2. Include any additional ANPR reads not already represented
+    for (const r of state.anprReads) {
+      const effective = r.correctedPlate || r.rawPlate;
+      const k = normKey(effective, r.zoneId);
+      if (!byKey.has(k)) {
+        byKey.set(k, r);
+      }
+    }
+
+    return Array.from(byKey.values());
+  }, [state.observedVehicles, state.anprReads]);
+
   const filteredAndSortedReads = useMemo(() => {
     const q = numberQuery.trim().toLowerCase();
-    const list = state.anprReads.filter((r) => {
+    const list = unifiedReads.filter((r) => {
       if (zoneFilter !== 'ALL' && r.zoneId !== zoneFilter) return false;
       if (checkFilter !== 'ALL' && r.paymentCheck !== checkFilter) return false;
 
@@ -132,7 +190,7 @@ export function VehiclesRegistryGrid({
 
     return list;
   }, [
-    state.anprReads,
+    unifiedReads,
     numberQuery,
     dateFilter,
     timeFrom,

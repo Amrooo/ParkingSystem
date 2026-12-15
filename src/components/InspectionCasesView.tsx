@@ -35,6 +35,7 @@ import { getExactViolationLabel, getExactViolationTags } from '../utils/violatio
 import { PatrolRobotSvgIcon, UaeLicensePlate } from './UaePlateAndDossier';
 import { authFetch } from '../utils/authClient';
 import { CaseHistoryAndChatPanel } from './CaseHistoryAndChatPanel';
+import { VehiclesRegistryGrid } from './VehiclesRegistryGrid';
 
 interface InspectionCasesViewProps {
   state: ParkingHubState;
@@ -59,7 +60,8 @@ interface InspectionCasesViewProps {
   }) => Promise<void>;
   onOpenBilling?: () => void;
   onRefreshState?: () => Promise<void>;
-  onLocateSpace?: (zoneId: string, spaceId: string) => void;
+  onLocateSpace?: (zoneId: string, spaceId: string, caseId?: string) => void;
+  topSlot?: React.ReactNode;
 }
 
 
@@ -277,6 +279,7 @@ export function InspectionCasesView({
   onOpenBilling,
   onRefreshState,
   onLocateSpace,
+  topSlot,
 }: InspectionCasesViewProps) {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -313,8 +316,7 @@ export function InspectionCasesView({
   const [showRmsJson, setShowRmsJson] = useState(false);
   const [showRmsSimulator, setShowRmsSimulator] = useState(false);
   const [detailTab, setDetailTab] = useState<'review' | 'chat' | 'telemetry'>('review');
-  const [vehiclesDrawerOpen, setVehiclesDrawerOpen] = useState(false);
-  const [vehicleRegistrySearch, setVehicleRegistrySearch] = useState('');
+  const [showVehiclesGridView, setShowVehiclesGridView] = useState(false);
 
   useEffect(() => {
     if (initialSelectedCaseId) {
@@ -1019,7 +1021,7 @@ export function InspectionCasesView({
       {t.inspSelectPrompt}
     </div>
   ) : (
-    <div>
+    <div className="flex flex-col">
       {/* Case Header */}
       <div className="p-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-wrap">
@@ -1086,7 +1088,7 @@ export function InspectionCasesView({
           {onLocateSpace && (
             <button
               type="button"
-              onClick={() => onLocateSpace(selectedCase.zoneId, selectedCase.spaceId)}
+              onClick={() => onLocateSpace(selectedCase.zoneId, selectedCase.spaceId, selectedCase.id)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0054A6]/10 hover:bg-[#0054A6]/20 border border-[#0054A6]/30 text-xs font-bold text-[#0054A6] dark:text-sky-300 cursor-pointer whitespace-nowrap transition-colors"
             >
               <MapPin className="w-3.5 h-3.5" />
@@ -1143,7 +1145,7 @@ export function InspectionCasesView({
       </div>
 
       {/* Clean Workspace Sub-Navigation Tabs inside Case Detail */}
-      <div className="px-4 py-2 bg-slate-50/90 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+      <div className="shrink-0 px-4 py-2 bg-slate-50/90 dark:bg-slate-900/70 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
         <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700">
           <button
             type="button"
@@ -1599,116 +1601,121 @@ export function InspectionCasesView({
               {auditNotice}
             </div>
           )}
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {selectedCase.stage === 'disputed' && selectedCase.disputeReason
-                ? `${isAr ? 'سبب الاعتراض:' : 'Driver Appeal:'} ${selectedCase.disputeReason}`
-                : selectedCase.stage === 'returned' && selectedCase.returnReason
-                ? `${isAr ? 'سبب الإعادة:' : 'Returned:'} ${selectedCase.returnReason}`
-                : selectedCase.decisionBy
-                ? `${t.inspLastDecisionBy} ${selectedCase.decisionBy}`
-                : t.inspPendingDecision}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedCase.stage === 'rejected' ? (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700">
-                  <X className="w-3.5 h-3.5" />
-                  <span>
-                    {isAr
-                      ? 'تم رفض الحالة وإغلاقها — لا توجد إجراءات متاحة'
-                      : 'Case Rejected & Closed — No Further Actions'}
-                  </span>
-                </span>
-              ) : selectedCase.stage === 'confirmed' ? (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300/70 dark:border-emerald-800">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>
-                    {isAr
-                      ? 'تم اعتماد المخالفة وإصدارها'
-                      : 'Violation Confirmed & Issued'}
-                  </span>
-                </span>
-              ) : (
-                <>
-                  {selectedCase.stage === 'returned' ? (
-                    <button
-                      type="button"
-                      onClick={handleResubmitCase}
-                      disabled={auditActionBusy}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white cursor-pointer disabled:opacity-50"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'إعادة التقديم للمراجعة' : 'Resubmit for Audit'}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleReturnCase}
-                      disabled={auditActionBusy || submitting}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-amber-400/70 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'إعادة للأدلة' : 'Return'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setDispatchPickerOpen(true)}
-                    disabled={submitting || auditActionBusy}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-sky-400/70 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-[#0054A6] dark:text-sky-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'توجيه للتفتيش' : 'Dispatch'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDecision('reject')}
-                    disabled={submitting || auditActionBusy}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>{t.inspRejectBtn}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDecision('defer')}
-                    disabled={submitting || auditActionBusy}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-sm shadow-amber-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
-                  >
-                    <PauseCircle className="w-3.5 h-3.5" />
-                    <span>{t.inspDeferBtn}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDecision('confirm')}
-                    disabled={submitting || auditActionBusy}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#9F1239] hover:from-[#F43F5E] hover:to-[#E11D48] text-white shadow-sm shadow-rose-500/25 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{t.inspConfirmBtn}</span>
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
         </div>
         </>
         )}
+      </div>
+
+      {/* Sticky Bottom Decision & Action Bar (Always Visible at Bottom Without Scroll Traps) */}
+      <div className="sticky bottom-0 z-20 px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md shadow-[0_-6px_18px_rgba(15,23,42,0.08)] flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[260px]">
+          {selectedCase.stage === 'disputed' && selectedCase.disputeReason
+            ? `${isAr ? 'سبب الاعتراض:' : 'Driver Appeal:'} ${selectedCase.disputeReason}`
+            : selectedCase.stage === 'returned' && selectedCase.returnReason
+            ? `${isAr ? 'سبب الإعادة:' : 'Returned:'} ${selectedCase.returnReason}`
+            : selectedCase.decisionBy
+            ? `${t.inspLastDecisionBy} ${selectedCase.decisionBy}`
+            : t.inspPendingDecision}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedCase.stage === 'rejected' ? (
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-slate-700">
+              <X className="w-3.5 h-3.5" />
+              <span>
+                {isAr
+                  ? 'تم رفض الحالة وإغلاقها — لا توجد إجراءات متاحة'
+                  : 'Case Rejected & Closed — No Further Actions'}
+              </span>
+            </span>
+          ) : selectedCase.stage === 'confirmed' ? (
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300/70 dark:border-emerald-800">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>
+                {isAr
+                  ? 'تم اعتماد المخالفة وإصدارها'
+                  : 'Violation Confirmed & Issued'}
+              </span>
+            </span>
+          ) : (
+            <>
+              {selectedCase.stage === 'returned' ? (
+                <button
+                  type="button"
+                  onClick={handleResubmitCase}
+                  disabled={auditActionBusy}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إعادة التقديم للمراجعة' : 'Resubmit for Audit'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleReturnCase}
+                  disabled={auditActionBusy || submitting}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-amber-400/70 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إعادة للأدلة' : 'Return'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDispatchPickerOpen(true)}
+                disabled={submitting || auditActionBusy}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-sky-400/70 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-[#0054A6] dark:text-sky-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>{isAr ? 'توجيه للتفتيش' : 'Dispatch'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDecision('reject')}
+                disabled={submitting || auditActionBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm shadow-emerald-600/20 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{t.inspRejectBtn}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDecision('defer')}
+                disabled={submitting || auditActionBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <PauseCircle className="w-3.5 h-3.5" />
+                <span>{t.inspDeferBtn}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDecision('confirm')}
+                disabled={submitting || auditActionBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#9F1239] hover:from-[#F43F5E] hover:to-[#E11D48] text-white shadow-sm shadow-rose-500/25 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{t.inspConfirmBtn}</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
 
   return (
-    <div className="space-y-4">
-      {/* Clean Interactive KPI & Stage Filter Strip + Unified Observed Vehicles Registry Button (SOW 5.9) */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+    <div className="space-y-3">
+      {/* Compact Upper Section (naturally scrolls away smoothly with zero jitter) */}
+      {topSlot}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
         <button
           type="button"
-          onClick={() => setStageFilter('all')}
+          onClick={() => {
+            setShowVehiclesGridView(false);
+            setStageFilter('all');
+          }}
           className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
-            stageFilter === 'all'
+            !showVehiclesGridView && stageFilter === 'all'
               ? 'bg-white dark:bg-[#111827] border-[#0054A6] ring-2 ring-[#0054A6]/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-slate-200/90 dark:border-slate-800 hover:border-sky-300 dark:hover:border-slate-700'
           }`}
@@ -1724,9 +1731,12 @@ export function InspectionCasesView({
 
         <button
           type="button"
-          onClick={() => setStageFilter('violations')}
+          onClick={() => {
+            setShowVehiclesGridView(false);
+            setStageFilter('violations');
+          }}
           className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
-            stageFilter === 'violations'
+            !showVehiclesGridView && stageFilter === 'violations'
               ? 'bg-white dark:bg-[#111827] border-[#E11D48] ring-2 ring-[#E11D48]/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-rose-200/80 dark:border-rose-900/60 hover:border-rose-400'
           }`}
@@ -1742,9 +1752,12 @@ export function InspectionCasesView({
 
         <button
           type="button"
-          onClick={() => setStageFilter('grace')}
+          onClick={() => {
+            setShowVehiclesGridView(false);
+            setStageFilter('grace');
+          }}
           className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
-            stageFilter === 'grace'
+            !showVehiclesGridView && stageFilter === 'grace'
               ? 'bg-white dark:bg-[#111827] border-amber-500 ring-2 ring-amber-500/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-amber-200/80 dark:border-amber-900/50 hover:border-amber-400'
           }`}
@@ -1760,9 +1773,12 @@ export function InspectionCasesView({
 
         <button
           type="button"
-          onClick={() => setStageFilter('resolved')}
+          onClick={() => {
+            setShowVehiclesGridView(false);
+            setStageFilter('resolved');
+          }}
           className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
-            stageFilter === 'resolved'
+            !showVehiclesGridView && stageFilter === 'resolved'
               ? 'bg-white dark:bg-[#111827] border-emerald-500 ring-2 ring-emerald-500/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-emerald-200/80 dark:border-emerald-900/50 hover:border-emerald-400'
           }`}
@@ -1778,11 +1794,15 @@ export function InspectionCasesView({
 
         <button
           type="button"
-          onClick={() => setVehiclesDrawerOpen(true)}
-          className="col-span-2 lg:col-span-1 text-start p-3.5 rounded-2xl border border-sky-200/90 dark:border-sky-900/70 bg-gradient-to-br from-sky-50/90 to-white dark:from-sky-950/40 dark:to-[#111827] hover:border-[#0054A6] transition-all cursor-pointer"
+          onClick={() => setShowVehiclesGridView((v) => !v)}
+          className={`col-span-2 lg:col-span-1 text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            showVehiclesGridView
+              ? 'bg-white dark:bg-[#111827] border-[#0054A6] ring-2 ring-[#0054A6]/20 shadow-xs'
+              : 'border-sky-200/90 dark:border-sky-900/70 bg-gradient-to-br from-sky-50/90 to-white dark:from-sky-950/40 dark:to-[#111827] hover:border-[#0054A6]'
+          }`}
         >
           <div className="flex items-center justify-between text-xs font-bold text-[#0054A6] dark:text-sky-400">
-            <span>{isAr ? 'سجل المركبات المرصودة' : 'Vehicles Grid (All)'}</span>
+            <span>{isAr ? 'جدول المركبات الموحّد' : 'Vehicles Grid'}</span>
             <Search className="w-4 h-4" />
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
@@ -1790,175 +1810,34 @@ export function InspectionCasesView({
               {state.observedVehicles?.length || 0}
             </span>
             <span className="text-[10px] font-bold text-[#0054A6] dark:text-sky-300">
-              {isAr ? 'روبوت + مفتش ↗' : 'Robot + Inspector ↗'}
+              {showVehiclesGridView
+                ? isAr
+                  ? '← العودة للحالات'
+                  : '← Back to Cases'
+                : isAr
+                  ? 'عرض الجدول'
+                  : 'Open Grid View'}
             </span>
           </div>
         </button>
       </div>
 
-      {/* Unified Observed Vehicles Grid Modal (SOW 5.9: Search by Plate or Slot ID across Robot + Inspector + Customer) */}
-      {vehiclesDrawerOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[1250] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setVehiclesDrawerOpen(false)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-4xl max-h-[86vh] flex flex-col rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-            >
-              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/90 dark:bg-slate-900">
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    {isAr
-                      ? 'سجل المركبات الموحّد (الروبوت + المفتش + التطبيق بعد التصحيح)'
-                      : 'Unified Vehicles Grid (Robot RMS + Field Inspector + Customer · Corrected Plates)'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isAr
-                      ? 'ابحث برقم اللوحة أو رقم الموقف لعرض الصور، حداثة الرصد، والتاريخ الكامل'
-                      : 'Search by plate number, raw plate, slot ID, or case ID — synced automatically after system plate correction'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setVehiclesDrawerOpen(false)}
-                  className="w-8 h-8 rounded-xl bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      {/* Inline Full-Width Paginated Unified Vehicles & Plate Recognition Grid (No Popup!) */}
+      {showVehiclesGridView ? (
+        <VehiclesRegistryGrid state={state} lang={lang} />
+      ) : (
+      <>
 
-              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={vehicleRegistrySearch}
-                    onChange={(e) => setVehicleRegistrySearch(e.target.value)}
-                    placeholder={
-                      isAr
-                        ? 'بحث برقم اللوحة (مثال: AJM B 76271) أو رقم الموقف (PU_3)...'
-                        : 'Search by Plate Number (e.g. AJM B 76271), Slot ID (PU_3), or Case ID...'
-                    }
-                    className="w-full ps-9 pe-4 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]/25 focus:border-[#0054A6]"
-                  />
-                </div>
-              </div>
-
-              <div className="p-4 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3">
-                {(state.observedVehicles || [])
-                  .filter((v) => {
-                    const q = vehicleRegistrySearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return (
-                      v.plate.toLowerCase().includes(q) ||
-                      (v.rawPlate && v.rawPlate.toLowerCase().includes(q)) ||
-                      v.spaceId.toLowerCase().includes(q) ||
-                      v.zoneId.toLowerCase().includes(q) ||
-                      v.caseIds.some((id) => id.toLowerCase().includes(q))
-                    );
-                  })
-                  .map((v) => (
-                    <div
-                      key={v.id}
-                      className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 flex gap-3 items-start"
-                    >
-                      {v.photoUrl ? (
-                        <img
-                          src={v.photoUrl}
-                          alt={v.plate}
-                          className="w-16 h-16 rounded-xl object-cover border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-16 h-16 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
-                          <CameraOff className="w-4 h-4" />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                          <span className="font-mono text-xs font-black text-slate-900 dark:text-white">
-                            {v.plate}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              v.source === 'robot_rms'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                : v.source === 'field_inspector'
-                                  ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
-                                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            }`}
-                          >
-                            {v.source === 'robot_rms'
-                              ? 'Robot (RMS)'
-                              : v.source === 'field_inspector'
-                                ? 'Field Inspector'
-                                : 'Customer App'}
-                          </span>
-                        </div>
-                        {v.plateCorrected && v.rawPlate && (
-                          <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
-                            ✓ Corrected from raw: {v.rawPlate}
-                          </div>
-                        )}
-                        <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 flex items-center gap-2 flex-wrap">
-                          <span>
-                            {v.zoneId} · {v.spaceId}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold ${
-                              v.freshness === 'fresh'
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                            }`}
-                          >
-                            {v.freshness === 'fresh' ? 'Fresh Scan' : 'Stale'} ·{' '}
-                            {new Date(v.lastSeenAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                          <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 uppercase">
-                            {v.status.replace('_', ' ')}
-                          </span>
-                          {v.towingRequired && (
-                            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-[10px] font-bold">
-                              Towing
-                            </span>
-                          )}
-                          {v.caseIds.slice(0, 2).map((cid) => (
-                            <button
-                              key={cid}
-                              type="button"
-                              onClick={() => {
-                                setSelectedId(cid);
-                                setVehiclesDrawerOpen(false);
-                                setMobileShowDetail(true);
-                              }}
-                              className="px-1.5 py-0.5 rounded bg-[#0054A6]/12 hover:bg-[#0054A6] text-[#0054A6] hover:text-white font-mono text-[10px] font-bold cursor-pointer transition-colors"
-                            >
-                              {cid}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Main Split Inspection & Cases Workbench */}
+      {/* Main Split Inspection & Cases Workbench — Sticky Left Queue + Spacious Right Case Detail with Sticky Bottom Action Bar */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* Left Queue List — Sticky on desktop, clean single-elevation border */}
+        {/* Left Queue Column — Sticks Smoothly to Top, Only Inner Cases List Scrolls Vertically */}
         <div
-          className={`xl:col-span-4 xl:sticky xl:top-0 ${
-            mobileShowDetail ? 'hidden xl:block' : 'block'
-          } rounded-2xl bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden`}
+          className={`xl:col-span-4 xl:sticky xl:top-2 ${
+            mobileShowDetail ? 'hidden xl:flex' : 'flex'
+          } flex-col xl:h-[calc(100vh-116px)] min-h-[480px] rounded-2xl bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden`}
         >
-          <div>
-            <div className="p-3 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5">
+          <div className="flex flex-col h-full min-h-0">
+            <div className="shrink-0 p-3 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5">
               {/* Row 1: Search + Count + Reset */}
               <div className="flex items-center gap-2">
                 <div className="relative flex-1 min-w-0">
@@ -2099,7 +1978,7 @@ export function InspectionCasesView({
               </div>
             </div>
 
-            <div className="p-2.5 space-y-2 max-h-[calc(100vh-290px)] min-h-[360px] overflow-y-auto">
+            <div className="flex-1 min-h-0 p-2.5 space-y-2 overflow-y-auto">
               {filteredCases.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                   {t.inspEmptyQueue}
@@ -2206,13 +2085,13 @@ export function InspectionCasesView({
           </div>
         </div>
 
-        {/* Right Case Review Workbench — Surrounded by Red Gradient Border for Violations or Sky/Teal Gradient Border */}
-        <div className={`xl:col-span-8 ${mobileShowDetail ? 'block' : 'hidden xl:block'}`}>
+        {/* Right Case Review Workbench — Spacious Natural Scroll + Sticky Bottom Action Bar */}
+        <div className={`xl:col-span-8 flex flex-col ${mobileShowDetail ? 'flex' : 'hidden xl:flex'}`}>
           {mobileShowDetail && (
             <button
               type="button"
               onClick={() => setMobileShowDetail(false)}
-              className="xl:hidden mb-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-2xs cursor-pointer"
+              className="xl:hidden mb-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-2xs cursor-pointer shrink-0"
             >
               <ArrowLeft className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`} />
               <span>
@@ -2225,7 +2104,7 @@ export function InspectionCasesView({
               </span>
             </button>
           )}
-          <div className="rounded-[24px] bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden transition-all">
+          <div className="rounded-[24px] bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-clip transition-all">
             <div
               className={`h-[3.5px] w-full ${
                 selectedIsViolation
@@ -2236,10 +2115,10 @@ export function InspectionCasesView({
             <AnimatePresence mode="wait">
               <motion.div
                 key={selectedCase?.id || 'empty'}
-                initial={{ opacity: 0, y: 6 }}
+                initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18 }}
+                transition={{ duration: 0.14 }}
               >
                 {workbenchInner}
               </motion.div>
@@ -2247,6 +2126,8 @@ export function InspectionCasesView({
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Full-Resolution Violation & Report Photo Evidence Lightbox Modal (Portal-Rendered + Animated) */}
       {typeof document !== 'undefined' &&
@@ -2366,18 +2247,18 @@ export function InspectionCasesView({
             },
           ];
 
-          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols', size = 40) => {
+          const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols', size = 44) => {
             const srcMap: Record<'inspectors' | 'robots' | 'patrols', { src: string; alt: string }> = {
               inspectors: {
-                src: '/assets/icons/dispatch-inspector-3d.png',
+                src: '/assets/icons/dispatch-inspector-3d.png?v=2',
                 alt: isAr ? 'المفتش الميداني' : 'Field Inspector',
               },
               robots: {
-                src: '/assets/icons/dispatch-robot-3d.png',
+                src: '/assets/icons/dispatch-robot-3d.png?v=2',
                 alt: isAr ? 'روبوت التفتيش الذكي' : 'Autonomous Patrol Robot',
               },
               patrols: {
-                src: '/assets/icons/dispatch-patrol-3d.png',
+                src: '/assets/icons/dispatch-patrol-3d.png?v=2',
                 alt: isAr ? 'دورية المسح الذكي' : 'Smart ANPR Patrol SUV',
               },
             };
@@ -2385,7 +2266,7 @@ export function InspectionCasesView({
             return (
               <div
                 style={{ width: size, height: size }}
-                className="rounded-xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0"
+                className="rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0"
               >
                 <img
                   src={item.src}
@@ -2485,7 +2366,7 @@ export function InspectionCasesView({
                               className="absolute inset-0 rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200/80 dark:border-slate-700"
                             />
                           )}
-                          <div className="relative z-10">{render3DIcon(tb.id, 42)}</div>
+                          <div className="relative z-10">{render3DIcon(tb.id, 52)}</div>
                           <div className="relative z-10 flex items-center gap-1 text-[11px] font-extrabold">
                             <span>{tb.label}</span>
                             <span className="px-1.5 py-0.2 rounded-full bg-slate-200/80 dark:bg-slate-700 text-[9.5px] font-mono">

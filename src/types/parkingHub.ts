@@ -149,15 +149,72 @@ export interface CameraUnit {
   name: string;
   kind: 'Fixed ANPR' | 'PTZ Dome' | 'Vehicle-Mounted' | 'Facility Entry';
   zoneId: string;
+  areaId?: string;
   x: number;
   y: number;
+  lat?: number;
+  lng?: number;
   status: 'online' | 'degraded' | 'maintenance' | 'offline';
   fps: number;
   bitrateKbps: number;
+  resolution?: string;
+  streamProtocol?: 'RTSP' | 'HLS' | 'WebRTC' | 'HTTP-MJPEG';
+  streamUrl?: string;
+  vendor?: string;
   anprEnabled: boolean;
   coveredSpaces: string[];
   feedImage: string;
   lastFrameAt: string;
+}
+
+export interface IncomingGisSlotFeature {
+  code: string;
+  type: ParkingSpace['type'];
+  lat: number;
+  lng: number;
+  polygon?: Array<{ lat: number; lng: number }>;
+  rulesNote?: string;
+}
+
+export interface IncomingGisLayerSummary {
+  name: string;
+  kind: 'parking_slots' | 'restricted_areas' | 'zones' | 'roads' | 'barriers' | 'other';
+  featureCount: number;
+  rulesApplied?: string;
+}
+
+export interface IncomingGisArea {
+  id: string;
+  sourceEntityId: string;
+  sourceEntityName: string;
+  sourceVendor: string;
+  areaName: string;
+  areaNameAr?: string;
+  areaCode: string;
+  zoneCode: string;
+  emirate: string;
+  mapRevision: number;
+  receivedAt: string;
+  status: 'pending_activation' | 'activated' | 'rejected';
+  activatedAt?: string;
+  activatedBy?: string;
+  activatedAreaId?: string;
+  activatedZoneId?: string;
+  selectedConfigId?: string;
+  selectedEntityId?: string;
+  centerLat: number;
+  centerLng: number;
+  boundary?: Array<{ lat: number; lng: number }>;
+  layers: IncomingGisLayerSummary[];
+  slots: IncomingGisSlotFeature[];
+  bayMix: {
+    standard: number;
+    pod: number;
+    ev: number;
+    premium: number;
+    restricted: number;
+  };
+  notes?: string;
 }
 
 export interface AnprRead {
@@ -848,6 +905,7 @@ export interface ParkingHubState {
   fieldInspectors?: FieldInspectorUnit[];
   opsIncidents?: OpsIncident[];
   observedVehicles?: ObservedVehicleRecord[];
+  incomingGisAreas?: IncomingGisArea[];
   partnerKeyMeta?: PartnerKeySummary;
   rmsInspectionRequests?: RmsInspectionRequest[];
   driverReceipts?: DriverReceipt[];

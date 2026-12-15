@@ -1,5 +1,41 @@
 [
   {
+    "id": "LRN-1797233439447-468",
+    "rawPlate": "AJM A 79867",
+    "finalPlate": "AJM B 79867",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": true,
+    "confidence": 0.941,
+    "source": "teach_panel",
+    "actor": "Amro Ahmed",
+    "createdAt": "2026-12-14T07:30:39.447Z"
+  },
+  {
+    "id": "LRN-1797233377425-869",
+    "rawPlate": "AD C 502",
+    "finalPlate": "AJM D 7592",
+    "emirate": "AD",
+    "category": "private",
+    "wasCorrected": true,
+    "confidence": 0.91,
+    "source": "teach_panel",
+    "actor": "Amro Ahmed",
+    "createdAt": "2026-12-14T07:29:37.425Z"
+  },
+  {
+    "id": "LRN-1797233293764-121",
+    "rawPlate": "DXB B 74630",
+    "finalPlate": "AJM B 74630",
+    "emirate": "DXB",
+    "category": "private",
+    "wasCorrected": true,
+    "confidence": 0.737,
+    "source": "teach_panel",
+    "actor": "Amro Ahmed",
+    "createdAt": "2026-12-14T07:28:13.764Z"
+  },
+  {
     "id": "LRN-1796885492296-265",
     "rawPlate": "AJM B 76271",
     "finalPlate": "AJM B 76271",

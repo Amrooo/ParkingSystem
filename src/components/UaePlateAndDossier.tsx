@@ -745,19 +745,16 @@ export function getVehicleProfileForSpace(
 
   const realPhotoUrl = (() => {
     if (space.status === 'free' && !space.plate) return '';
-    const localFirst =
-      space.photoUrl?.startsWith('data:image/')
-        ? space.photoUrl
-        : matchedCasePhoto?.startsWith('data:image/')
-          ? matchedCasePhoto
-          : space.photoUrl || matchedCasePhoto || '';
+    // Active linked case's evidence photo is the single source of truth for that case/vehicle
+    // (whether RMS robot photo or Field Inspector stamped photo); fall back to space.photoUrl only when no case photo exists.
+    const resolvedPhoto = matchedCasePhoto || space.photoUrl || '';
     if (
-      !localFirst ||
-      /(violation_evidence_|anpr_camera_feed_|robot_patrol_feed_|mobile_anpr_patrol_)/i.test(localFirst)
+      !resolvedPhoto ||
+      /(violation_evidence_|anpr_camera_feed_|robot_patrol_feed_|mobile_anpr_patrol_)/i.test(resolvedPhoto)
     ) {
       return '';
     }
-    return localFirst;
+    return resolvedPhoto;
   })();
 
   const isViolation = space.status === 'violation';
@@ -889,9 +886,21 @@ export function SlotVehicleProfileModal({
   const [inspectingSecurity, setInspectingSecurity] = useState(false);
   const [securityVerified, setSecurityVerified] = useState(false);
 
-  const isOccupied = space.status !== 'free' && Boolean(space.plate);
+  const effectiveSpace: ParkingSpace = linkedCase
+    ? {
+        ...space,
+        plate: linkedCase.plate,
+        status:
+          linkedCase.stage === 'confirmed'
+            ? 'violation'
+            : linkedCase.stage === 'rejected'
+              ? space.status
+              : 'awaiting_review',
+      }
+    : space;
+  const isOccupied = Boolean(linkedCase) || (effectiveSpace.status !== 'free' && Boolean(effectiveSpace.plate));
   const profile = isOccupied
-    ? getVehicleProfileForSpace(space, linkedCase, registeredVehicles, allCases)
+    ? getVehicleProfileForSpace(effectiveSpace, linkedCase, registeredVehicles, allCases)
     : null;
   const confPct = space.confidence <= 1 ? space.confidence * 100 : space.confidence;
 
@@ -967,6 +976,11 @@ export function SlotVehicleProfileModal({
                   >
                     {isOccupied ? t.popupSlotOccupiedBadge : t.popupSlotEmptyBadge}
                   </span>
+                  {linkedCase && (
+                    <span className="text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-lg bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                      {linkedCase.id}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap font-medium">
                   <span className="inline-flex items-center gap-1">
@@ -1277,21 +1291,9 @@ export function SlotVehicleProfileModal({
                 )}
               </div>
 
-              {/* Clean Footer Actions */}
+              {/* Clean Footer Actions (Dispatch happens inside Open Case & Review Evidence) */}
               <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-200/75 dark:border-slate-800">
                 <div className="flex flex-wrap items-center gap-2">
-                  <motion.button
-                    type="button"
-                    whileHover={{ y: -1, scale: 1.015 }}
-                    whileTap={{ scale: 0.985 }}
-                    onClick={() => onDispatchRobot(space.id)}
-                    disabled={busyAction === 'robot'}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] text-white shadow-sm shadow-[#0054A6]/20 cursor-pointer"
-                  >
-                    <Bot className="w-4 h-4" />
-                    <span>{busyAction === 'robot' ? t.dispatchingRobotBtn : t.dispatchRobotBtn}</span>
-                  </motion.button>
-
                   {linkedCase && (
                     <motion.button
                       type="button"
@@ -1388,15 +1390,7 @@ export function SlotVehicleProfileModal({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-200/75 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => onDispatchRobot(space.id)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white shadow-sm cursor-pointer"
-                >
-                  <Bot className="w-4 h-4" />
-                  <span>{t.dispatchRobotBtn}</span>
-                </button>
+              <div className="flex items-center justify-end pt-3 border-t border-slate-200/75 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={onClose}

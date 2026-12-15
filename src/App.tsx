@@ -76,6 +76,7 @@ export default function App() {
   const [plate360Open, setPlate360Open] = useState(false);
   const [focusedZoneId, setFocusedZoneId] = useState<string | null>(null);
   const [focusedSpaceId, setFocusedSpaceId] = useState<string | null>(null);
+  const [focusedCaseId, setFocusedCaseId] = useState<string | null>(null);
 
   const t = TRANSLATIONS[lang];
   const isRtl = isRtlLanguage(lang);
@@ -354,7 +355,7 @@ export default function App() {
     setActiveTab('inspection');
   };
 
-  const handleLocateSpace = (zoneId: string, spaceId: string) => {
+  const handleLocateSpace = (zoneId: string, spaceId: string, caseId?: string) => {
     const zoneAreaId = hubState?.zones.find((z) => z.id === zoneId)?.areaId;
     if (zoneAreaId) {
       setSelectedAreaId(zoneAreaId);
@@ -363,6 +364,7 @@ export default function App() {
     }
     setFocusedZoneId(zoneId);
     setFocusedSpaceId(spaceId);
+    setFocusedCaseId(caseId || null);
     setActiveTab('digital_twin');
   };
 
@@ -1505,28 +1507,29 @@ export default function App() {
                     onDeleteZone={handleDeleteZone}
                     initialFocusZoneId={focusedZoneId}
                     initialFocusSpaceId={focusedSpaceId}
+                    initialFocusCaseId={focusedCaseId}
                   />
                 )}
                 {activeTab === 'inspection' && allowedTabSet.has('inspection') && (
-                  <div className="space-y-4">
-                    <OpsIncidentsPanel
-                      incidents={hubState?.opsIncidents || []}
-                      inspectors={hubState?.fieldInspectors || []}
-                      lang={lang}
-                      onRefreshState={fetchState}
-                    />
-                    <InspectionCasesView
-                      state={hubState || scopedHubState}
-                      lang={lang}
-                      initialSelectedCaseId={selectedCaseId}
-                      onCaseDecision={handleCaseDecision}
-                      onAdvanceGrace={handleAdvanceGrace}
-                      onDispatchRobot={handleDispatchRobot}
-                      onOpenBilling={() => setActiveTab('permits_billing')}
-                      onRefreshState={fetchState}
-                      onLocateSpace={handleLocateSpace}
-                    />
-                  </div>
+                  <InspectionCasesView
+                    state={hubState || scopedHubState}
+                    lang={lang}
+                    initialSelectedCaseId={selectedCaseId}
+                    onCaseDecision={handleCaseDecision}
+                    onAdvanceGrace={handleAdvanceGrace}
+                    onDispatchRobot={handleDispatchRobot}
+                    onOpenBilling={() => setActiveTab('permits_billing')}
+                    onRefreshState={fetchState}
+                    onLocateSpace={handleLocateSpace}
+                    topSlot={
+                      <OpsIncidentsPanel
+                        incidents={hubState?.opsIncidents || []}
+                        inspectors={hubState?.fieldInspectors || []}
+                        lang={lang}
+                        onRefreshState={fetchState}
+                      />
+                    }
+                  />
                 )}
                 {activeTab === 'robots' && allowedTabSet.has('robots') && (
                   <RobotsRmsView

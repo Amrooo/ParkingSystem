@@ -82,6 +82,7 @@ interface DigitalTwinViewProps {
   onDeleteZone?: (zoneId: string) => Promise<void>;
   initialFocusZoneId?: string | null;
   initialFocusSpaceId?: string | null;
+  initialFocusCaseId?: string | null;
 }
 
 type MapLayerMode = 'aerial_hybrid' | 'twin_3d' | 'yandex_geo';
@@ -264,6 +265,7 @@ export function DigitalTwinView({
   onDeleteZone,
   initialFocusZoneId,
   initialFocusSpaceId,
+  initialFocusCaseId,
 }: DigitalTwinViewProps) {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -476,6 +478,12 @@ export function DigitalTwinView({
 
   const findMatchingCaseForSpace = (sp?: ParkingSpace | null) => {
     if (!sp) return undefined;
+    if (initialFocusCaseId) {
+      const exactFocused = state.cases.find(
+        (c) => c.id === initialFocusCaseId && (c.spaceId === sp.id || c.spaceId === sp.code)
+      );
+      if (exactFocused) return exactFocused;
+    }
     const normSpacePlate = (sp.plate || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
     if (normSpacePlate) {
       const exactOpen = state.cases.find(
@@ -960,11 +968,11 @@ export function DigitalTwinView({
               transition={{ duration: 0.2 }}
               className="flex xl:flex-col items-center justify-between xl:justify-start gap-2 h-full py-0.5"
             >
-              {/* Expand Button — Unified Precision Obsidian Tile */}
+              {/* Expand Button — Sleek Duotone Sidebar Toggle */}
               <motion.button
                 type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={() => setZonesPanelCollapsed(false)}
                 title={pickLang(lang, {
                   en: 'Expand Parking & RMS panel',
@@ -973,18 +981,29 @@ export function DigitalTwinView({
                   ru: 'Развернуть панель',
                 })}
                 aria-label={isAr ? 'توسيع اللوحة' : 'Expand Parking & RMS panel'}
-                className="w-10 h-10 rounded-[14px] bg-[#141619] hover:bg-[#0054A6] text-white dark:bg-white dark:text-slate-900 dark:hover:bg-sky-300 flex items-center justify-center transition-colors shadow-xs cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-[14px] bg-slate-900/10 hover:bg-slate-900/15 border border-slate-300/70 text-slate-800 dark:bg-white/10 dark:hover:bg-white/15 dark:border-slate-700 dark:text-slate-100 flex items-center justify-center transition-all cursor-pointer shrink-0"
               >
-                <PanelLeftOpen className={`w-[18px] h-[18px] stroke-[2] ${isRtl ? '-scale-x-100' : ''}`} />
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className={isRtl ? '-scale-x-100' : ''}
+                  aria-hidden="true"
+                >
+                  <rect x="3.5" y="4.5" width="6.5" height="15" rx="2.2" fill="currentColor" fillOpacity="0.28" stroke="currentColor" strokeWidth="1.75" />
+                  <path d="M13.5 8.5L17 12L13.5 15.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M17.5 8.5L21 12L17.5 15.5" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.55" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </motion.button>
 
               <div className="hidden xl:block w-6 h-px bg-slate-200/90 dark:bg-slate-700/80 my-0.5 shrink-0" />
 
-              {/* Parking Icon */}
+              {/* Parking Icon — Crisp Duotone Smart Parking Badge */}
               <motion.button
                 type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={() => {
                   setLeftPanelTab('zones');
                   setStatusFilter('ALL');
@@ -998,37 +1017,47 @@ export function DigitalTwinView({
                 })}
                 className={`w-10 h-10 rounded-[14px] border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                   leftPanelTab === 'zones' && statusFilter !== 'violation' && statusFilter !== 'awaiting_review'
-                    ? 'bg-gradient-to-br from-[#0F2942] via-[#0054A6] to-[#0284C7] border-sky-400/50 text-white shadow-sm shadow-[#0054A6]/20'
-                    : 'bg-white/90 hover:bg-white dark:bg-slate-800/90 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:text-[#0054A6] dark:hover:text-sky-300 shadow-2xs'
+                    ? 'bg-[#0054A6]/15 border-[#0054A6]/45 text-[#0054A6] dark:bg-sky-400/20 dark:border-sky-400/50 dark:text-sky-300 ring-2 ring-[#0054A6]/15'
+                    : 'bg-[#0054A6]/[0.05] hover:bg-[#0054A6]/[0.11] dark:bg-sky-400/[0.08] dark:hover:bg-sky-400/[0.15] border-sky-200/60 dark:border-sky-800/50 text-[#0054A6]/85 dark:text-sky-300/90'
                 }`}
               >
-                <Layers className="w-[18px] h-[18px] stroke-[2]" />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="3.5" y="3.5" width="17" height="17" rx="5" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M9.5 16.5V7.8H13.2C14.95 7.8 16.1 8.85 16.1 10.45C16.1 12.05 14.95 13.1 13.2 13.1H9.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </motion.button>
 
-              {/* RMS Icon */}
+              {/* RMS Robot Icon — Crisp Duotone Autonomous Patrol Rover */}
               <motion.button
                 type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={() => {
                   setLeftPanelTab('robots');
                   setZonesPanelCollapsed(false);
                 }}
-                title="RMS"
+                title="RMS · Patrol Robots"
                 className={`w-10 h-10 rounded-[14px] border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                   leftPanelTab === 'robots'
-                    ? 'bg-gradient-to-br from-[#0F2942] via-[#0054A6] to-[#0284C7] border-sky-400/50 text-white shadow-sm shadow-[#0054A6]/20'
-                    : 'bg-white/90 hover:bg-white dark:bg-slate-800/90 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:text-[#0054A6] dark:hover:text-sky-300 shadow-2xs'
+                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-700 dark:bg-emerald-400/20 dark:border-emerald-400/50 dark:text-emerald-300 ring-2 ring-emerald-500/15'
+                    : 'bg-emerald-500/[0.05] hover:bg-emerald-500/[0.11] dark:bg-emerald-400/[0.08] dark:hover:bg-emerald-400/[0.15] border-emerald-200/60 dark:border-emerald-800/50 text-emerald-700/85 dark:text-emerald-300/90'
                 }`}
               >
-                <BatteryCharging className="w-[18px] h-[18px] stroke-[2]" />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="4.2" r="1.6" fill="currentColor" />
+                  <path d="M12 5.8V8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                  <rect x="4.5" y="8" width="15" height="10.5" rx="3.8" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="1.8" />
+                  <circle cx="9.2" cy="13.2" r="1.4" fill="currentColor" />
+                  <circle cx="14.8" cy="13.2" r="1.4" fill="currentColor" />
+                  <path d="M8.5 20.5H15.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
               </motion.button>
 
-              {/* Violations Icon */}
+              {/* Violations Icon — Crisp Duotone Enforcement Shield + Live Pulse Dot */}
               <motion.button
                 type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={() => {
                   setLeftPanelTab('zones');
                   setStatusFilter('violation');
@@ -1042,15 +1071,28 @@ export function DigitalTwinView({
                 })}
                 className={`relative w-10 h-10 rounded-[14px] border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                   statusFilter === 'violation' || statusFilter === 'awaiting_review'
-                    ? 'bg-gradient-to-br from-[#E11D48] to-[#BE123C] border-rose-400/50 text-white shadow-sm shadow-rose-500/20'
-                    : 'bg-white/90 hover:bg-white dark:bg-slate-800/90 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:text-[#E11D48] dark:hover:text-rose-400 shadow-2xs'
+                    ? 'bg-rose-500/15 border-rose-500/45 text-[#E11D48] dark:bg-rose-400/20 dark:border-rose-400/50 dark:text-rose-300 ring-2 ring-rose-500/15'
+                    : 'bg-rose-500/[0.05] hover:bg-rose-500/[0.11] dark:bg-rose-400/[0.08] dark:hover:bg-rose-400/[0.15] border-rose-200/60 dark:border-rose-800/50 text-[#E11D48]/85 dark:text-rose-300/90'
                 }`}
               >
-                <ShieldAlert className="w-[18px] h-[18px] stroke-[2]" />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M12 3.2L19 6.1V11.6C19 16.1 15.95 19.85 12 21C8.05 19.85 5 16.1 5 11.6V6.1L12 3.2Z"
+                    fill="currentColor"
+                    fillOpacity="0.16"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M12 8.6V12.6" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+                  <circle cx="12" cy="15.8" r="1.15" fill="currentColor" />
+                </svg>
                 {violationTickets.length > 0 &&
                   statusFilter !== 'violation' &&
                   statusFilter !== 'awaiting_review' && (
-                    <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-[#E11D48] ring-2 ring-white dark:ring-slate-800" />
+                    <span className="absolute -top-0.5 -end-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#E11D48] text-white font-mono text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-xs">
+                      {violationTickets.length > 99 ? '99+' : violationTickets.length}
+                    </span>
                   )}
               </motion.button>
             </motion.div>
@@ -1110,7 +1152,13 @@ export function DigitalTwinView({
                         : 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white'
                     }`}
                   >
-                    <BatteryCharging className="w-3 h-3" />
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle cx="12" cy="4.2" r="1.8" fill="currentColor" />
+                      <path d="M12 6V8.2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      <rect x="4.5" y="8.2" width="15" height="10.3" rx="3.8" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="2" />
+                      <circle cx="9.2" cy="13.3" r="1.5" fill="currentColor" />
+                      <circle cx="14.8" cy="13.3" r="1.5" fill="currentColor" />
+                    </svg>
                   </span>
                   <span className="text-[11px] font-bold whitespace-nowrap">
                     {pickLang(lang, { en: 'RMS', ar: 'RMS', ur: 'RMS', ru: 'RMS' })}
