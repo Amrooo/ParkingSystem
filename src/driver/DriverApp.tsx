@@ -1263,47 +1263,44 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   if (!signedIn) {
     const walkthroughSlides = [
       {
-        titleEn: 'Smart Parking & Live Bay Availability',
-        titleAr: 'المواقف الذكية وتوافر الأماكن الفوري',
+        titleLine1En: 'Effortless Smart Parking,',
+        titleLine2En: 'Every Time You Arrive',
+        titleLine1Ar: 'مواقف ذكية بكل سهولة،',
+        titleLine2Ar: 'لحظة وصولك لأي وجهة',
         descEn:
-          'Discover available parking areas on the live map, tap the blue P sign, and park effortlessly with instant bay guidance.',
+          'Discover live parking availability across the city, tap the blue P sign, and start your session in seconds.',
         descAr:
-          'استكشف مناطق المواقف المتاحة على الخريطة الحية، اضغط على علامة P الزرقاء وابدأ الوقوف فوراً.',
-        kickerEn: 'SAAED Smart Parking · Live Map',
-        kickerAr: 'مواقف ساعد الذكية · خريطة حية',
-        highlightsEn: ['Live Blue P Map', 'Instant Bay Guidance'],
-        highlightsAr: ['خريطة مواقف حية', 'توجيه فوري للموقف'],
-        carImg: '/assets/cars/neutral-sedan.webp',
+          'استكشف المواقف المتاحة حولك مباشرة على الخريطة الحية، اضغط على علامة P الزرقاء وابدأ وقوفك في ثوانٍ.',
+        carImg: '/assets/cars/neutral-sedan.webp?v=2',
+        bgImg: '/assets/walkthrough-bg-downtown.webp?v=1',
         carLabelEn: 'Smart Executive EV',
         carLabelAr: 'سيدان كهربائية ذكية',
       },
       {
-        titleEn: 'ParkPay Wallet, Auto Top-Up & Digital Permits',
-        titleAr: 'محفظة بارك باي، التعبئة التلقائية والتصاريح',
+        titleLine1En: 'Cashless ParkPay Wallet',
+        titleLine2En: '& Instant Digital Permits',
+        titleLine1Ar: 'محفظة بارك باي الرقمية',
+        titleLine2Ar: 'وتصاريح فورية بلا معاملات',
         descEn:
-          'Link your vehicles to ParkPay Wallet, enable Auto Top-Up, and manage residential permits, Family Safety Zone & exemptions.',
+          'Link your vehicles once, enable Auto Top-Up, and manage residential permits, exemptions, and Family Safety Zone.',
         descAr:
-          'اربط مركباتك بمحفظة بارك باي، فعّل التعبئة التلقائية، وأدر تصاريح السكان ونطاق أمان العائلة.',
-        kickerEn: 'Cashless Mobility · Smart Permits',
-        kickerAr: 'محفظة ذكية · تصاريح رقمية',
-        highlightsEn: ['Auto Top-Up Wallet', 'Permits & Family Zone'],
-        highlightsAr: ['تعبئة تلقائية', 'تصاريح وأمان العائلة'],
-        carImg: '/assets/cars/neutral-suv.webp',
+          'اربط مركباتك مرة واحدة، فعّل التعبئة التلقائية، وأدر التصاريح السكنية ونطاق أمان العائلة بكل سلاسة.',
+        carImg: '/assets/cars/neutral-suv.webp?v=2',
+        bgImg: '/assets/walkthrough-bg-marina.webp?v=1',
         carLabelEn: 'Family Smart SUV',
         carLabelAr: 'مركبة عائلية ذكية',
       },
       {
-        titleEn: 'Activities, Roadside Assistance & 24/7 Care',
-        titleAr: 'سجل الأنشطة، المساعدة على الطريق والدعم الفوري',
+        titleLine1En: '24/7 Roadside Care &',
+        titleLine2En: 'Complete Peace of Mind',
+        titleLine1Ar: 'مساعدة فورية على الطريق',
+        titleLine2Ar: 'وراحة بال على مدار الساعة',
         descEn:
-          'Track parking sessions and digital receipts, request roadside towing assistance, or settle citations in one tap.',
+          'Pin your parked car location, request roadside assistance anytime, and track receipts or citations in one tap.',
         descAr:
-          'تابع جلسات الوقوف والإيصالات الرقمية، اطلب المساعدة على الطريق، أو سدد المخالفات بضغطة واحدة.',
-        kickerEn: 'UAE PASS & SMS Verified · 24/7',
-        kickerAr: 'دخول عبر الهوية الرقمية أو الرسائل القصيرة',
-        highlightsEn: ['Roadside & Find Car', '1-Tap Receipts & Fines'],
-        highlightsAr: ['مساعدة الطريق وموقع المركبة', 'إيصالات ومخالفات فورية'],
-        carImg: '/assets/cars/neutral-coupe.webp',
+          'احفظ موقع مركبتك بدقة، اطلب مساعدة الطريق في أي وقت، وتابع إيصالاتك ومخالفاتك بضغطة واحدة.',
+        carImg: '/assets/cars/neutral-coupe.webp?v=2',
+        bgImg: '/assets/walkthrough-bg-downtown.webp?v=1',
         carLabelEn: 'Grand Tourer Coupe',
         carLabelAr: 'كوبيه كهربائية حديثة',
       },
@@ -1389,28 +1386,32 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       }
     };
 
-    // Shared Full-Screen Admin Portal Login Hero Backdrop
+    // Full-Screen Animated UAE Street-Parking Skyline Backdrop (Crossfades Downtown & Marina Photography)
+    const activeBgSrc =
+      walkthroughStep < 3
+        ? walkthroughSlides[walkthroughStep].bgImg
+        : '/assets/walkthrough-bg-marina.webp?v=1';
+
     const renderAdminHeroBackdrop = () => (
-      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden">
-        <ResilientImage
-          src={heroParkingBanner}
-          alt="SAAED Smart Parking Waterfront Promenade"
-          className="w-full h-full object-cover object-center scale-105"
-        />
+      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-[#07111F]">
+        <AnimatePresence mode="sync">
+          <motion.img
+            key={activeBgSrc}
+            src={activeBgSrc}
+            alt="UAE Smart Street Parking Skyline"
+            initial={{ opacity: 0, scale: 1.06 }}
+            animate={{ opacity: 1, scale: 1.01 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.75, ease: 'easeOut' }}
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+        </AnimatePresence>
+        {/* Subtle Cinematic Vignette so Skyline, Palms & Street Bays Shine Vividly While Slogan & Cars Pop */}
         <div
           className="absolute inset-0"
           style={{
-            background: darkMode
-              ? 'linear-gradient(135deg, rgba(6,15,28,0.88) 0%, rgba(10,27,48,0.80) 50%, rgba(0,64,128,0.68) 100%)'
-              : 'linear-gradient(115deg, rgba(255,255,255,0.92) 0%, rgba(240,247,255,0.84) 46%, rgba(0,84,166,0.48) 100%)',
-          }}
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background: darkMode
-              ? 'radial-gradient(circle at 50% 42%, rgba(14,165,233,0.14) 0%, rgba(4,10,20,0.62) 100%)'
-              : 'radial-gradient(circle at 50% 45%, rgba(255,255,255,0.45) 0%, rgba(15,41,66,0.32) 100%)',
+            background:
+              'linear-gradient(180deg, rgba(6,15,28,0.52) 0%, rgba(10,25,47,0.24) 44%, rgba(6,15,28,0.74) 100%)',
           }}
         />
       </div>
@@ -1418,7 +1419,6 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
     if (walkthroughStep < 3) {
       const slide = walkthroughSlides[walkthroughStep];
-      const highlights = isAr ? slide.highlightsAr : slide.highlightsEn;
       const slideOffset = (isAr ? -1 : 1) * walkthroughDir * 240;
 
       return (
@@ -1432,56 +1432,59 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         >
           {renderAdminHeroBackdrop()}
 
-          {/* Full-Screen Top Executive Bar */}
-          <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2.5 bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl px-3.5 py-1.5 rounded-2xl shadow-sm border border-white/90 dark:border-slate-700/80">
-              <SaaedLogo className="h-6 sm:h-7" />
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className="h-9 w-9 rounded-xl bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shadow-2xs"
-                aria-label="Toggle theme"
-              >
-                {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
-                className="h-9 px-3 rounded-xl bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 text-xs font-extrabold text-slate-800 dark:text-slate-100 cursor-pointer shadow-2xs"
-              >
-                {isAr ? 'EN' : 'العربية'}
-              </button>
-              <button
-                type="button"
-                onClick={() => goToSlide(3)}
-                className="h-9 px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold cursor-pointer shadow-sm"
-              >
-                {isAr ? 'تخطي' : 'Skip'}
-              </button>
-            </div>
+          {/* Minimal Top Floating Controls (No Logo Box in Corner) */}
+          <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-1 flex items-center justify-end gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="h-9 w-9 rounded-xl bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl border border-white/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shadow-2xs transition-transform active:scale-95"
+              aria-label="Toggle theme"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
+              className="h-9 px-3 rounded-xl bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl border border-white/80 dark:border-slate-700/80 text-xs font-extrabold text-slate-800 dark:text-slate-100 cursor-pointer shadow-2xs transition-transform active:scale-95"
+            >
+              {isAr ? 'EN' : 'العربية'}
+            </button>
+            <button
+              type="button"
+              onClick={() => goToSlide(3)}
+              className="h-9 px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold cursor-pointer shadow-sm transition-transform active:scale-95"
+            >
+              {isAr ? 'تخطي' : 'Skip'}
+            </button>
           </header>
 
-          {/* Full-Screen Center Stage: Real Neutral-Brand Cars Sliding Smoothly */}
+          {/* Full-Screen Center Stage: Centered SAAED Parking Logo & Slogan (No White BG) Above Sliding Neutral Real Vehicles */}
           <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-8 min-h-0">
+            {/* Centered Transparent SAAED Smart Parking Logo & Slogan Directly Above Vehicle */}
             <motion.div
-              key={`kicker-${walkthroughStep}`}
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/82 dark:bg-slate-900/80 backdrop-blur-md border border-white/90 dark:border-sky-400/25 text-[#0054A6] dark:text-sky-300 text-[11px] font-extrabold tracking-wide shadow-xs mb-3"
+              initial={{ opacity: 0, y: -14, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+              className="mb-1.5 sm:mb-3 flex flex-col items-center"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{isAr ? slide.kickerAr : slide.kickerEn}</span>
+              <motion.img
+                src="/assets/saaed-parking-slogan-dark.webp?v=1"
+                alt="SAAED PARKING · ساعد للمواقف الذكية"
+                animate={{ y: [0, -2.5, 0] }}
+                transition={{ duration: 4.6, repeat: Infinity, ease: 'easeInOut' }}
+                className="h-[120px] sm:h-[150px] w-auto object-contain drop-shadow-[0_10px_26px_rgba(0,0,0,0.45)] select-none pointer-events-none"
+                draggable={false}
+              />
             </motion.div>
 
-            {/* Sliding Neutral Real Car Stage */}
-            <div className="relative w-full max-w-2xl h-[195px] sm:h-[265px] flex items-center justify-center">
-              {/* Realistic Ground Contact Shadow */}
-              <div
+            {/* Sliding Neutral Real Car Stage with Smart Natural Ground Shadow */}
+            <div className="relative w-full max-w-2xl h-[168px] sm:h-[225px] flex items-center justify-center">
+              {/* Smart Natural Soft Ambient Ground Contact Shadow (Zero White Halo in Light or Dark Mode) */}
+              <motion.div
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 w-[76%] max-w-[470px] h-7 rounded-full bg-[#0B2239]/30 dark:bg-black/55 blur-xl"
+                animate={{ scaleX: [1, 1.03, 1], opacity: [0.34, 0.42, 0.34] }}
+                transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+                className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 w-[72%] max-w-[440px] h-5 rounded-full bg-black/45 dark:bg-black/75 blur-xl"
               />
 
               <AnimatePresence mode="wait" custom={slideOffset}>
@@ -1489,14 +1492,16 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   key={`real-car-${walkthroughStep}`}
                   initial={{ opacity: 0, x: slideOffset, scale: 0.92 }}
                   animate={{ opacity: 1, x: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: -slideOffset, scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 210, damping: 24, mass: 0.9 }}
+                  exit={{ opacity: 0, x: -slideOffset, scale: 0.93 }}
+                  transition={{ type: 'spring', stiffness: 200, damping: 24, mass: 0.9 }}
                   className="relative z-10 w-full h-full flex items-center justify-center px-2"
                 >
-                  <img
+                  <motion.img
                     src={slide.carImg}
                     alt={isAr ? slide.carLabelAr : slide.carLabelEn}
-                    className="max-h-full max-w-[92%] sm:max-w-[520px] w-auto h-auto object-contain drop-shadow-[0_20px_28px_rgba(11,34,57,0.32)] select-none pointer-events-none"
+                    animate={{ y: [0, -3.5, 0] }}
+                    transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+                    className="max-h-full max-w-[92%] sm:max-w-[520px] w-auto h-auto object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.28)] select-none pointer-events-none"
                     draggable={false}
                   />
                 </motion.div>
@@ -1505,7 +1510,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
             {/* Slide Progress Indicators */}
             <div className="flex items-center justify-center gap-2 mt-2">
-              {walkthroughSlides.map((s, idx) => (
+              {walkthroughSlides.map((_, idx) => (
                 <button
                   key={idx}
                   type="button"
@@ -1513,37 +1518,37 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   aria-label={`Slide ${idx + 1}`}
                   className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
                     walkthroughStep === idx
-                      ? 'w-9 bg-[#0054A6] dark:bg-sky-400 shadow-xs'
-                      : 'w-2.5 bg-slate-900/25 dark:bg-white/30 hover:bg-slate-900/40'
+                      ? 'w-9 bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.65)]'
+                      : 'w-2.5 bg-white/40 hover:bg-white/65'
                   }`}
                 />
               ))}
             </div>
           </main>
 
-          {/* Bottom Frosted Glass Story & Navigation Sheet */}
+          {/* Bottom Animated Frosted Glass Story & Navigation Sheet */}
           <footer className="relative z-10 w-full max-w-xl mx-auto px-4 pb-5 sm:pb-7 pt-2 shrink-0">
             <div className="rounded-[28px] bg-white/86 dark:bg-slate-900/86 backdrop-blur-2xl border border-white/95 dark:border-slate-700/80 shadow-[0_20px_50px_rgba(11,34,57,0.18)] p-5 sm:p-6 space-y-4 text-center">
-              <div className="space-y-1.5">
-                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white leading-snug text-balance">
-                  {isAr ? slide.titleAr : slide.titleEn}
-                </h1>
-                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto">
-                  {isAr ? slide.descAr : slide.descEn}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-bold text-[#0F2942] dark:text-sky-200">
-                {highlights.map((item) => (
-                  <span
-                    key={item}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0054A6]/10 dark:bg-sky-500/15 border border-[#0054A6]/15 dark:border-sky-400/20"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400" />
-                    <span>{item}</span>
-                  </span>
-                ))}
-              </div>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={`text-${walkthroughStep}`}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                  className="space-y-2"
+                >
+                  <h1 className="text-xl sm:text-[25px] font-extrabold tracking-tight text-[#0F2942] dark:text-white leading-[1.22]">
+                    <span className="block">{isAr ? slide.titleLine1Ar : slide.titleLine1En}</span>
+                    <span className="block bg-gradient-to-r from-[#0054A6] to-[#0284C7] dark:from-sky-300 dark:to-sky-400 bg-clip-text text-transparent">
+                      {isAr ? slide.titleLine2Ar : slide.titleLine2En}
+                    </span>
+                  </h1>
+                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto">
+                    {isAr ? slide.descAr : slide.descEn}
+                  </p>
+                </motion.div>
+              </AnimatePresence>
 
               <div className="flex items-center gap-2.5 pt-0.5">
                 {walkthroughStep > 0 && (
@@ -1559,6 +1564,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
                 <motion.button
                   type="button"
+                  whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.98 }}
                   onClick={() => {
                     if (walkthroughStep < 2) {
@@ -1672,10 +1678,15 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             animate={{ opacity: 1, y: 0 }}
             className="w-full max-w-md rounded-[30px] bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl border border-white/95 dark:border-slate-700/80 shadow-[0_24px_60px_rgba(11,34,57,0.22)] p-5 sm:p-6 space-y-4"
           >
-            {/* Brand Header */}
-            <div className="text-center space-y-2">
-              <div className="inline-flex items-center justify-center px-4 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 shadow-2xs mx-auto">
-                <SaaedLogo className="h-7" />
+            {/* Centered SAAED Parking Logo & Slogan Header (No White Box Behind Logo) */}
+            <div className="text-center space-y-1.5">
+              <div className="flex justify-center">
+                <img
+                  src={darkMode ? '/assets/saaed-parking-slogan-dark.webp?v=1' : '/assets/saaed-parking-slogan.webp?v=1'}
+                  alt="SAAED PARKING · ساعد للمواقف الذكية"
+                  className="h-[88px] sm:h-[102px] w-auto object-contain select-none pointer-events-none"
+                  draggable={false}
+                />
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">
@@ -1689,11 +1700,11 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               </div>
             </div>
 
-            {/* 1. Primary Option: Sign in with UAE PASS */}
+            {/* 1. Official UAE PASS Button (Follows Official UAE PASS Design Guidelines: White Outline + Tricolor Biometric Fingerprint Mark) */}
             <motion.button
               type="button"
               whileHover={{ scale: 1.01 }}
-              whileTap={{ scale: 0.98 }}
+              whileTap={{ scale: 0.985 }}
               disabled={otpBusy}
               onClick={async () => {
                 setLoginError(null);
@@ -1701,12 +1712,56 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 setSignedIn(true);
                 loadDriverData(activeDriverId);
               }}
-              className="w-full min-h-[52px] px-5 rounded-2xl bg-slate-950 hover:bg-slate-900 dark:bg-white dark:text-slate-950 text-white font-extrabold text-sm flex items-center justify-center gap-3 cursor-pointer shadow-lg shadow-slate-950/15 transition-all disabled:opacity-50"
+              className="w-full min-h-[52px] px-5 rounded-full bg-white hover:bg-neutral-50 text-black border-[1.5px] border-black shadow-sm flex items-center justify-center gap-3 cursor-pointer transition-all disabled:opacity-50"
             >
-              <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
+              {/* Authentic Official UAE PASS Multi-Color Fingerprint Emblem SVG (Black + UAE Green #00843D + UAE Red #EF3340) */}
+              <svg viewBox="0 0 32 32" fill="none" className="w-6 h-6 shrink-0" aria-hidden="true">
+                <path
+                  d="M7.5 14.5C7.5 9.8 11.3 6 16 6C18.5 6 20.8 7.1 22.3 8.8"
+                  stroke="#00843D"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M23.8 11.4C24.3 12.6 24.5 13.9 24.5 15.3V21.5"
+                  stroke="#000000"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M10.7 15.2C10.7 12.3 13.1 9.9 16 9.9C18.9 9.9 21.3 12.3 21.3 15.2V23.5"
+                  stroke="#000000"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M7.5 18.2V22.2"
+                  stroke="#000000"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M13.9 15.6C13.9 14.4 14.8 13.5 16 13.5C17.2 13.5 18.1 14.4 18.1 15.6V25.5"
+                  stroke="#EF3340"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M10.7 19.2V24.8"
+                  stroke="#00843D"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M16 17.5V26.2"
+                  stroke="#000000"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span className="text-[15px] font-bold tracking-tight text-black">
+                {isAr ? 'تسجيل الدخول بالهوية الرقمية' : 'Sign in with UAE PASS'}
               </span>
-              <span>{isAr ? 'الدخول عبر الهوية الرقمية UAE PASS' : 'Sign in with UAE PASS'}</span>
             </motion.button>
 
             {/* Clean OR Divider */}
