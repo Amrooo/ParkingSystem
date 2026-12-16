@@ -598,10 +598,10 @@ export default function App() {
     },
     {
       id: 'gis_areas',
-      label: pickLang(lang, { en: 'GIS Areas & Cameras', ar: 'مناطق GIS والكاميرات' }),
+      label: pickLang(lang, { en: 'Entity GIS Areas', ar: 'مناطق GIS الواردة' }),
       breadcrumb: pickLang(lang, {
-        en: 'Entity GIS Areas Activation & Site Cameras (VMS)',
-        ar: 'تفعيل مناطق GIS الواردة وإدارة كاميرات المواقع',
+        en: 'Entity GIS Areas Activation',
+        ar: 'تفعيل مناطق GIS الواردة',
       }),
       icon: Layers,
     },

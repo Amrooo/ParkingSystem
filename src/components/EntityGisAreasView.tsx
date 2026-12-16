@@ -10,18 +10,13 @@ import {
   FileCode2,
   Layers,
   MapPin,
-  Play,
   Plus,
-  Radio,
   Satellite,
   ShieldCheck,
-  Trash2,
   Upload,
-  Video,
   X,
 } from 'lucide-react';
 import type {
-  CameraUnit,
   IncomingGisArea,
   ParkingHubState,
   ParkingSpace,
@@ -215,7 +210,7 @@ function GisAreaLeafletPreviewMap({
 }
 
 /* ============================================================================
- * Main View: Entity GIS Areas Activation & Site Cameras (VMS)
+ * Main View: Entity GIS Areas Activation
  * ============================================================================ */
 export function EntityGisAreasView({
   state,
@@ -224,7 +219,6 @@ export function EntityGisAreasView({
   onLocateZone,
 }: EntityGisAreasViewProps) {
   const isAr = lang === 'ar';
-  const [activeSubTab, setActiveSubTab] = useState<'incoming' | 'cameras'>('incoming');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending_activation' | 'activated' | 'rejected'>('all');
   const [showApiSpec, setShowApiSpec] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -240,18 +234,6 @@ export function EntityGisAreasView({
   const [selectedConfigByArea, setSelectedConfigByArea] = useState<Record<string, string>>({});
   const [selectedEntityByArea, setSelectedEntityByArea] = useState<Record<string, string>>({});
 
-  // Per-parking-area Site Camera integration state
-  const [selectedZoneForCameras, setSelectedZoneForCameras] = useState<string>(state.zones[0]?.id || '');
-  const [showAddCamForm, setShowAddCamForm] = useState(false);
-  const [camName, setCamName] = useState('');
-  const [camKind, setCamKind] = useState<CameraUnit['kind']>('Fixed ANPR');
-  const [camProtocol, setCamProtocol] = useState<'RTSP' | 'HLS' | 'WebRTC' | 'HTTP-MJPEG'>('RTSP');
-  const [camStreamUrl, setCamStreamUrl] = useState('');
-  const [camVendor, setCamVendor] = useState('Axis / Hikvision VMS');
-  const [camResolution, setCamResolution] = useState('3840x2160 (4K)');
-  const [camAnprEnabled, setCamAnprEnabled] = useState(true);
-  const [liveStreamCam, setLiveStreamCam] = useState<CameraUnit | null>(null);
-
   const gpkgInputRef = useRef<HTMLInputElement | null>(null);
 
   const incomingAreas = state.incomingGisAreas || [];
@@ -265,13 +247,6 @@ export function EntityGisAreasView({
   const previewArea = useMemo(
     () => incomingAreas.find((a) => a.id === previewAreaId) || null,
     [incomingAreas, previewAreaId]
-  );
-
-  const activeZoneId = selectedZoneForCameras || state.zones[0]?.id || '';
-  const activeZone = state.zones.find((z) => z.id === activeZoneId) || state.zones[0];
-  const zoneCameras = useMemo(
-    () => state.cameras.filter((c) => c.zoneId === activeZoneId),
-    [state.cameras, activeZoneId]
   );
 
   const openPreviewModal = (area: IncomingGisArea) => {
@@ -461,54 +436,6 @@ export function EntityGisAreasView({
     }
   };
 
-  const handleAddSiteCamera = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeZoneId) return;
-    setBusyId('add-cam');
-    setBanner(null);
-    try {
-      const res = await authFetch(`/api/hub/zones/${encodeURIComponent(activeZoneId)}/cameras`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: camName.trim() || `${activeZone?.name || activeZoneId} · Site Cam`,
-          kind: camKind,
-          streamProtocol: camProtocol,
-          streamUrl: camStreamUrl.trim() || undefined,
-          vendor: camVendor.trim() || 'Axis / Hikvision VMS',
-          resolution: camResolution,
-          anprEnabled: camAnprEnabled,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to add camera');
-      setCamName('');
-      setCamStreamUrl('');
-      setShowAddCamForm(false);
-      await onRefreshState();
-      setBanner({
-        tone: 'ok',
-        text: isAr
-          ? `تم ربط الكاميرا "${json.camera.name}" بالبث المباشر داخل ${activeZone?.name}.`
-          : `Integrated camera "${json.camera.name}" (${json.camera.streamProtocol}) into ${activeZone?.name}.`,
-      });
-    } catch (err) {
-      setBanner({ tone: 'err', text: err instanceof Error ? err.message : 'Failed to integrate camera' });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDeleteCamera = async (camId: string) => {
-    setBusyId(`del-${camId}`);
-    try {
-      await authFetch(`/api/hub/cameras/${encodeURIComponent(camId)}`, { method: 'DELETE' });
-      await onRefreshState();
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className="space-y-4">
       {/* Hidden Real .gpkg File Input */}
@@ -530,52 +457,27 @@ export function EntityGisAreasView({
             <div>
               <h1 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
                 {pickLang(lang, {
-                  en: 'Entity GIS Areas Activation & Site Cameras (VMS)',
-                  ar: 'تفعيل مناطق GIS الواردة وإدارة كاميرات المواقع (VMS)',
+                  en: 'Entity GIS Areas Activation',
+                  ar: 'تفعيل مناطق GIS الواردة',
                 })}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {pickLang(lang, {
-                  en: 'Inspect LiDAR-scanned .gpkg layers & slots on the map before approving, assign Fines & Rules Templates, and manage site live cameras.',
-                  ar: 'استعرض ملفات .gpkg وطبقات المسح بالليدار والمواقف على الخريطة قبل الاعتماد، واختر قالب الغرامات وأدر كاميرات المواقع.',
+                  en: 'Inspect LiDAR-scanned .gpkg layers & slots on the map before approving and assign Fines & Rules Templates.',
+                  ar: 'استعرض ملفات .gpkg وطبقات المسح بالليدار والمواقف على الخريطة قبل الاعتماد واختر قالب الغرامات والقواعد.',
                 })}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('incoming')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
-                activeSubTab === 'incoming'
-                  ? 'bg-white dark:bg-slate-900 text-[#0054A6] dark:text-sky-300 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>{isAr ? 'مناطق GIS الواردة' : 'Incoming GIS Areas'}</span>
-              {pendingCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-mono">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('cameras')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
-                activeSubTab === 'cameras'
-                  ? 'bg-white dark:bg-slate-900 text-[#0054A6] dark:text-sky-300 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>{isAr ? 'كاميرات المواقع (VMS)' : 'Site Cameras (VMS)'}</span>
-              <span className="px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-mono">
-                {state.cameras.length}
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs font-extrabold text-[#0054A6] dark:text-sky-300">
+            <Layers className="w-3.5 h-3.5" />
+            <span>{isAr ? 'مناطق GIS الواردة' : 'Incoming GIS Areas'}</span>
+            {pendingCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-mono">
+                {pendingCount}
               </span>
-            </button>
+            )}
           </div>
         </div>
 
@@ -595,9 +497,8 @@ export function EntityGisAreasView({
         )}
       </div>
 
-      {/* ===================== SUB-TAB 1: SIMPLE CLEAN GRID OF INCOMING GIS / GPKG AREAS ===================== */}
-      {activeSubTab === 'incoming' && (
-        <div className="space-y-4">
+      {/* ===================== SIMPLE CLEAN GRID OF INCOMING GIS / GPKG AREAS ===================== */}
+      <div className="space-y-4">
           {/* Action & Filter Toolbar */}
           <div className="rounded-2xl bg-white/85 dark:bg-slate-900/85 border border-slate-200/80 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -792,241 +693,7 @@ export function EntityGisAreasView({
               })}
             </div>
           )}
-        </div>
-      )}
-
-      {/* ===================== SUB-TAB 2: PER-PARKING-AREA SITE CAMERAS (VMS) ===================== */}
-      {activeSubTab === 'cameras' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-4 space-y-2">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 px-1">
-              {isAr ? 'اختر منطقة المواقف' : 'Select Parking Area'}
-            </div>
-            {state.zones.map((z) => {
-              const count = state.cameras.filter((c) => c.zoneId === z.id).length;
-              const active = z.id === activeZoneId;
-              return (
-                <button
-                  key={z.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedZoneForCameras(z.id);
-                    setShowAddCamForm(false);
-                  }}
-                  className={`w-full text-start p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                    active
-                      ? 'bg-[#0054A6] text-white border-[#0054A6] shadow-sm'
-                      : 'bg-white/90 dark:bg-slate-900/90 border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-100 hover:border-sky-300'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold truncate">{z.name}</div>
-                    <div className={`text-[10.5px] font-mono ${active ? 'text-sky-100' : 'text-slate-500'}`}>
-                      {z.code} · {z.areaName || z.entityName || 'Active Site'}
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold ${
-                      active ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    {count} {isAr ? 'كاميرا' : 'cams'}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="lg:col-span-8 space-y-4">
-            <div className="rounded-3xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Video className="w-4 h-4 text-[#0054A6]" />
-                    <span>{activeZone?.name || activeZoneId} — {isAr ? 'نظام إدارة الكاميرات والبث المباشر' : 'Site Cameras & Live Stream VMS'}</span>
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {isAr
-                      ? 'ربط كاميرات الموقع عبر RTSP / HLS / WebRTC مع دعم البث المباشر وقراءة اللوحات ANPR.'
-                      : 'Integrate site cameras via RTSP, HLS, WebRTC, or HTTP-MJPEG with live stream HUD and ANPR.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAddCamForm((v) => !v)}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إضافة وربط كاميرا' : 'Integrate Site Camera'}</span>
-                </button>
-              </div>
-
-              {showAddCamForm && (
-                <form
-                  onSubmit={handleAddSiteCamera}
-                  className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 space-y-3"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        {isAr ? 'اسم الكاميرا' : 'Camera Name'}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={camName}
-                        onChange={(e) => setCamName(e.target.value)}
-                        placeholder="e.g. Gate A Entry ANPR Cam"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        {isAr ? 'نوع الكاميرا' : 'Camera Type'}
-                      </label>
-                      <select
-                        value={camKind}
-                        onChange={(e) => setCamKind(e.target.value as CameraUnit['kind'])}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                      >
-                        <option value="Fixed ANPR">Fixed ANPR</option>
-                        <option value="Overhead Occupancy">Overhead Occupancy</option>
-                        <option value="PTZ Patrol">PTZ Patrol</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        {isAr ? 'بروتوكول البث' : 'Stream Protocol'}
-                      </label>
-                      <select
-                        value={camProtocol}
-                        onChange={(e) => setCamProtocol(e.target.value as 'RTSP' | 'HLS' | 'WebRTC' | 'HTTP-MJPEG')}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
-                      >
-                        <option value="RTSP">RTSP</option>
-                        <option value="HLS">HLS (.m3u8)</option>
-                        <option value="WebRTC">WebRTC</option>
-                        <option value="HTTP-MJPEG">HTTP-MJPEG</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        {isAr ? 'الدقة والشركة المصنعة' : 'Resolution & Vendor'}
-                      </label>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="text"
-                          value={camResolution}
-                          onChange={(e) => setCamResolution(e.target.value)}
-                          className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]"
-                        />
-                        <input
-                          type="text"
-                          value={camVendor}
-                          onChange={(e) => setCamVendor(e.target.value)}
-                          className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      {isAr ? 'رابط البث المباشر (Stream URL)' : 'Live Stream Endpoint URL'}
-                    </label>
-                    <input
-                      type="text"
-                      value={camStreamUrl}
-                      onChange={(e) => setCamStreamUrl(e.target.value)}
-                      placeholder={`rtsp://vms.saaed.ae:554/sites/${activeZoneId.toLowerCase()}/cam-02`}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={camAnprEnabled}
-                        onChange={(e) => setCamAnprEnabled(e.target.checked)}
-                        className="rounded"
-                      />
-                      <span>{isAr ? 'تفعيل قراءة اللوحات ANPR تلقائياً' : 'Enable Automated ANPR Plate Reading'}</span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowAddCamForm(false)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer"
-                      >
-                        {isAr ? 'إلغاء' : 'Cancel'}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={busyId === 'add-cam'}
-                        className="px-4 py-1.5 rounded-xl bg-[#0054A6] text-white text-xs font-extrabold cursor-pointer"
-                      >
-                        {isAr ? 'حفظ وربط البث' : 'Save & Connect Stream'}
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {zoneCameras.map((cam) => (
-                  <div
-                    key={cam.id}
-                    className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 overflow-hidden"
-                  >
-                    <div className="relative h-36 bg-slate-900">
-                      <img src={cam.feedImage} alt={cam.name} className="w-full h-full object-cover opacity-85" />
-                      <div className="absolute top-2 start-2 flex items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[9.5px] font-extrabold inline-flex items-center gap-1">
-                          <Radio className="w-2.5 h-2.5 animate-pulse" /> LIVE
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-slate-950/75 text-sky-200 text-[9.5px] font-mono font-bold">
-                          {cam.streamProtocol || 'RTSP'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setLiveStreamCam(cam)}
-                        className="absolute bottom-2 end-2 px-2.5 py-1.5 rounded-xl bg-white/95 text-slate-900 text-[10.5px] font-extrabold inline-flex items-center gap-1 shadow cursor-pointer hover:bg-emerald-500 hover:text-white transition-colors"
-                      >
-                        <Play className="w-3 h-3" />
-                        <span>{isAr ? 'فتح البث المباشر' : 'Open Live Stream'}</span>
-                      </button>
-                    </div>
-                    <div className="p-3 space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{cam.name}</div>
-                          <div className="text-[10px] font-mono text-slate-500 truncate">
-                            {cam.streamUrl || `rtsp://vms.saaed.ae:554/live/${cam.id}`}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCamera(cam.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          title={isAr ? 'إزالة الكاميرا' : 'Remove camera'}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between text-[10px] text-slate-500">
-                        <span>{cam.kind} · {cam.resolution || '4K'}</span>
-                        <span className={cam.anprEnabled ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-                          {cam.anprEnabled ? 'ANPR Active' : 'Video Only'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      </div>
 
       {/* ===================== INTERACTIVE GIS MAP & LAYERS PREVIEW POPUP (BEFORE APPROVAL) ===================== */}
       {previewArea &&
@@ -1326,49 +993,6 @@ export function EntityGisAreasView({
                       </button>
                     ) : null}
                   </div>
-                </div>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Live Stream HUD Modal */}
-      {liveStreamCam &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[1300] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setLiveStreamCam(null)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl rounded-3xl bg-slate-950 border border-slate-800 overflow-hidden shadow-2xl text-white"
-            >
-              <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-sm font-extrabold">{liveStreamCam.name}</span>
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-sky-300 font-mono text-[10px]">
-                    {liveStreamCam.streamProtocol || 'RTSP'} · {liveStreamCam.fps} FPS
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setLiveStreamCam(null)}
-                  className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="relative aspect-video bg-black">
-                <img src={liveStreamCam.feedImage} alt={liveStreamCam.name} className="w-full h-full object-cover" />
-                <div className="absolute bottom-3 start-3 end-3 px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                  <span className="text-emerald-300 truncate">
-                    {liveStreamCam.streamUrl || `rtsp://vms.saaed.ae:554/live/${liveStreamCam.id}`}
-                  </span>
-                  <span className="text-slate-300">
-                    {liveStreamCam.resolution || '3840x2160'} · {liveStreamCam.bitrateKbps} kbps
-                  </span>
                 </div>
               </div>
             </div>

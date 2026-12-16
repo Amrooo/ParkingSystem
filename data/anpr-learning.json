@@ -1,5 +1,31 @@
 [
   {
+    "id": "LRN-1797401136920-134",
+    "rawPlate": "DXB D 3307",
+    "finalPlate": "DXB D 3307",
+    "emirate": "DXB",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-16T06:05:36.920Z"
+  },
+  {
+    "id": "LRN-1797400503657-446",
+    "rawPlate": "RAK M 88041",
+    "finalPlate": "RAK M 88041",
+    "emirate": "RAK",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.99,
+    "source": "case_review",
+    "actor": "Amro Ahmed",
+    "caseId": "CASE-NP-1050",
+    "imageUrl": "",
+    "createdAt": "2026-12-16T05:55:03.657Z"
+  },
+  {
     "id": "LRN-1797331884264-537",
     "rawPlate": "AJM B 70234",
     "finalPlate": "AJM B 70234",

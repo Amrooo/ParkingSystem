@@ -1272,7 +1272,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         descAr:
           'استكشف المواقف المتاحة حولك مباشرة على الخريطة الحية، اضغط على علامة P الزرقاء وابدأ وقوفك في ثوانٍ.',
         carImg: '/assets/cars/neutral-sedan.webp?v=2',
-        bgImg: '/assets/walkthrough-bg-downtown.webp?v=1',
+        bgImg: heroParkingBanner,
+        isDaylightBg: true,
         carLabelEn: 'Smart Executive EV',
         carLabelAr: 'سيدان كهربائية ذكية',
       },
@@ -1286,7 +1287,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         descAr:
           'اربط مركباتك مرة واحدة، فعّل التعبئة التلقائية، وأدر التصاريح السكنية ونطاق أمان العائلة بكل سلاسة.',
         carImg: '/assets/cars/neutral-suv.webp?v=2',
-        bgImg: '/assets/walkthrough-bg-marina.webp?v=1',
+        bgImg: '/assets/walkthrough-bg-downtown.webp?v=1',
+        isDaylightBg: false,
         carLabelEn: 'Family Smart SUV',
         carLabelAr: 'مركبة عائلية ذكية',
       },
@@ -1300,7 +1302,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         descAr:
           'احفظ موقع مركبتك بدقة، اطلب مساعدة الطريق في أي وقت، وتابع إيصالاتك ومخالفاتك بضغطة واحدة.',
         carImg: '/assets/cars/neutral-coupe.webp?v=2',
-        bgImg: '/assets/walkthrough-bg-downtown.webp?v=1',
+        bgImg: '/assets/walkthrough-bg-marina.webp?v=1',
+        isDaylightBg: false,
         carLabelEn: 'Grand Tourer Coupe',
         carLabelAr: 'كوبيه كهربائية حديثة',
       },
@@ -1386,11 +1389,13 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       }
     };
 
-    // Full-Screen Animated UAE Street-Parking Skyline Backdrop (Crossfades Downtown & Marina Photography)
+    // Full-Screen Animated Backdrop (Combines Main Login Smart Parking Hero BG + Downtown & Marina Street-Parking BGs)
     const activeBgSrc =
       walkthroughStep < 3
         ? walkthroughSlides[walkthroughStep].bgImg
-        : '/assets/walkthrough-bg-marina.webp?v=1';
+        : heroParkingBanner;
+    const isDaylightHeroBg =
+      walkthroughStep < 3 ? walkthroughSlides[walkthroughStep].isDaylightBg : true;
 
     const renderAdminHeroBackdrop = () => (
       <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-[#07111F]">
@@ -1406,12 +1411,14 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             className="absolute inset-0 w-full h-full object-cover object-center"
           />
         </AnimatePresence>
-        {/* Subtle Cinematic Vignette so Skyline, Palms & Street Bays Shine Vividly While Slogan & Cars Pop */}
+        {/* Adaptive Vignette: Crisp Coastal Daylight Gradient on Login Hero BG, Cinematic Evening Vignette on Night/Twilight Skyline BGs */}
         <div
-          className="absolute inset-0"
+          className="absolute inset-0 transition-all duration-700"
           style={{
             background:
-              'linear-gradient(180deg, rgba(6,15,28,0.52) 0%, rgba(10,25,47,0.24) 44%, rgba(6,15,28,0.74) 100%)',
+              isDaylightHeroBg && !darkMode
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(240,247,255,0.18) 44%, rgba(6,15,28,0.62) 100%)'
+                : 'linear-gradient(180deg, rgba(6,15,28,0.52) 0%, rgba(10,25,47,0.24) 44%, rgba(6,15,28,0.74) 100%)',
           }}
         />
       </div>
@@ -1468,11 +1475,19 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               className="mb-1.5 sm:mb-3 flex flex-col items-center"
             >
               <motion.img
-                src="/assets/saaed-parking-slogan-dark.webp?v=1"
+                src={
+                  isDaylightHeroBg && !darkMode
+                    ? '/assets/saaed-parking-slogan.webp?v=1'
+                    : '/assets/saaed-parking-slogan-dark.webp?v=1'
+                }
                 alt="SAAED PARKING · ساعد للمواقف الذكية"
                 animate={{ y: [0, -2.5, 0] }}
                 transition={{ duration: 4.6, repeat: Infinity, ease: 'easeInOut' }}
-                className="h-[120px] sm:h-[150px] w-auto object-contain drop-shadow-[0_10px_26px_rgba(0,0,0,0.45)] select-none pointer-events-none"
+                className={`h-[120px] sm:h-[150px] w-auto object-contain select-none pointer-events-none ${
+                  isDaylightHeroBg && !darkMode
+                    ? 'drop-shadow-[0_8px_22px_rgba(255,255,255,0.65)]'
+                    : 'drop-shadow-[0_10px_26px_rgba(0,0,0,0.45)]'
+                }`}
                 draggable={false}
               />
             </motion.div>
