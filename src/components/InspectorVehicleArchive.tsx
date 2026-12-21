@@ -268,10 +268,10 @@ export function InspectorInquiryResultModal({
                       : isZeroGrace
                         ? pickLang(lang, { en: 'Rule Violation — Immediate Audit', ar: 'مخالفة ضوابط — إرسال فوري للتدقيق' })
                         : isPostGraceViolation
-                          ? pickLang(lang, { en: 'Grace Expired — Violation Suggested', ar: 'انتهت المهلة — مخالفة مقترحة للتأكيد' })
+                          ? pickLang(lang, { en: 'Grace Expired — Re-Inspect Vehicle', ar: 'انتهت المهلة — إعادة تفتيش المركبة' })
                           : isGraceRunning
-                            ? pickLang(lang, { en: '5-Min Grace Timer Active', ar: 'مهلة الـ 5 دقائق قيد العدّ' })
-                            : pickLang(lang, { en: 'Unpaid — 5-Min Grace Required', ar: 'غير مدفوع — يلزم بدء مهلة 5 دقائق' })}
+                            ? pickLang(lang, { en: 'Unpaid — Grace Period Auto-Started', ar: 'غير مدفوع — تم بدء مهلة السماح تلقائياً' })
+                            : pickLang(lang, { en: 'Unpaid — Grace Period Active', ar: 'غير مدفوع — مهلة السماح نشطة' })}
                   </h2>
                   {resolvedRefId && (
                     <span className="px-2 py-0.5 rounded-md bg-white/20 border border-white/25 font-mono text-[10px] font-bold text-white">
@@ -538,8 +538,8 @@ export function InspectorInquiryResultModal({
                     <XCircle className="w-4 h-4 shrink-0" />
                     <span>
                       {pickLang(lang, {
-                        en: 'Close Case · Car Not Available',
-                        ar: 'إغلاق الحالة · المركبة غير متواجدة',
+                        en: 'Confirm Slot Empty & Close Case',
+                        ar: 'تأكيد الموقف فارغ وإغلاق الحالة',
                       })}
                     </span>
                   </button>
@@ -563,13 +563,18 @@ export function InspectorInquiryResultModal({
                   <p className="text-center text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                     {!reinspectPresence
                       ? pickLang(lang, {
-                          en: 'Select whether the vehicle is still on site and attach a photo.',
-                          ar: 'اختر حالة وجود المركبة وأرفق صورة الإثبات للمتابعة.',
+                          en: 'Select whether the vehicle is still parked or departed, then attach a photo.',
+                          ar: 'اختر ما إذا كانت المركبة لا تزال متوقفة أو غادرت ثم أرفق الصورة.',
                         })
-                      : pickLang(lang, {
-                          en: 'Capture or upload a re-inspection photo to enable submission.',
-                          ar: 'التقط أو ارفع صورة إعادة التفتيش لتفعيل الإرسال.',
-                        })}
+                      : reinspectPresence === 'present'
+                        ? pickLang(lang, {
+                            en: 'Take or upload a vehicle photo — violation will be submitted automatically.',
+                            ar: 'التقط أو ارفع صورة المركبة — سيتم تسجيل المخالفة تلقائياً.',
+                          })
+                        : pickLang(lang, {
+                            en: 'Capture or upload an empty-slot photo, then confirm to mark bay empty.',
+                            ar: 'التقط أو ارفع صورة الموقف الفارغ ثم أكّد لتحرير الموقف.',
+                          })}
                   </p>
                 )}
               </div>

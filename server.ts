@@ -8334,20 +8334,98 @@ async function startServer() {
   const notifiedExpiredFollowUpIds = new Set<string>();
   const checkAndNotifyExpiredGraceFollowUps = () => {
     const nowTs = Date.now();
+    const expiredIso = nowIso();
     let emitted = 0;
     for (const fu of fieldFollowUps) {
       if (fu.status !== 'open') continue;
       if (new Date(fu.dueAt).getTime() > nowTs) continue;
       if (notifiedExpiredFollowUpIds.has(fu.id)) continue;
       notifiedExpiredFollowUpIds.add(fu.id);
+
+      const zone = zones.find((z) => z.id === fu.zoneId);
+      const space = spaces.find(
+        (s) =>
+          (s.zoneId === fu.zoneId && (s.id === fu.spaceId || s.code === fu.spaceId)) ||
+          s.id === fu.spaceId ||
+          s.code === fu.spaceId
+      );
+      const matchedInspector =
+        fieldInspectors.find(
+          (i) =>
+            i.name === fu.inspector ||
+            i.email === fu.inspector ||
+            i.id === fu.inspector
+        ) ||
+        fieldInspectors.find((i) => i.zoneId === fu.zoneId && i.status === 'available') ||
+        fieldInspectors.find((i) => i.zoneId === fu.zoneId) ||
+        fieldInspectors[0];
+      const linkedCase =
+        (fu.caseId ? cases.find((c) => c.id === fu.caseId) : undefined) ||
+        cases.find(
+          (c) =>
+            plateFingerprint(c.plate) === plateFingerprint(fu.plate) &&
+            c.zoneId === fu.zoneId &&
+            !['confirmed', 'rejected'].includes(c.stage)
+        );
+      if (linkedCase && ['initial_capture', 'system_recheck_5m'].includes(linkedCase.stage)) {
+        linkedCase.stage = 'robot_reinspect_10m';
+        linkedCase.graceRemainingSec = 0;
+        appendCaseLifecycle(linkedCase, {
+          action: 'Grace Period Expired — Re-Inspection Task Sent',
+          actor: 'Grace Engine',
+          actorRole: 'system',
+          stage: 'robot_reinspect_10m',
+          details: `Re-inspection task dispatched to ${matchedInspector?.name || 'Robot / Field Unit'} for ${fu.plate} at ${fu.zoneId}/${space?.code || fu.spaceId}.`,
+          timestamp: expiredIso,
+        });
+      }
+
+      const taskRefId = fu.caseId || fu.id;
+      const existingTask = opsIncidents.find(
+        (inc) =>
+          inc.status !== 'closed' &&
+          inc.linkedViolationId === taskRefId &&
+          String(inc.title || '').toLowerCase().includes('grace expired')
+      );
+      if (!existingTask) {
+        const incId = `TASK-GR-${Date.now().toString().slice(-6)}-${emitted}`;
+        opsIncidents.unshift({
+          id: incId,
+          title: `Grace Expired — Re-Inspect · ${fu.plate}`,
+          titleAr: `انتهت المهلة — إعادة تفتيش · ${fu.plate}`,
+          type: 'unpaid_cluster',
+          severity: 'high',
+          status: 'dispatched',
+          stage: 'dispatched',
+          areaId: zone?.areaId,
+          zoneId: fu.zoneId,
+          zoneName: zone?.name || fu.zoneId,
+          spaceId: space?.code || fu.spaceId,
+          plate: fu.plate,
+          lat: typeof space?.lat === 'number' ? space.lat : zone?.lat ?? 24.4926,
+          lng: typeof space?.lng === 'number' ? space.lng : zone?.lng ?? 54.3714,
+          description: `Grace period expired for ${fu.plate} at ${zone?.code || fu.zoneId}/${space?.code || fu.spaceId}. Re-inspect vehicle: photo if still parked (auto-violation), or empty-slot photo to clear bay.`,
+          descriptionAr: `انتهت مهلة السماح للمركبة ${fu.plate} في ${zone?.code || fu.zoneId}/${space?.code || fu.spaceId}. أعد التفتيش: صورة المركبة لإصدار مخالفة تلقائياً أو صورة الموقف الفارغ لإخلائه.`,
+          createdAt: expiredIso,
+          dispatchedAt: expiredIso,
+          assignedInspectorId: matchedInspector?.id || null,
+          assignedInspectorEmail: matchedInspector?.email || null,
+          assignedInspectorName: matchedInspector?.name || 'Robot / Field Unit',
+          assignedInspectorNameAr: matchedInspector?.nameAr || 'روبوت / وحدة ميدانية',
+          linkedViolationId: taskRefId,
+        });
+      }
+
       emitPortalNotification({
         targetRoles: ['inspector', 'ops', 'admin'],
+        targetInspectorId: matchedInspector?.id || null,
+        targetEmail: matchedInspector?.email || null,
         category: 'grace_followup',
         severity: 'urgent',
-        title: `5m Grace Ended — Re-Inspect · ${fu.plate}`,
-        titleAr: `انتهت مهلة 5 دقائق — أعد التفتيش · ${fu.plate}`,
-        message: `${fu.plate} at ${fu.zoneId}/${fu.spaceId} finished its 5-minute grace period. Tap to re-inspect vehicle and verify presence.`,
-        messageAr: `المركبة ${fu.plate} في ${fu.zoneId}/${fu.spaceId} أنهت مهلة الـ 5 دقائق. اضغط لإعادة التفتيش وتأكيد وجود المركبة.`,
+        title: `Grace Expired — Re-Inspection Task · ${fu.plate}`,
+        titleAr: `انتهت المهلة — مهمة إعادة تفتيش · ${fu.plate}`,
+        message: `${fu.plate} at ${fu.zoneId}/${fu.spaceId} finished grace period. Task sent to ${matchedInspector?.name || 'Robot / Field Unit'} to re-inspect.`,
+        messageAr: `المركبة ${fu.plate} في ${fu.zoneId}/${fu.spaceId} أنهت المهلة. تم إرسال مهمة إعادة تفتيش إلى ${matchedInspector?.nameAr || matchedInspector?.name || 'الوحدة الميدانية'}.`,
         plate: fu.plate,
         zoneId: fu.zoneId,
         spaceId: fu.spaceId,
@@ -9671,8 +9749,13 @@ async function startServer() {
       };
       cases.unshift(newCase);
     }
+    const isPostGraceExpiredFollowUp = Boolean(
+      !isZeroGraceRuleViolation &&
+        openFollowUp &&
+        new Date(openFollowUp.dueAt).getTime() <= Date.now()
+    );
     if (matchedSpace) {
-      matchedSpace.status = 'awaiting_review';
+      matchedSpace.status = isPostGraceExpiredFollowUp || isZeroGraceRuleViolation ? 'violation' : 'awaiting_review';
       matchedSpace.plate = cleanPlate;
       matchedSpace.paymentStatus = 'unpaid';
       matchedSpace.photoUrl = imageUrl;
@@ -9680,6 +9763,7 @@ async function startServer() {
       matchedSpace.sourceId = authUser.inspectorId || authUser.id;
       matchedSpace.lastObservedAt = nowIso();
     }
+    const citedFollowUpIds = new Set<string>();
     for (const fu of fieldFollowUps) {
       if (
         fu.status === 'open' &&
@@ -9687,11 +9771,32 @@ async function startServer() {
         fu.zoneId === resolvedZoneId
       ) {
         fu.status = 'cited';
+        fu.reinspectPhotoUrl = imageUrl;
+        fu.vehiclePresent = true;
+        citedFollowUpIds.add(fu.id);
+        if (fu.caseId) citedFollowUpIds.add(fu.caseId);
       }
     }
-    if (incidentId) {
-      const inc = opsIncidents.find((i) => i.id === incidentId);
-      if (inc) inc.linkedViolationId = newCase.id;
+    // Auto-close any linked grace-expired re-inspection tasks
+    for (const inc of opsIncidents) {
+      if (
+        inc.status !== 'closed' &&
+        ((incidentId && inc.id === incidentId) ||
+          (inc.linkedViolationId && (inc.linkedViolationId === newCase.id || citedFollowUpIds.has(inc.linkedViolationId))))
+      ) {
+        inc.status = 'closed';
+        inc.stage = 'closed';
+        inc.closedAt = nowIso();
+        inc.linkedViolationId = newCase.id;
+        if (inc.assignedInspectorId) {
+          const assignedUnit = fieldInspectors.find((u) => u.id === inc.assignedInspectorId);
+          if (assignedUnit && assignedUnit.activeIncidentId === inc.id) {
+            assignedUnit.status = 'available';
+            assignedUnit.activeIncidentId = null;
+            assignedUnit.completedToday += 1;
+          }
+        }
+      }
     }
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
@@ -11176,6 +11281,7 @@ async function startServer() {
 
   app.post('/api/hub/field/check', (req, res) => {
     const { plate, rawPlate, zoneId, spaceId, spaceType, inspector, openFollowUp, initialPhotoUrl } = req.body || {};
+    const shouldStartGrace = openFollowUp !== false;
     const safeInitialPhoto =
       typeof initialPhotoUrl === 'string' &&
       (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(initialPhotoUrl) ||
@@ -11250,7 +11356,7 @@ async function startServer() {
           : 'awaiting_review';
       checkedSpace.paymentStatus = status.compliant
         ? 'paid'
-        : openFollowUp && !isExistingGraceExpired
+        : shouldStartGrace && !isExistingGraceExpired && !status.zeroGrace
           ? 'grace_period'
           : 'unpaid';
       checkedSpace.sourceSystem = 'ANPR';
@@ -11287,7 +11393,7 @@ async function startServer() {
     if (!status.compliant) {
       const targetStage: InspectionCase['stage'] = isPostGraceUnpaid
         ? 'awaiting_review'
-        : openFollowUp && !isExistingGraceExpired
+        : shouldStartGrace && !isExistingGraceExpired && !status.zeroGrace
           ? 'system_recheck_5m'
           : status.zeroGrace
             ? 'awaiting_review'
@@ -11307,8 +11413,8 @@ async function startServer() {
         photoUrl: safeInitialPhoto,
         note: isPostGraceUnpaid
           ? `Grace period expired without payment — Violation suggestion auto-generated by ${actor}`
-          : openFollowUp
-            ? `5-minute field grace monitoring started by ${actor}`
+          : shouldStartGrace && !status.zeroGrace
+            ? `Grace period automatically started on inquiry by ${actor}`
             : `Field compliance inquiry by ${actor}: ${status.summary}`,
       });
       if (isPostGraceUnpaid && safeInitialPhoto && unifiedCase) {
@@ -11327,8 +11433,9 @@ async function startServer() {
       }
     }
 
-    // Only start a new 5-minute grace period if NO grace period has already been started/expired for this vehicle
-    if (openFollowUp && !status.compliant && !status.zeroGrace && !isExistingGraceExpired) {
+    // Automatically start grace period on first-time unpaid inquiry (unless zero-grace rule or already started/expired)
+    let graceAutoStarted = false;
+    if (shouldStartGrace && !status.compliant && !status.zeroGrace && !isExistingGraceExpired) {
       if (existingFollowUp) {
         if (safeInitialPhoto && !existingFollowUp.initialPhotoUrl) {
           existingFollowUp.initialPhotoUrl = safeInitialPhoto;
@@ -11338,6 +11445,7 @@ async function startServer() {
         }
         followUp = existingFollowUp;
       } else {
+        graceAutoStarted = true;
         const openedAt = nowIso();
         const dueAt = new Date(Date.now() + TESTING_GRACE_MINUTES * 60_000).toISOString();
         followUp = {
@@ -11361,10 +11469,10 @@ async function startServer() {
           targetEmail: authInspector?.role === 'inspector' ? authInspector.email : null,
           category: 'grace_followup',
           severity: 'warning',
-          title: `5-Min Grace Timer Started · ${unifiedCase?.id || followUp.id} (${cleanPlate})`,
-          titleAr: `بدء عدّاد مهلة 5 دقائق · ${unifiedCase?.id || followUp.id} (${cleanPlate})`,
-          message: `Monitoring ${cleanPlate} at ${resolvedZoneId}/${effectiveSpaceCode} until ${new Date(dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
-          messageAr: `متابعة اللوحة ${cleanPlate} في ${resolvedZoneId}/${effectiveSpaceCode} لمدة 5 دقائق`,
+          title: `Grace Period Auto-Started · ${unifiedCase?.id || followUp.id} (${cleanPlate})`,
+          titleAr: `تم بدء مهلة السماح تلقائياً · ${unifiedCase?.id || followUp.id} (${cleanPlate})`,
+          message: `Unpaid inquiry for ${cleanPlate} at ${resolvedZoneId}/${effectiveSpaceCode} — monitoring until ${new Date(dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
+          messageAr: `مركبة غير مدفوعة ${cleanPlate} في ${resolvedZoneId}/${effectiveSpaceCode} — بدأت مهلة السماح تلقائياً`,
           plate: cleanPlate,
           zoneId: resolvedZoneId,
           spaceId: effectiveSpaceCode,
@@ -11381,6 +11489,7 @@ async function startServer() {
       status,
       followUp,
       caseItem: unifiedCase,
+      graceAutoStarted,
       postGraceViolationSuggested: isPostGraceUnpaid,
     });
   });
@@ -11474,6 +11583,27 @@ async function startServer() {
         }
         closeRmsRepeatRequests({ caseId: c.id, spaceId: c.spaceId, plate: c.plate, status: 'cancelled' });
         closedCasesCount += 1;
+      }
+    }
+
+    // Auto-close any linked re-inspection task in opsIncidents
+    for (const inc of opsIncidents) {
+      if (
+        inc.status !== 'closed' &&
+        inc.linkedViolationId &&
+        (inc.linkedViolationId === item.id || (item.caseId && inc.linkedViolationId === item.caseId))
+      ) {
+        inc.status = 'closed';
+        inc.stage = 'closed';
+        inc.closedAt = clearedAt;
+        if (inc.assignedInspectorId) {
+          const assignedUnit = fieldInspectors.find((u) => u.id === inc.assignedInspectorId);
+          if (assignedUnit && assignedUnit.activeIncidentId === inc.id) {
+            assignedUnit.status = 'available';
+            assignedUnit.activeIncidentId = null;
+            assignedUnit.completedToday += 1;
+          }
+        }
       }
     }
 

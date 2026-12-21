@@ -1,5 +1,17 @@
 [
   {
+    "id": "LRN-1797841816118-320",
+    "rawPlate": "AJM B 91618",
+    "finalPlate": "AJM B 91618",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T08:30:16.118Z"
+  },
+  {
     "id": "LRN-1797838266564-539",
     "rawPlate": "AJM B 91618",
     "finalPlate": "AJM B 91618",

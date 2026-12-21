@@ -799,6 +799,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       if (!cleanPlate) return;
       setBusy(true);
       try {
+        const shouldAutoGrace = opts?.openFollowUp ?? true;
         const effectivePhoto = opts?.photoUrlOverride || finePhoto || undefined;
         const res = await authFetch('/api/hub/field/check', {
           method: 'POST',
@@ -809,7 +810,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             spaceId: opts?.spaceId || checkSpaceId,
             spaceType: opts?.spaceType || checkSpaceType,
             inspector: user.fullName,
-            openFollowUp: Boolean(opts?.openFollowUp),
+            openFollowUp: shouldAutoGrace,
             initialPhotoUrl: effectivePhoto || undefined,
           }),
         });
@@ -827,11 +828,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         if (data.status?.fineType) {
           setFineType(data.status.fineType);
         }
-        const actionTaken: VehicleArchiveAction = opts?.openFollowUp
-          ? 'grace_started'
-          : data.status?.compliant
-            ? 'verified_compliant'
-            : 'inquired';
+        const actionTaken: VehicleArchiveAction =
+          opts?.openFollowUp || data.graceAutoStarted
+            ? 'grace_started'
+            : data.status?.compliant
+              ? 'verified_compliant'
+              : 'inquired';
         if (data.caseItem?.id) {
           setCheckedCaseId(data.caseItem.id);
           setAreaCases((prev) => [data.caseItem, ...prev.filter((c) => c.id !== data.caseItem.id)]);
@@ -869,20 +871,29 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           showToast(
             'ok',
             pickLang(lang, {
-              en: `5-minute grace countdown started · Case ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}`,
-              ar: `تم بدء عدّاد مهلة 5 دقائق · الحالة ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}`,
+              en: `Grace countdown active · Case ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}`,
+              ar: `عدّاد مهلة السماح نشط · الحالة ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}`,
             })
           );
           return;
         }
+        setNowMs(Date.now());
         setInquiryModalOpen(true);
         void loadFieldState();
-        if (data.postGraceViolationSuggested) {
+        if (data.graceAutoStarted && data.followUp) {
           showToast(
             'ok',
             pickLang(lang, {
-              en: `Grace expired — Violation suggested (Ref: ${data.caseItem?.id || data.followUp?.caseId || data.followUp?.id}). Confirm vehicle & submit or close.`,
-              ar: `انتهت المهلة — مخالفة مقترحة (مرجع: ${data.caseItem?.id || data.followUp?.caseId || data.followUp?.id}). أكّد حالة المركبة للإرسال أو الإغلاق.`,
+              en: `Unpaid — Grace period automatically started (Case ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}). A re-inspection task will be sent when it expires.`,
+              ar: `غير مدفوع — تم بدء مهلة السماح تلقائياً (الحالة ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}). سيتم إرسال مهمة إعادة تفتيش عند انتهائها.`,
+            })
+          );
+        } else if (data.postGraceViolationSuggested) {
+          showToast(
+            'ok',
+            pickLang(lang, {
+              en: `Grace expired — Take photo if still parked to auto-submit violation, or empty-slot photo to clear bay.`,
+              ar: `انتهت المهلة — التقط صورة للمركبة لإصدار مخالفة تلقائياً أو صورة للموقف الفارغ لإخلائه.`,
             })
           );
         }
@@ -1383,8 +1394,9 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     await runPlateComplianceCheck(formattedCheckPlate);
   };
 
-  const handleIssueFine = async () => {
+  const handleIssueFine = async (overridePhotoUrl?: string) => {
     if (!formattedCheckPlate) return;
+    const effectiveImageUrl = overridePhotoUrl || finePhoto;
     setBusy(true);
     try {
       const res = await authFetch('/api/field/fine', {
@@ -1396,7 +1408,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           spaceId: checkSpaceId,
           violationType: fineType,
           note: fineNote,
-          imageUrl: finePhoto,
+          imageUrl: effectiveImageUrl,
         }),
       });
       const data = await res.json();
@@ -3286,12 +3298,36 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         onTakePhotoInModal={() => setVehicleCamOpen(true)}
         onUploadPhotoInModal={(file) => {
           if (!file) return;
-          void compressImageFileToDataUrl(file, 1024, 0.8).then((compressedUrl) => {
-            if (compressedUrl) {
-              setRawFinePhoto(compressedUrl);
-              setFinePhotoCapturedAt(new Date().toISOString());
-              void extractPlateFromPhoto(compressedUrl, { preserveCheckResult: true });
+          void compressImageFileToDataUrl(file, 1024, 0.8).then(async (compressedUrl) => {
+            if (!compressedUrl) return;
+            setRawFinePhoto(compressedUrl);
+            const ts = new Date().toISOString();
+            setFinePhotoCapturedAt(ts);
+            const targetFu = activeReinspectFollowUp || activeFollowUpForCheckedPlate;
+            const isExpiredPostGrace = Boolean(
+              targetFu && new Date(targetFu.dueAt).getTime() <= Date.now()
+            );
+            if (isExpiredPostGrace && reinspectPresence === 'present') {
+              const stamped = await stampEvidencePhoto(compressedUrl, {
+                areaId: selectedAreaId || 'AREA',
+                zoneId: checkZoneId || targetFu?.zoneId || 'ZONE',
+                slotId: checkSpaceId || targetFu?.spaceId || '—',
+                inspectorId: inspector?.id || user.inspectorId || 'INS',
+                plate: formattedCheckPlate || targetFu?.plate || undefined,
+                timestampIso: ts,
+              }).catch(() => compressedUrl);
+              setFinePhoto(stamped || compressedUrl);
+              showToast(
+                'ok',
+                pickLang(lang, {
+                  en: 'Post-grace photo captured — Submitting violation automatically...',
+                  ar: 'تم التقاط صورة ما بعد المهلة — جاري تسجيل المخالفة تلقائياً...',
+                })
+              );
+              await handleIssueFine(stamped || compressedUrl);
+              return;
             }
+            void extractPlateFromPhoto(compressedUrl, { preserveCheckResult: true });
           });
         }}
         onCloseCarNotAvailable={(id, note) => {
@@ -3605,8 +3641,39 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             return;
           }
           setRawFinePhoto(rawUrl);
-          setFinePhotoCapturedAt(new Date().toISOString());
-          const keepPopup = Boolean(inquiryModalOpen && (activeReinspectFollowUp || activeFollowUpForCheckedPlate));
+          const capTs = new Date().toISOString();
+          setFinePhotoCapturedAt(capTs);
+          const targetFu = activeReinspectFollowUp || activeFollowUpForCheckedPlate;
+          const isExpiredPostGrace = Boolean(
+            inquiryModalOpen &&
+              targetFu &&
+              new Date(targetFu.dueAt).getTime() <= Date.now()
+          );
+          if (isExpiredPostGrace && reinspectPresence === 'present') {
+            void stampEvidencePhoto(rawUrl, {
+              areaId: selectedAreaId || 'AREA',
+              zoneId: checkZoneId || targetFu?.zoneId || 'ZONE',
+              slotId: checkSpaceId || targetFu?.spaceId || '—',
+              inspectorId: inspector?.id || user.inspectorId || 'INS',
+              plate: formattedCheckPlate || targetFu?.plate || undefined,
+              timestampIso: capTs,
+            })
+              .then(async (stamped) => {
+                const finalImg = stamped || rawUrl;
+                setFinePhoto(finalImg);
+                showToast(
+                  'ok',
+                  pickLang(lang, {
+                    en: 'Post-grace photo captured — Submitting violation automatically...',
+                    ar: 'تم التقاط صورة ما بعد المهلة — جاري تسجيل المخالفة تلقائياً...',
+                  })
+                );
+                await handleIssueFine(finalImg);
+              })
+              .catch(() => void handleIssueFine(rawUrl));
+            return;
+          }
+          const keepPopup = Boolean(inquiryModalOpen && targetFu);
           void extractPlateFromPhoto(rawUrl, { preserveCheckResult: keepPopup });
         }}
         onPickFromGallery={(file) => {
@@ -3629,12 +3696,36 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             return;
           }
           if (inquiryModalOpen && (activeReinspectFollowUp || activeFollowUpForCheckedPlate)) {
-            void compressImageFileToDataUrl(file, 1024, 0.8).then((compressedUrl) => {
-              if (compressedUrl) {
-                setRawFinePhoto(compressedUrl);
-                setFinePhotoCapturedAt(new Date().toISOString());
-                void extractPlateFromPhoto(compressedUrl, { preserveCheckResult: true });
+            void compressImageFileToDataUrl(file, 1024, 0.8).then(async (compressedUrl) => {
+              if (!compressedUrl) return;
+              setRawFinePhoto(compressedUrl);
+              const capTs = new Date().toISOString();
+              setFinePhotoCapturedAt(capTs);
+              const targetFu = activeReinspectFollowUp || activeFollowUpForCheckedPlate;
+              const isExpiredPostGrace = Boolean(
+                targetFu && new Date(targetFu.dueAt).getTime() <= Date.now()
+              );
+              if (isExpiredPostGrace && reinspectPresence === 'present') {
+                const stamped = await stampEvidencePhoto(compressedUrl, {
+                  areaId: selectedAreaId || 'AREA',
+                  zoneId: checkZoneId || targetFu?.zoneId || 'ZONE',
+                  slotId: checkSpaceId || targetFu?.spaceId || '—',
+                  inspectorId: inspector?.id || user.inspectorId || 'INS',
+                  plate: formattedCheckPlate || targetFu?.plate || undefined,
+                  timestampIso: capTs,
+                }).catch(() => compressedUrl);
+                setFinePhoto(stamped || compressedUrl);
+                showToast(
+                  'ok',
+                  pickLang(lang, {
+                    en: 'Post-grace photo captured — Submitting violation automatically...',
+                    ar: 'تم التقاط صورة ما بعد المهلة — جاري تسجيل المخالفة تلقائياً...',
+                  })
+                );
+                await handleIssueFine(stamped || compressedUrl);
+                return;
               }
+              void extractPlateFromPhoto(compressedUrl, { preserveCheckResult: true });
             });
           } else {
             handleVehicleEvidenceUpload(file);
