@@ -159,6 +159,8 @@ interface InquiryModalProps {
   fineNote: string;
   busy: boolean;
   nowMs: number;
+  anprReading?: string | null;
+  anprReadingBusy?: boolean;
   previousCountForPlate: number;
   onClose: () => void;
   onStartGrace: () => void;
@@ -193,6 +195,8 @@ export function InspectorInquiryResultModal({
   fineNote,
   busy,
   nowMs,
+  anprReading,
+  anprReadingBusy,
   previousCountForPlate,
   onClose,
   onStartGrace,
@@ -234,11 +238,15 @@ export function InspectorInquiryResultModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[1350] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[1350] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[88dvh] overflow-hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col animate-in fade-in zoom-in-95 duration-200"
+      >
         {/* Top Verdict Banner */}
         <div className={`bg-gradient-to-r ${toneHeader} text-white px-4 py-3 relative`}>
           <div className="flex items-center justify-between gap-3">
@@ -284,123 +292,91 @@ export function InspectorInquiryResultModal({
           </div>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-4 space-y-3">
-          {/* Plate + Location + Photo Snapshot */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
-            <div className="space-y-1.5 min-w-0">
-              <UaeLicensePlate plate={checkResult.plate || plate} size="sm" />
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+        {/* Modal Body — Compact, Clean & Popup-Native */}
+        <div className="p-4 space-y-3 overflow-y-auto flex-1 min-h-0">
+          {/* Unified Compact Identity & Status Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <UaeLicensePlate plate={checkResult.plate || plate} size="sm" />
+                {previousCountForPlate > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenVehicleArchive(checkResult.plate || plate)}
+                    className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 cursor-pointer hover:bg-indigo-100"
+                  >
+                    {previousCountForPlate} {pickLang(lang, { en: 'prev', ar: 'سابق' })}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono font-bold text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3 h-3 text-[#0054A6]" />
                   {areaId} · {zoneId || '—'} · {spaceId || '—'}
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950/60 text-[#0054A6] dark:text-sky-300">
+                <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950/60 text-[#0054A6] dark:text-sky-300 text-[10px]">
                   {spaceType}
                 </span>
               </div>
             </div>
-            {evidencePhotoUrl && (
-              <img
-                src={evidencePhotoUrl}
-                alt="Stamped vehicle evidence"
-                className="w-full sm:w-24 h-20 sm:h-16 object-cover rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
-              />
+
+            {!isCompliant && !isZeroGrace && effectiveFollowUp && followUpCd ? (
+              <div
+                className={`px-3 py-1.5 rounded-xl border text-end shrink-0 ${
+                  isGraceExpired
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                    : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                <div className="font-mono text-sm font-black tabular-nums leading-none">
+                  {followUpCd.label}
+                </div>
+                <div className="text-[9.5px] font-bold mt-0.5">
+                  {isGraceExpired
+                    ? pickLang(lang, { en: 'Grace Ended', ar: 'انتهت المهلة' })
+                    : pickLang(lang, { en: 'Grace Active', ar: 'مهلة نشطة' })}
+                </div>
+              </div>
+            ) : (
+              evidencePhotoUrl && !isPostGraceViolation && (
+                <img
+                  src={evidencePhotoUrl}
+                  alt="Stamped vehicle evidence"
+                  className="w-20 h-14 object-cover rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
+                />
+              )
             )}
           </div>
 
-          {/* Detailed System Finding */}
-          <div
-            className={`p-3.5 rounded-2xl border text-xs leading-relaxed ${
-              isCompliant
-                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
-                : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-100'
-            }`}
-          >
-            <div className="font-bold mb-0.5">
-              {pickLang(lang, { en: 'Compliance Finding:', ar: 'تفاصيل الفحص:' })}
-            </div>
-            <p>{checkResult.summary}</p>
-          </div>
-
-          {/* Previous Vehicle History Indicator */}
-          {previousCountForPlate > 0 && (
-            <button
-              type="button"
-              onClick={() => onOpenVehicleArchive(checkResult.plate || plate)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-indigo-900 dark:text-indigo-200 text-xs font-bold flex items-center justify-between gap-2 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <span>
-                  {pickLang(lang, {
-                    en: `${previousCountForPlate} previous record(s) found in Vehicles Grid`,
-                    ar: `يوجد ${previousCountForPlate} سجل سابق لهذه المركبة في شبكة المركبات`,
-                  })}
-                </span>
-              </span>
-              <span className="text-[11px] underline shrink-0">
-                {pickLang(lang, { en: 'View', ar: 'عرض' })}
-              </span>
-            </button>
-          )}
-
-          {/* Live 5m Grace Countdown inside Popup if Active */}
-          {!isCompliant && !isZeroGrace && effectiveFollowUp && followUpCd && (
+          {/* Concise Finding Line (Only Shown When Not Redundant With Post-Grace Header) */}
+          {!isPostGraceViolation && (
             <div
-              className={`p-3.5 rounded-2xl border space-y-2 ${
-                isGraceExpired
-                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700'
-                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
+              className={`px-3 py-2 rounded-xl border text-xs leading-snug ${
+                isCompliant
+                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
+                  : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-100'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                  {isGraceExpired
-                    ? pickLang(lang, {
-                        en: '5-Min Grace Completed · Auto-Flagged as Violation Suggestion',
-                        ar: 'اكتملت مهلة الـ 5 دقائق · تم تحويلها تلقائياً لمخالفة مقترحة',
-                      })
-                    : pickLang(lang, { en: '5-Min Grace Countdown', ar: 'العدّ التنازلي لمهلة 5 دقائق' })}
-                </span>
-                <span
-                  className={`font-mono text-lg font-black tabular-nums ${
-                    isGraceExpired ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-300'
-                  }`}
-                >
-                  {followUpCd.label}
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-1000 ${
-                    isGraceExpired ? 'bg-rose-600' : 'bg-amber-500'
-                  }`}
-                  style={{ width: `${isGraceExpired ? 100 : followUpCd.pctRemaining}%` }}
-                />
-              </div>
+              {checkResult.summary}
             </div>
           )}
 
-          {/* Post-Grace Re-Inspection Workflow (Confirm Vehicle Exists + Take/Upload Photo + Note + Submit / Close) */}
+          {/* Post-Grace Re-Inspection Workflow (Clean 3-Step Guided Flow) */}
           {isPostGraceViolation && effectiveFollowUp ? (
-            <div className="space-y-3.5 pt-1">
-              {/* Step 1: Confirm whether vehicle still exists */}
+            <div className="space-y-3">
+              {/* Step 1: Segmented Vehicle Presence Toggle */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  {pickLang(lang, {
-                    en: '1. Confirm Vehicle Presence on Site',
-                    ar: '1. تأكيد وجود المركبة في الموقف',
-                  })}
+                <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {pickLang(lang, { en: '1. Vehicle on Site?', ar: '1. هل المركبة متواجدة؟' })}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700">
                   <button
                     type="button"
                     onClick={() => onChangeReinspectPresence('present')}
-                    className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                       reinspectPresence === 'present'
-                        ? 'bg-rose-600 border-rose-600 text-white shadow-sm'
-                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-rose-400'
+                        ? 'bg-rose-600 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-700/60'
                     }`}
                   >
                     <Car className="w-4 h-4 shrink-0" />
@@ -409,113 +385,193 @@ export function InspectorInquiryResultModal({
                   <button
                     type="button"
                     onClick={() => onChangeReinspectPresence('left')}
-                    className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                       reinspectPresence === 'left'
-                        ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
-                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-700/60'
                     }`}
                   >
                     <XCircle className="w-4 h-4 shrink-0" />
-                    <span>{pickLang(lang, { en: 'Car Not Available', ar: 'المركبة غير متواجدة' })}</span>
+                    <span>{pickLang(lang, { en: 'Car Not Available', ar: 'غير متواجدة' })}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Step 2: Upload or Take Photo inside Popup */}
+              {/* Step 2: Photo Evidence + Live ANPR Plate Reading */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  {pickLang(lang, {
-                    en: '2. Re-Inspection Photo Evidence',
-                    ar: '2. صورة إثبات إعادة التفتيش',
-                  })}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {pickLang(lang, { en: '2. Photo & Auto ANPR Check', ar: '2. صورة الإثبات وقراءة اللوحة' })}
+                  </div>
+                  {anprReadingBusy ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-[#0054A6] dark:text-sky-300 text-[10px] font-bold">
+                      <ScanLine className="w-3 h-3 animate-pulse" />
+                      {pickLang(lang, { en: 'Reading plate...', ar: 'جاري قراءة اللوحة...' })}
+                    </span>
+                  ) : anprReading ? (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-mono text-[10px] font-extrabold">
+                      ANPR: {anprReading}
+                    </span>
+                  ) : evidencePhotoUrl ? (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">
+                      {pickLang(lang, { en: 'Stamped ✓', ar: 'مختومة ✓' })}
+                    </span>
+                  ) : null}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={onTakePhotoInModal}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#0F2942] hover:bg-[#0054A6] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-                  >
-                    <Camera className="w-4 h-4" />
-                    <span>{pickLang(lang, { en: 'Take Photo', ar: 'التقاط صورة' })}</span>
-                  </button>
-                  <label className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0054A6] text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                    <Upload className="w-4 h-4 text-[#0054A6]" />
-                    <span>{pickLang(lang, { en: 'Upload Photo', ar: 'رفع صورة' })}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        onUploadPhotoInModal(e.target.files?.[0]);
-                        e.currentTarget.value = '';
-                      }}
+
+                {evidencePhotoUrl ? (
+                  <div className="flex items-center gap-2.5 p-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50">
+                    <img
+                      src={evidencePhotoUrl}
+                      alt="Re-inspection stamped evidence"
+                      className="w-24 h-16 object-cover rounded-xl bg-slate-950 shrink-0"
                     />
-                  </label>
-                </div>
+                    <div className="flex-1 grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={onTakePhotoInModal}
+                        className="min-h-[36px] px-2.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'Retake', ar: 'تصوير' })}</span>
+                      </button>
+                      <label className="min-h-[36px] px-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#0054A6]" />
+                        <span>{pickLang(lang, { en: 'Upload', ar: 'رفع' })}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            onUploadPhotoInModal(e.target.files?.[0]);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={onTakePhotoInModal}
+                      className="min-h-[42px] px-3 rounded-xl bg-[#0F2942] hover:bg-[#0054A6] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>{pickLang(lang, { en: 'Take Photo', ar: 'التقاط صورة' })}</span>
+                    </button>
+                    <label className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0054A6] text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                      <Upload className="w-4 h-4 text-[#0054A6]" />
+                      <span>{pickLang(lang, { en: 'Upload Photo', ar: 'رفع صورة' })}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          onUploadPhotoInModal(e.target.files?.[0]);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
 
-              {/* Step 3: Inspector Note */}
+              {/* Step 3: 1-Tap Quick Note Chips + Single-Line Input */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-[#0054A6]" />
-                  <span>
-                    {pickLang(lang, {
-                      en: '3. Inspector Note',
-                      ar: '3. ملاحظة المفتش',
-                    })}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {pickLang(lang, { en: '3. Note', ar: '3. الملاحظة' })}
                   </span>
-                </label>
-                <textarea
-                  rows={2}
+                  <div className="flex flex-wrap gap-1">
+                    {(reinspectPresence === 'left'
+                      ? [
+                          { en: 'Vehicle departed', ar: 'غادرت المركبة' },
+                          { en: 'Bay empty now', ar: 'الموقف فارغ الآن' },
+                        ]
+                      : [
+                          { en: 'Still parked unpaid', ar: 'متوقفة دون دفع' },
+                          { en: 'Grace expired', ar: 'انتهت المهلة' },
+                        ]
+                    ).map((chip) => {
+                      const txt = lang === 'ar' ? chip.ar : chip.en;
+                      return (
+                        <button
+                          key={chip.en}
+                          type="button"
+                          onClick={() => onChangeFineNote(txt)}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                            fineNote === txt
+                              ? 'bg-[#0054A6] text-white border-[#0054A6]'
+                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          + {txt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <input
+                  type="text"
                   value={fineNote}
                   onChange={(e) => onChangeFineNote(e.target.value)}
                   placeholder={pickLang(lang, {
-                    en: 'Enter inspection note (e.g. vehicle still parked unpaid after grace, or bay vacated)...',
-                    ar: 'أدخل ملاحظة التفتيش (مثال: المركبة ما زالت متوقفة دون دفع أو غادرت الموقف)...',
+                    en: 'Optional field note...',
+                    ar: 'ملاحظة ميدانية اختيارية...',
                   })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-[#0054A6] focus:ring-2 focus:ring-[#0054A6]/15 outline-none resize-none"
+                  className="w-full h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 text-xs text-slate-900 dark:text-white focus:border-[#0054A6] outline-none"
                 />
               </div>
 
-              {/* Step 4: Two Clear Action Buttons (Evidence Photo Mandatory for Both Found & Not Found) */}
-              {!evidencePhotoUrl && (
-                <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800 text-[11px] font-bold text-amber-900 dark:text-amber-200">
-                  {pickLang(lang, {
-                    en: 'Evidence photo is mandatory before submitting a violation or closing as Car Not Available.',
-                    ar: 'صورة الدليل إلزامية قبل رفع المخالفة أو إغلاق الحالة كمركبة غير متواجدة.',
-                  })}
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={busy || reinspectPresence !== 'present' || !evidencePhotoUrl}
-                  onClick={onSubmitViolationNow}
-                  className="min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>
-                    {pickLang(lang, {
-                      en: `Submit as Violation (AED ${fineAed})`,
-                      ar: `إرسال كمخالفة مقترحة (${fineAed} د.إ)`,
-                    })}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || !evidencePhotoUrl}
-                  onClick={() => onCloseCarNotAvailable(effectiveFollowUp.id, fineNote)}
-                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 hover:bg-emerald-700 dark:bg-slate-700 dark:hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  <XCircle className="w-4 h-4 shrink-0" />
-                  <span>
-                    {pickLang(lang, {
-                      en: 'Close · Car Not Available',
-                      ar: 'إغلاق · المركبة غير متواجدة',
-                    })}
-                  </span>
-                </button>
+              {/* Clean Context-Aware Primary Action */}
+              <div className="pt-1 space-y-1.5">
+                {reinspectPresence === 'left' ? (
+                  <button
+                    type="button"
+                    disabled={busy || !evidencePhotoUrl}
+                    onClick={() => onCloseCarNotAvailable(effectiveFollowUp.id, fineNote)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {pickLang(lang, {
+                        en: 'Close Case · Car Not Available',
+                        ar: 'إغلاق الحالة · المركبة غير متواجدة',
+                      })}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy || reinspectPresence !== 'present' || !evidencePhotoUrl}
+                    onClick={onSubmitViolationNow}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>
+                      {pickLang(lang, {
+                        en: `Submit Violation (AED ${fineAed})`,
+                        ar: `إرسال كمخالفة مقترحة (${fineAed} د.إ)`,
+                      })}
+                    </span>
+                  </button>
+                )}
+                {(!reinspectPresence || !evidencePhotoUrl) && (
+                  <p className="text-center text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                    {!reinspectPresence
+                      ? pickLang(lang, {
+                          en: 'Select whether the vehicle is still on site and attach a photo.',
+                          ar: 'اختر حالة وجود المركبة وأرفق صورة الإثبات للمتابعة.',
+                        })
+                      : pickLang(lang, {
+                          en: 'Capture or upload a re-inspection photo to enable submission.',
+                          ar: 'التقط أو ارفع صورة إعادة التفتيش لتفعيل الإرسال.',
+                        })}
+                  </p>
+                )}
               </div>
             </div>
           ) : (
@@ -1311,13 +1367,26 @@ export function InspectorVehiclesArchiveView({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
           {filtered.map((p) => {
             const badge = stateBadge(p);
             const followUpCd =
               p.activeFollowUp && p.activeFollowUp.status === 'open'
                 ? formatCountdown(p.activeFollowUp.dueAt, nowMs)
                 : null;
+            const visibleCitations = p.citations.length > 0
+              ? violationTypeFilter === 'ALL'
+                ? p.citations
+                : p.citations.filter((c) => c.violationType === violationTypeFilter)
+              : p.latestCitation
+                ? [p.latestCitation]
+                : [];
+            const primaryVc = visibleCitations[0];
+            const thumbUrl =
+              primaryVc?.initialObservation?.imageUrl ||
+              primaryVc?.repeatObservation?.imageUrl ||
+              p.photos[0]?.url ||
+              '';
 
             return (
               <div
@@ -1331,199 +1400,129 @@ export function InspectorVehiclesArchiveView({
                     setSelectedProfileKey(p.key);
                   }
                 }}
-                className={`group text-start bg-white dark:bg-slate-900 rounded-xl p-2.5 border ${badge.borderCls} hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2`}
+                className={`group text-start bg-white dark:bg-slate-900 rounded-2xl p-2.5 border ${badge.borderCls} hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2`}
               >
-                <div className="space-y-1.5">
-                  {/* Top Badges Row */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${badge.cls}`}>
-                        {badge.label}
-                      </span>
+                <div className="space-y-2">
+                  {/* Clean Top Row: Status Pill + Live Parked Dot */}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold truncate ${badge.cls}`}>
+                      {badge.label}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {p.isLiveParked && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          {pickLang(lang, { en: 'Parked', ar: 'متوقفة' })}
+                          <span className="hidden sm:inline">{pickLang(lang, { en: 'Parked', ar: 'متوقفة' })}</span>
                         </span>
                       )}
-                      {p.isNew && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[9.5px] font-extrabold uppercase">
-                          {pickLang(lang, { en: 'NEW', ar: 'جديد' })}
+                      {p.photos.length > 0 && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-400">
+                          <ImageIcon className="w-3 h-3" />
+                          {p.photos.length}
                         </span>
                       )}
-                    </div>
-                    {p.hasNotification && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold shrink-0">
-                        <BellRing className="w-3 h-3" />
-                        {p.notifications.length + (p.linkedTask ? 1 : 0)}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Plate + Location */}
-                  <div className="space-y-1.5">
-                    {p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? (
-                      <div className="font-mono text-sm font-black text-[#0F2942] dark:text-white">{p.plate}</div>
-                    ) : (
-                      <UaeLicensePlate plate={p.plate} size="sm" />
-                    )}
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
-                      <span className="font-bold text-slate-700 dark:text-slate-300">
-                        {p.zoneId || '—'} / {p.spaceId || '—'}
-                      </span>
-                      <span>·</span>
-                      <span>{p.spaceType}</span>
-                      <span>·</span>
-                      <span>
-                        {new Date(p.lastUpdatedAt).toLocaleTimeString('en-GB', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
                     </div>
                   </div>
 
-                  {/* Separate Per-Violation Cards — Each Violation Case with its Own ID, Type & Photo */}
-                  {(p.citations.length > 0 || p.hasViolation || p.latestCitation) && (
-                    <div className="space-y-2">
-                      {(p.citations.length > 0
-                        ? violationTypeFilter === 'ALL'
-                          ? p.citations
-                          : p.citations.filter((c) => c.violationType === violationTypeFilter)
-                        : p.latestCitation
-                          ? [p.latestCitation]
-                          : []
-                      ).map((vc) => {
-                        const vcPhoto = vc.initialObservation?.imageUrl || vc.repeatObservation?.imageUrl || '';
-                        const isRej = vc.stage === 'rejected';
-                        return (
-                          <div
-                            key={vc.id}
-                            className={`p-2.5 rounded-xl border space-y-1.5 ${
-                              isRej
-                                ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
-                                : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200/90 dark:border-rose-800/70'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold">
-                              <span className="inline-flex items-center gap-1.5 min-w-0 truncate text-rose-700 dark:text-rose-300">
-                                <span className="px-1.5 py-0.5 rounded bg-[#0054A6] text-white font-mono text-[9.5px] font-extrabold shrink-0">
-                                  {vc.id}
-                                </span>
-                                <span className="truncate">{vc.violationType}</span>
-                              </span>
-                              {!isRej && typeof vc.fineAed === 'number' && vc.fineAed > 0 && (
-                                <span className="font-mono text-rose-700 dark:text-rose-300 shrink-0">
-                                  AED {vc.fineAed}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-rose-800/80 dark:text-rose-200/80">
-                              <span>{vc.stage.replace(/_/g, ' ')}</span>
-                              {vc.initialObservation?.timestamp && (
-                                <span>
-                                  {new Date(vc.initialObservation.timestamp).toLocaleTimeString('en-GB', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </span>
-                              )}
-                            </div>
-                            {vcPhoto && (
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setLightboxUrl({
-                                    url: vcPhoto,
-                                    caption: `${vc.id} · ${vc.violationType} · ${vc.plate}`,
-                                  });
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setLightboxUrl({
-                                      url: vcPhoto,
-                                      caption: `${vc.id} · ${vc.violationType} · ${vc.plate}`,
-                                    });
-                                  }
-                                }}
-                                className="relative rounded-lg overflow-hidden border border-rose-200/80 dark:border-rose-800/70 bg-slate-950 h-20 cursor-pointer"
-                              >
-                                <img
-                                  src={vcPhoto}
-                                  alt={`Evidence ${vc.id}`}
-                                  className="w-full h-full object-cover"
-                                />
-                                <span className="absolute bottom-1 start-1 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[8.5px] font-bold">
-                                  {vc.id} · {pickLang(lang, { en: 'Evidence', ar: 'إثبات' })}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                  {/* Plate + Thumbnail Row */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      {p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? (
+                        <div className="font-mono text-xs font-black text-[#0F2942] dark:text-white truncate">{p.plate}</div>
+                      ) : (
+                        <UaeLicensePlate plate={p.plate} size="sm" />
+                      )}
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                        <span className="font-bold text-slate-700 dark:text-slate-300">
+                          {p.zoneId || '—'}/{p.spaceId || '—'}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {new Date(p.lastUpdatedAt).toLocaleTimeString('en-GB', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+
+                    {thumbUrl && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLightboxUrl({
+                            url: thumbUrl,
+                            caption: `${p.plate} · ${p.zoneId || '—'}/${p.spaceId || '—'}`,
+                          });
+                        }}
+                        className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0 cursor-pointer"
+                        title={pickLang(lang, { en: 'View photo', ar: 'عرض الصورة' })}
+                      >
+                        <img src={thumbUrl} alt={p.plate} className="w-full h-full object-cover" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Compact Case / Violation Summary Pill */}
+                  {primaryVc && (
+                    <div
+                      className={`px-2 py-1.5 rounded-xl border text-[10px] flex items-center justify-between gap-1.5 ${
+                        primaryVc.stage === 'rejected'
+                          ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          : 'bg-rose-50/85 dark:bg-rose-950/35 border-rose-200/80 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1 min-w-0 truncate font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#0054A6] text-white font-mono text-[9px] font-extrabold shrink-0">
+                          {primaryVc.id}
+                        </span>
+                        <span className="truncate">{primaryVc.violationType}</span>
+                      </span>
+                      {primaryVc.stage !== 'rejected' && typeof primaryVc.fineAed === 'number' && primaryVc.fineAed > 0 && (
+                        <span className="font-mono font-extrabold text-rose-700 dark:text-rose-300 shrink-0">
+                          AED {primaryVc.fineAed}
+                        </span>
+                      )}
                     </div>
                   )}
 
-                  {/* Active 10m Grace Countdown */}
-                  {followUpCd && (
-                    <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-amber-800 dark:text-amber-300 inline-flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        {followUpCd.remainingSec <= 0
-                          ? pickLang(lang, { en: 'Grace Expired', ar: 'انتهت المهلة' })
-                          : pickLang(lang, { en: '10m Grace', ar: 'مهلة 10د' })}
+                  {/* Active / Expired Grace Bar with Direct Re-Inspect Popup Trigger */}
+                  {followUpCd && p.activeFollowUp && (
+                    <div className="px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-1.5 text-[10px] font-bold">
+                      <span className="text-amber-800 dark:text-amber-300 inline-flex items-center gap-1 truncate">
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          {followUpCd.remainingSec <= 0
+                            ? pickLang(lang, { en: 'Grace Ended', ar: 'انتهت المهلة' })
+                            : followUpCd.label}
+                        </span>
                       </span>
-                      <span className="font-mono font-black text-amber-900 dark:text-amber-200 tabular-nums">
-                        {followUpCd.label}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Latest Notification Snippet */}
-                  {p.notifications.length > 0 && (
-                    <div className="px-2.5 py-1.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/70 dark:border-indigo-800/60 text-[11px] text-indigo-900 dark:text-indigo-200 line-clamp-2">
-                      <span className="font-extrabold">
-                        {isAr ? p.notifications[0].titleAr : p.notifications[0].title}:{' '}
-                      </span>
-                      <span>{isAr ? p.notifications[0].messageAr : p.notifications[0].message}</span>
-                    </div>
-                  )}
-
-                  {/* Summary if no notification/violation box */}
-                  {!p.notifications.length && !p.latestCitation && p.summary && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
-                      {p.summary}
-                    </p>
-                  )}
-
-                  {/* Evidence Photos Preview Strip */}
-                  {p.photos.length > 0 && (
-                    <div className="flex items-center gap-1.5">
-                      {p.photos.slice(0, 3).map((ph, i) => (
-                        <img
-                          key={i}
-                          src={ph.url}
-                          alt={ph.label}
-                          className="w-14 h-10 object-cover rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-950"
-                        />
-                      ))}
-                      <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
-                        <ImageIcon className="w-3.5 h-3.5" />
-                        {p.photos.length}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onReinspectVehicle({
+                            plate: p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? '' : p.plate,
+                            zoneId: p.zoneId,
+                            spaceId: p.spaceId,
+                            spaceType: p.spaceType,
+                            followUpId: p.activeFollowUp!.id,
+                          });
+                        }}
+                        className="px-2 py-0.5 rounded-lg bg-[#0054A6] hover:bg-[#004488] text-white text-[9.5px] font-extrabold shrink-0 cursor-pointer"
+                      >
+                        {pickLang(lang, { en: 'Re-Inspect', ar: 'إعادة فحص' })}
+                      </button>
                     </div>
                   )}
                 </div>
 
-                {/* Card Footer */}
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold text-[#0054A6] dark:text-sky-400">
-                  <span className="text-slate-500 dark:text-slate-400 font-semibold truncate">{p.sourceLabel}</span>
+                {/* Clean 1-Line Footer */}
+                <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10.5px] font-bold text-[#0054A6] dark:text-sky-400">
+                  <span className="text-slate-400 dark:text-slate-500 font-medium truncate">{p.sourceLabel}</span>
                   <span className="inline-flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform shrink-0">
-                    <span>{pickLang(lang, { en: 'Open Vehicle Profile', ar: 'فتح ملف المركبة' })}</span>
+                    <span>{pickLang(lang, { en: 'Profile', ar: 'الملف' })}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </span>
                 </div>

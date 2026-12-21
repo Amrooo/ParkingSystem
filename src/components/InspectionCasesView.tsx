@@ -61,7 +61,6 @@ interface InspectionCasesViewProps {
   onOpenBilling?: () => void;
   onRefreshState?: () => Promise<void>;
   onLocateSpace?: (zoneId: string, spaceId: string, caseId?: string) => void;
-  topSlot?: React.ReactNode;
 }
 
 
@@ -279,7 +278,6 @@ export function InspectionCasesView({
   onOpenBilling,
   onRefreshState,
   onLocateSpace,
-  topSlot,
 }: InspectionCasesViewProps) {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -531,6 +529,7 @@ export function InspectionCasesView({
       setViolationTypeInput(selectedCase.violationType);
       setNotesInput(selectedCase.notes || '');
       setVerifyFeedback(null);
+      setAuditNotice(null);
     }
   }, [selectedCase?.id, selectedCase?.plate, selectedCase?.violationType]);
 
@@ -682,6 +681,7 @@ export function InspectionCasesView({
   const handleDecision = async (decision: 'confirm' | 'reject' | 'defer') => {
     if (!selectedCase) return;
     if (decision === 'reject' && notesInput.trim().length < 3) {
+      setDetailTab('review');
       setAuditNotice(
         isAr
           ? 'يرجى توثيق سبب الرفض في خانة الملاحظات (3 أحرف على الأقل) قبل إغلاق الحالة.'
@@ -1017,13 +1017,13 @@ export function InspectionCasesView({
         : rawInitialPhotoUrl || repeatPhotoUrl;
 
   const workbenchInner = !selectedCase ? (
-    <div className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">
+    <div className="flex-1 min-h-0 flex items-center justify-center p-12 text-center text-sm text-slate-500 dark:text-slate-400">
       {t.inspSelectPrompt}
     </div>
   ) : (
-    <div className="flex flex-col">
-      {/* Case Header */}
-      <div className="p-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Fixed Case Header */}
+      <div className="shrink-0 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
           <UaeLicensePlate plate={selectedCase.plate} size="md" />
           <div>
@@ -1214,7 +1214,7 @@ export function InspectionCasesView({
         </div>
       </div>
 
-      <div className="p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
         {detailTab === 'chat' ? (
           <CaseHistoryAndChatPanel
             caseItem={selectedCase}
@@ -1595,19 +1595,27 @@ export function InspectionCasesView({
               ) : null}
             </div>
           )}
-
-          {auditNotice && (
-            <div className="px-3 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-xs font-semibold text-[#0054A6] dark:text-sky-300">
-              {auditNotice}
-            </div>
-          )}
         </div>
         </>
         )}
       </div>
 
-      {/* Sticky Bottom Decision & Action Bar (Always Visible at Bottom Without Scroll Traps) */}
-      <div className="sticky bottom-0 z-20 px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md shadow-[0_-6px_18px_rgba(15,23,42,0.08)] flex flex-wrap items-center justify-between gap-3">
+      {/* Fixed Bottom Decision & Function Buttons Bar (Always Locked at Bottom of Case Detail) */}
+      <div className="shrink-0 z-20 px-4 py-2.5 border-t border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-[0_-6px_18px_rgba(15,23,42,0.06)] space-y-2">
+        {auditNotice && (
+          <div className="px-3 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-xs font-semibold text-[#0054A6] dark:text-sky-300 flex items-center justify-between gap-2">
+            <span>{auditNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAuditNotice(null)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+              aria-label="Dismiss notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[260px]">
           {selectedCase.stage === 'disputed' && selectedCase.disputeReason
             ? `${isAr ? 'سبب الاعتراض:' : 'Driver Appeal:'} ${selectedCase.disputeReason}`
@@ -1699,22 +1707,22 @@ export function InspectionCasesView({
             </>
           )}
         </div>
+        </div>
       </div>
     </div>
   );
 
   return (
-    <div className="space-y-3">
-      {/* Compact Upper Section (naturally scrolls away smoothly with zero jitter) */}
-      {topSlot}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+    <div className="h-full flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+      {/* Fixed Top KPIs Row (Always Locked at Top) */}
+      <div className="shrink-0 grid grid-cols-2 lg:grid-cols-5 gap-2.5">
         <button
           type="button"
           onClick={() => {
             setShowVehiclesGridView(false);
             setStageFilter('all');
           }}
-          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+          className={`text-start p-2.5 sm:p-3 rounded-2xl border transition-all cursor-pointer ${
             !showVehiclesGridView && stageFilter === 'all'
               ? 'bg-white dark:bg-[#111827] border-[#0054A6] ring-2 ring-[#0054A6]/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-slate-200/90 dark:border-slate-800 hover:border-sky-300 dark:hover:border-slate-700'
@@ -1724,7 +1732,7 @@ export function InspectionCasesView({
             <span>{isAr ? 'إجمالي الحالات' : 'All Cases'}</span>
             <Ticket className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
           </div>
-          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+          <div className="mt-0.5 text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
             {alertCounts.total}
           </div>
         </button>
@@ -1735,7 +1743,7 @@ export function InspectionCasesView({
             setShowVehiclesGridView(false);
             setStageFilter('violations');
           }}
-          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+          className={`text-start p-2.5 sm:p-3 rounded-2xl border transition-all cursor-pointer ${
             !showVehiclesGridView && stageFilter === 'violations'
               ? 'bg-white dark:bg-[#111827] border-[#E11D48] ring-2 ring-[#E11D48]/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-rose-200/80 dark:border-rose-900/60 hover:border-rose-400'
@@ -1745,7 +1753,7 @@ export function InspectionCasesView({
             <span>{isAr ? 'تنبيهات المخالفات' : 'Violation Alerts'}</span>
             <ShieldAlert className="w-4 h-4" />
           </div>
-          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-[#E11D48] dark:text-rose-400">
+          <div className="mt-0.5 text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#E11D48] dark:text-rose-400">
             {alertCounts.violations}
           </div>
         </button>
@@ -1756,7 +1764,7 @@ export function InspectionCasesView({
             setShowVehiclesGridView(false);
             setStageFilter('grace');
           }}
-          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+          className={`text-start p-2.5 sm:p-3 rounded-2xl border transition-all cursor-pointer ${
             !showVehiclesGridView && stageFilter === 'grace'
               ? 'bg-white dark:bg-[#111827] border-amber-500 ring-2 ring-amber-500/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-amber-200/80 dark:border-amber-900/50 hover:border-amber-400'
@@ -1766,7 +1774,7 @@ export function InspectionCasesView({
             <span>{isAr ? 'فترة المهلة والمراقبة' : 'Grace & Monitoring'}</span>
             <Clock className="w-4 h-4" />
           </div>
-          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+          <div className="mt-0.5 text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
             {alertCounts.grace}
           </div>
         </button>
@@ -1777,7 +1785,7 @@ export function InspectionCasesView({
             setShowVehiclesGridView(false);
             setStageFilter('resolved');
           }}
-          className={`text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+          className={`text-start p-2.5 sm:p-3 rounded-2xl border transition-all cursor-pointer ${
             !showVehiclesGridView && stageFilter === 'resolved'
               ? 'bg-white dark:bg-[#111827] border-emerald-500 ring-2 ring-emerald-500/15 shadow-xs'
               : 'bg-white/95 dark:bg-[#111827]/95 border-emerald-200/80 dark:border-emerald-900/50 hover:border-emerald-400'
@@ -1787,7 +1795,7 @@ export function InspectionCasesView({
             <span>{isAr ? 'مكتمل ومغلق' : 'Resolved & Closed'}</span>
             <CheckCircle2 className="w-4 h-4" />
           </div>
-          <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+          <div className="mt-0.5 text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
             {alertCounts.resolved}
           </div>
         </button>
@@ -1795,7 +1803,7 @@ export function InspectionCasesView({
         <button
           type="button"
           onClick={() => setShowVehiclesGridView((v) => !v)}
-          className={`col-span-2 lg:col-span-1 text-start p-3.5 rounded-2xl border transition-all cursor-pointer ${
+          className={`col-span-2 lg:col-span-1 text-start p-2.5 sm:p-3 rounded-2xl border transition-all cursor-pointer ${
             showVehiclesGridView
               ? 'bg-white dark:bg-[#111827] border-[#0054A6] ring-2 ring-[#0054A6]/20 shadow-xs'
               : 'border-sky-200/90 dark:border-sky-900/70 bg-gradient-to-br from-sky-50/90 to-white dark:from-sky-950/40 dark:to-[#111827] hover:border-[#0054A6]'
@@ -1805,8 +1813,8 @@ export function InspectionCasesView({
             <span>{isAr ? 'جدول المركبات الموحّد' : 'Vehicles Grid'}</span>
             <Search className="w-4 h-4" />
           </div>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+          <div className="mt-0.5 flex items-baseline justify-between gap-2">
+            <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
               {state.observedVehicles?.length || 0}
             </span>
             <span className="text-[10px] font-bold text-[#0054A6] dark:text-sky-300">
@@ -1822,20 +1830,20 @@ export function InspectionCasesView({
         </button>
       </div>
 
-      {/* Inline Full-Width Paginated Unified Vehicles & Plate Recognition Grid (No Popup!) */}
+      {/* Inline Full-Width Paginated Unified Vehicles & Plate Recognition Grid (Scrolls Under Fixed KPIs) */}
       {showVehiclesGridView ? (
-        <VehiclesRegistryGrid state={state} lang={lang} />
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pe-0.5">
+          <VehiclesRegistryGrid state={state} lang={lang} />
+        </div>
       ) : (
-      <>
-
-      {/* Main Split Inspection & Cases Workbench — Sticky Left Queue + Spacious Right Case Detail with Sticky Bottom Action Bar */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* Left Queue Column — Sticks Smoothly to Top, Only Inner Cases List Scrolls Vertically */}
-        <div
-          className={`xl:col-span-4 xl:sticky xl:top-2 ${
-            mobileShowDetail ? 'hidden xl:flex' : 'flex'
-          } flex-col xl:h-[calc(100vh-116px)] min-h-[480px] rounded-2xl bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden`}
-        >
+        /* Main Locked Split Inspection & Cases Workbench — Fixed Left Cases Column + Fixed Right Header & Bottom Function Buttons */
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5 overflow-hidden">
+          {/* Left Queue Column — Locked in Place, Only Inner Cases List Scrolls Vertically */}
+          <div
+            className={`lg:col-span-4 ${
+              mobileShowDetail ? 'hidden lg:flex' : 'flex'
+            } flex-col h-full min-h-0 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden`}
+          >
           <div className="flex flex-col h-full min-h-0">
             <div className="shrink-0 p-3 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5">
               {/* Row 1: Search + Count + Reset */}
@@ -1978,7 +1986,7 @@ export function InspectionCasesView({
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 p-2.5 space-y-2 overflow-y-auto">
+            <div className="flex-1 min-h-0 p-2.5 space-y-2 overflow-y-auto overscroll-contain">
               {filteredCases.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                   {t.inspEmptyQueue}
@@ -2085,13 +2093,17 @@ export function InspectionCasesView({
           </div>
         </div>
 
-        {/* Right Case Review Workbench — Spacious Natural Scroll + Sticky Bottom Action Bar */}
-        <div className={`xl:col-span-8 flex flex-col ${mobileShowDetail ? 'flex' : 'hidden xl:flex'}`}>
+        {/* Right Case Review Workbench — Fixed Top Header & Fixed Bottom Function Buttons, Inner Body Scrolls */}
+        <div
+          className={`lg:col-span-8 h-full min-h-0 flex flex-col overflow-hidden ${
+            mobileShowDetail ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           {mobileShowDetail && (
             <button
               type="button"
               onClick={() => setMobileShowDetail(false)}
-              className="xl:hidden mb-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-2xs cursor-pointer shrink-0"
+              className="lg:hidden mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-2xs cursor-pointer shrink-0 self-start"
             >
               <ArrowLeft className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`} />
               <span>
@@ -2104,9 +2116,9 @@ export function InspectionCasesView({
               </span>
             </button>
           )}
-          <div className="rounded-[24px] bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-clip transition-all">
+          <div className="flex-1 min-h-0 flex flex-col rounded-[24px] bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden transition-all">
             <div
-              className={`h-[3.5px] w-full ${
+              className={`shrink-0 h-[3.5px] w-full ${
                 selectedIsViolation
                   ? 'bg-gradient-to-r from-red-600 via-[#E11D48] to-[#9F1239]'
                   : 'bg-gradient-to-r from-sky-400 via-[#0284C7] to-teal-400'
@@ -2119,14 +2131,14 @@ export function InspectionCasesView({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.14 }}
+                className="flex-1 min-h-0 flex flex-col overflow-hidden"
               >
                 {workbenchInner}
               </motion.div>
             </AnimatePresence>
           </div>
         </div>
-      </div>
-      </>
+        </div>
       )}
 
       {/* Full-Resolution Violation & Report Photo Evidence Lightbox Modal (Portal-Rendered + Animated) */}

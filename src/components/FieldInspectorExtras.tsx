@@ -862,9 +862,7 @@ export function InspectorOrganizedSlotsGrid({
               type="button"
               whileTap={{ scale: 0.95 }}
               onClick={() => onSelectSlot(sp)}
-              className={`px-1.5 py-1.5 rounded-lg border text-center cursor-pointer transition-all ${toneCls} ${
-                isSelected ? 'ring-2 ring-[#0054A6] ring-offset-1' : 'hover:shadow-xs'
-              }`}
+              className={`px-1.5 py-1.5 rounded-lg border text-center cursor-pointer transition-all hover:shadow-xs ${toneCls}`}
             >
               <div className="font-mono text-[10px] font-extrabold leading-tight truncate">{sp.code}</div>
               <div className="text-[8.5px] font-mono opacity-80 truncate mt-0.5">

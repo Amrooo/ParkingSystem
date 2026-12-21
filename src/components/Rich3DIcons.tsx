@@ -177,3 +177,63 @@ export function Icon3DWalletCard({ className = 'w-9 h-9' }: Icon3DProps) {
     </svg>
   );
 }
+
+/** Glossy 3D Smart Vehicle Car Icon (Inspector Vehicles Grid) */
+export function Icon3DVehicleCar({ className = 'w-9 h-9' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="car3d-body" x1="6" y1="12" x2="42" y2="38" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="52%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#0F2942" />
+        </linearGradient>
+        <linearGradient id="car3d-glass" x1="14" y1="14" x2="34" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E0F2FE" />
+          <stop offset="100%" stopColor="#7DD3FC" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="24" cy="39.5" rx="17" ry="2.6" fill="#0F172A" fillOpacity="0.22" />
+      <path
+        d="M11 23L14.5 14.5C15.3 12.6 17.1 11.4 19.2 11.4H28.8C30.9 11.4 32.7 12.6 33.5 14.5L37 23H11Z"
+        fill="url(#car3d-body)"
+      />
+      <path
+        d="M14.2 22L16.7 15.8C17.2 14.6 18.3 13.8 19.6 13.8H28.4C29.7 13.8 30.8 14.6 31.3 15.8L33.8 22H14.2Z"
+        fill="url(#car3d-glass)"
+      />
+      <rect x="6" y="21.5" width="36" height="12.5" rx="5.5" fill="url(#car3d-body)" />
+      <rect x="9" y="23" width="30" height="3.5" rx="1.75" fill="#FFFFFF" fillOpacity="0.22" />
+      <rect x="8.5" y="25.5" width="6" height="3.5" rx="1.75" fill="#FEF08A" />
+      <rect x="33.5" y="25.5" width="6" height="3.5" rx="1.75" fill="#FEF08A" />
+      <rect x="18" y="27" width="12" height="4" rx="1.4" fill="#FFFFFF" fillOpacity="0.92" />
+      <circle cx="13.5" cy="35" r="4.2" fill="#0F172A" />
+      <circle cx="13.5" cy="35" r="1.9" fill="#CBD5E1" />
+      <circle cx="34.5" cy="35" r="4.2" fill="#0F172A" />
+      <circle cx="34.5" cy="35" r="1.9" fill="#CBD5E1" />
+    </svg>
+  );
+}
+
+/** Glossy 3D Field Tasks Clipboard Icon */
+export function Icon3DTasksBoard({ className = 'w-9 h-9' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="tsk3d-bg" x1="8" y1="6" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#6366F1" />
+          <stop offset="55%" stopColor="#4338CA" />
+          <stop offset="100%" stopColor="#1E1B4B" />
+        </linearGradient>
+      </defs>
+      <rect x="9" y="8" width="30" height="35" rx="7" fill="url(#tsk3d-bg)" />
+      <rect x="17" y="4.5" width="14" height="6.5" rx="3" fill="#A5B4FC" />
+      <rect x="13" y="14.5" width="22" height="23.5" rx="4" fill="#FFFFFF" fillOpacity="0.95" />
+      <path d="M17 21L19.2 23.2L23.5 18.8" stroke="#10B981" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M26 21H31.5" stroke="#4338CA" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M17 28L19.2 30.2L23.5 25.8" stroke="#10B981" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M26 28H31.5" stroke="#4338CA" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M17 34H29" stroke="#94A3B8" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}

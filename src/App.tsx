@@ -39,7 +39,6 @@ import { EntityGisAreasView } from './components/EntityGisAreasView';
 import { OpsWalkieTalkieModal } from './components/WalkieTalkieComms';
 import { FieldInspectorApp } from './components/FieldInspectorApp';
 import { DriverApp } from './driver/DriverApp';
-import { OpsIncidentsPanel } from './components/OpsIncidentsPanel';
 import { ParkingAreaBuilderModal, type CreateZonePayload } from './components/ParkingAreaBuilderModal';
 import { Plate360LookupDrawer } from './components/Plate360LookupDrawer';
 import { LoginScreen, type AuthenticatedOperator } from './components/LoginScreen';
@@ -1498,7 +1497,11 @@ export default function App() {
         </header>
 
         {/* Locked Viewport Workspace */}
-        <main className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-20 md:pb-4 max-w-[1640px] w-full mx-auto">
+        <main
+          className={`flex-1 min-h-0 ${
+            activeTab === 'inspection' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'
+          } p-2.5 sm:p-4 pb-20 md:pb-4 max-w-[1640px] w-full mx-auto`}
+        >
           {loading && !hubState ? (
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((n) => (
@@ -1526,7 +1529,13 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className={activeTab === 'digital_twin' ? 'h-full' : 'min-h-full pb-4'}
+                className={
+                  activeTab === 'digital_twin'
+                    ? 'h-full'
+                    : activeTab === 'inspection'
+                      ? 'h-full flex-1 min-h-0 flex flex-col overflow-hidden'
+                      : 'min-h-full pb-4'
+                }
               >
                 {pathForbiddenForOps && (
                   <div className="p-6 rounded-2xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-center space-y-2 mb-4">
@@ -1566,14 +1575,6 @@ export default function App() {
                     onOpenBilling={() => setActiveTab('permits_billing')}
                     onRefreshState={fetchState}
                     onLocateSpace={handleLocateSpace}
-                    topSlot={
-                      <OpsIncidentsPanel
-                        incidents={hubState?.opsIncidents || []}
-                        inspectors={hubState?.fieldInspectors || []}
-                        lang={lang}
-                        onRefreshState={fetchState}
-                      />
-                    }
                   />
                 )}
                 {activeTab === 'robots' && allowedTabSet.has('robots') && (

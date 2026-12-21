@@ -2454,71 +2454,30 @@ export function DigitalTwinView({
                           </div>
 
                           {/* Action Bar */}
-                          <div className="shrink-0 space-y-2 pt-0.5">
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleDispatchZonePatrol(selectedZoneEntity.id)}
-                                disabled={busyAction !== null}
-                                className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 cursor-pointer disabled:opacity-50"
-                              >
-                                <Bot className="w-3.5 h-3.5 shrink-0" />
-                                <span>{t.patrolZoneBtn}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setZoneFilter('ALL');
-                                  setInspectorOpen(false);
-                                }}
-                                className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl bg-[#141619] hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
-                              >
-                                <Layers className="w-3.5 h-3.5 shrink-0" />
-                                <span>{t.allZones}</span>
-                              </button>
+                          {(zoneRmsNotice || (selectedZoneEntity.isCustom && onDeleteZone)) && (
+                            <div className="shrink-0 space-y-2 pt-0.5">
+                              {zoneRmsNotice && (
+                                <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">
+                                  {zoneRmsNotice}
+                                </div>
+                              )}
+
+                              {selectedZoneEntity.isCustom && onDeleteZone && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await onDeleteZone(selectedZoneEntity.id);
+                                    setZoneFilter('ALL');
+                                    setInspectorOpen(false);
+                                  }}
+                                  className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-[11px] font-bold rounded-xl bg-rose-500/10 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-500/30 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>{isAr ? 'حذف المنطقة المخصصة' : 'Remove Custom Parking Area'}</span>
+                                </button>
+                              )}
                             </div>
-
-                            {selectedZoneEntity.isCustom && (
-                              <button
-                                type="button"
-                                disabled={busyAction !== null}
-                                onClick={() => void handleApplyZoneRms(selectedZoneEntity.id)}
-                                className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-[11px] font-bold rounded-xl bg-[#0054A6]/10 hover:bg-[#0054A6] text-[#0054A6] dark:text-sky-300 hover:text-white border border-[#0054A6]/30 transition-colors cursor-pointer disabled:opacity-50"
-                              >
-                                <Zap className="w-3.5 h-3.5" />
-                                <span>
-                                  {busyAction === 'apply_rms'
-                                    ? isAr
-                                      ? 'جارٍ تطبيق قواعد RMS...'
-                                      : 'Applying RMS Rules...'
-                                    : isAr
-                                      ? 'تطبيق بيانات وقواعد RMS'
-                                      : 'Apply RMS Data & Rules'}
-                                </span>
-                              </button>
-                            )}
-
-                            {zoneRmsNotice && (
-                              <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">
-                                {zoneRmsNotice}
-                              </div>
-                            )}
-
-                            {selectedZoneEntity.isCustom && onDeleteZone && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await onDeleteZone(selectedZoneEntity.id);
-                                  setZoneFilter('ALL');
-                                  setInspectorOpen(false);
-                                }}
-                                className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-[11px] font-bold rounded-xl bg-rose-500/10 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-500/30 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>{isAr ? 'حذف المنطقة المخصصة' : 'Remove Custom Parking Area'}</span>
-                              </button>
-                            )}
-                          </div>
+                          )}
                         </div>
                       );
                     })()
