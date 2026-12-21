@@ -10176,6 +10176,37 @@ async function startServer() {
 
     // 1. Validate BEFORE mutating case state or recording learning samples
     if (decision === 'confirm') {
+      const isZeroGraceRule =
+        c.violationType === 'Restricted zone' ||
+        c.violationType === 'POD misuse' ||
+        c.violationType === 'Double parking' ||
+        c.violationType === 'EV non-charging' ||
+        space?.type === 'Restricted';
+      if (!isZeroGraceRule) {
+        const activeGraceFu = fieldFollowUps.find(
+          (fu) =>
+            fu.status === 'open' &&
+            plateFingerprint(fu.plate) === plateFingerprint(nextPlate) &&
+            fu.zoneId === c.zoneId &&
+            new Date(fu.dueAt).getTime() > Date.now()
+        );
+        const remainingFromFu = activeGraceFu
+          ? Math.max(0, Math.ceil((new Date(activeGraceFu.dueAt).getTime() - Date.now()) / 1000))
+          : 0;
+        const remainingFromCase =
+          ['initial_capture', 'system_recheck_5m'].includes(c.stage) && (c.graceRemainingSec || 0) > 0
+            ? c.graceRemainingSec
+            : 0;
+        const remainingSec = Math.max(remainingFromFu, remainingFromCase);
+        if (remainingSec > 0) {
+          return res.status(409).json({
+            error: `Cannot issue violation while grace period is still active (${Math.ceil(remainingSec / 60)}m ${remainingSec % 60}s remaining). Wait until grace expires.`,
+            code: 'GRACE_PERIOD_ACTIVE',
+            remainingSec,
+          });
+        }
+      }
+
       const duplicate = !forceDuplicate ? hasRecentDuplicateFine(nextPlate, c.zoneId, c.id, c.violationType) : undefined;
       if (duplicate) {
         return res.status(409).json({
@@ -11427,6 +11458,32 @@ async function startServer() {
           imageUrl: safeInitialPhoto,
           note: `Post-grace re-inspection photo captured by ${actor}`,
         };
+      }
+      if (status.zeroGrace && unifiedCase) {
+        unifiedCase.stage = 'awaiting_review';
+        unifiedCase.graceRemainingSec = 0;
+        unifiedCase.fineAed =
+          getFineForViolation(inferredViolationType, getActiveConfig()) || getDefaultFineAed(inferredViolationType);
+        appendCaseLifecycle(unifiedCase, {
+          action: `${inferredViolationType} — Immediate Violation (Zero Grace)`,
+          actor,
+          actorRole: authInspector?.role === 'admin' ? 'admin' : authInspector?.role === 'ops' ? 'ops' : 'inspector',
+          stage: 'awaiting_review',
+          details: `Detected in ${resolvedZoneId}/${effectiveSpaceCode} (${spaceType || checkedSpace?.type || 'Restricted'}). Converted immediately to violation without grace period.`,
+        });
+        emitPortalNotification({
+          targetRoles: ['inspector', 'ops', 'admin'],
+          category: 'citation',
+          severity: 'urgent',
+          title: `Immediate Violation · ${inferredViolationType} (${cleanPlate})`,
+          titleAr: `مخالفة فورية · ${inferredViolationType} (${cleanPlate})`,
+          message: `${cleanPlate} detected in ${resolvedZoneId}/${effectiveSpaceCode} — converted immediately to violation (no grace period).`,
+          messageAr: `تم رصد ${cleanPlate} في ${resolvedZoneId}/${effectiveSpaceCode} — تم تحويلها فوراً إلى مخالفة بدون مهلة سماح.`,
+          plate: cleanPlate,
+          zoneId: resolvedZoneId,
+          spaceId: effectiveSpaceCode,
+          entityId: unifiedCase.id,
+        });
       }
       if (existingFollowUp && unifiedCase && !existingFollowUp.caseId) {
         existingFollowUp.caseId = unifiedCase.id;
@@ -13439,6 +13496,25 @@ async function startServer() {
       }
     }
     if (clearedGraceCount > 0) {
+      for (const inc of opsIncidents) {
+        if (
+          inc.status !== 'closed' &&
+          inc.plate &&
+          plateFingerprint(inc.plate) === fp &&
+          String(inc.title || '').toLowerCase().includes('grace expired')
+        ) {
+          inc.status = 'closed';
+          inc.stage = 'closed';
+          inc.closedAt = nowIso();
+          if (inc.assignedInspectorId) {
+            const unit = fieldInspectors.find((u) => u.id === inc.assignedInspectorId);
+            if (unit && unit.activeIncidentId === inc.id) {
+              unit.status = 'available';
+              unit.activeIncidentId = null;
+            }
+          }
+        }
+      }
       emitPortalNotification({
         targetRoles: ['inspector', 'ops', 'admin'],
         category: 'grace_followup',

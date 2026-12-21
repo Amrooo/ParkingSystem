@@ -1615,6 +1615,28 @@ export function InspectionCasesView({
             </button>
           </div>
         )}
+        {(() => {
+          const isZeroGrace =
+            selectedCase.violationType === 'Restricted zone' ||
+            selectedCase.violationType === 'POD misuse' ||
+            selectedCase.violationType === 'Double parking' ||
+            selectedCase.violationType === 'EV non-charging';
+          const isGraceActiveLock =
+            !isZeroGrace &&
+            ['initial_capture', 'system_recheck_5m'].includes(selectedCase.stage) &&
+            (selectedCase.graceRemainingSec || 0) > 0;
+          if (!isGraceActiveLock) return null;
+          return (
+            <div className="mb-2.5 px-3 py-2 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center gap-2">
+              <Clock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                {isAr
+                  ? `مهلة السماح لا تزال سارية (${Math.ceil((selectedCase.graceRemainingSec || 0) / 60)} د متبقية) — لا يمكن إصدار مخالفة حتى انتهاء المهلة.`
+                  : `Grace period is still active (${Math.ceil((selectedCase.graceRemainingSec || 0) / 60)}m remaining) — Violation action is locked until grace expires.`}
+              </span>
+            </div>
+          );
+        })()}
         <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[260px]">
           {selectedCase.stage === 'disputed' && selectedCase.disputeReason
@@ -1698,8 +1720,33 @@ export function InspectionCasesView({
               <button
                 type="button"
                 onClick={() => handleDecision('confirm')}
-                disabled={submitting || auditActionBusy}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#9F1239] hover:from-[#F43F5E] hover:to-[#E11D48] text-white shadow-sm shadow-rose-500/25 transition-all whitespace-nowrap cursor-pointer"
+                disabled={
+                  submitting ||
+                  auditActionBusy ||
+                  (!(
+                    selectedCase.violationType === 'Restricted zone' ||
+                    selectedCase.violationType === 'POD misuse' ||
+                    selectedCase.violationType === 'Double parking' ||
+                    selectedCase.violationType === 'EV non-charging'
+                  ) &&
+                    ['initial_capture', 'system_recheck_5m'].includes(selectedCase.stage) &&
+                    (selectedCase.graceRemainingSec || 0) > 0)
+                }
+                title={
+                  !(
+                    selectedCase.violationType === 'Restricted zone' ||
+                    selectedCase.violationType === 'POD misuse' ||
+                    selectedCase.violationType === 'Double parking' ||
+                    selectedCase.violationType === 'EV non-charging'
+                  ) &&
+                  ['initial_capture', 'system_recheck_5m'].includes(selectedCase.stage) &&
+                  (selectedCase.graceRemainingSec || 0) > 0
+                    ? isAr
+                      ? 'لا يمكن إصدار مخالفة أثناء مهلة السماح'
+                      : 'Cannot issue violation while grace period is active'
+                    : undefined
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#9F1239] hover:from-[#F43F5E] hover:to-[#E11D48] text-white shadow-sm shadow-rose-500/25 transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:from-[#E11D48] disabled:hover:to-[#9F1239]"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>{t.inspConfirmBtn}</span>

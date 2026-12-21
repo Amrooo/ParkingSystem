@@ -542,12 +542,14 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       setParkingAreas(nextAreas);
       setZones(nextZones);
       setSpaces(nextSpaces);
-      setFollowUps(Array.isArray(data.followUps) ? data.followUps : []);
+      const nextFollowUps: FieldFollowUp[] = Array.isArray(data.followUps) ? data.followUps : [];
+      const nextPaidSessions = Array.isArray(data.customerPaidSessions) ? data.customerPaidSessions : [];
+      setFollowUps(nextFollowUps);
       setReturnedCases(Array.isArray(data.returnedCases) ? data.returnedCases : []);
       setRecentCitations(Array.isArray(data.recentCitations) ? data.recentCitations : []);
       setAreaCases(Array.isArray(data.areaCases) ? data.areaCases : []);
       setObservedVehicles(Array.isArray(data.observedVehicles) ? data.observedVehicles : []);
-      setCustomerPaidSessions(Array.isArray(data.customerPaidSessions) ? data.customerPaidSessions : []);
+      setCustomerPaidSessions(nextPaidSessions);
       if (data.finesConfig) {
         setFinesConfig(data.finesConfig);
       }
@@ -568,6 +570,31 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       showToast('err', err instanceof Error ? err.message : 'Unable to load field tasks');
     }
   }, [showToast]);
+
+  // Reactively dismiss open grace period popup the moment a customer pays for that plate
+  useEffect(() => {
+    if (!inquiryModalOpen || !checkResult || checkResult.compliant || checkResult.zeroGrace) return;
+    const activePlate = checkResult.plate || formattedCheckPlate;
+    const activeKey = normalizePlateKey(activePlate);
+    if (!activeKey) return;
+    const isNowPaid = customerPaidSessions.some(
+      (s: any) =>
+        normalizePlateKey(s.plate) === activeKey &&
+        (!checkZoneId || !s.zoneId || s.zoneId === checkZoneId)
+    );
+    if (isNowPaid) {
+      setInquiryModalOpen(false);
+      setReinspectFollowUpId(null);
+      setCheckResult(null);
+      showToast(
+        'ok',
+        pickLang(lang, {
+          en: `Customer paid for ${activePlate} — Grace period popup closed automatically.`,
+          ar: `قام العميل بالدفع للمركبة ${activePlate} — تم إغلاق نافذة مهلة السماح تلقائياً.`,
+        })
+      );
+    }
+  }, [inquiryModalOpen, checkResult, formattedCheckPlate, checkZoneId, customerPaidSessions, lang, showToast]);
 
   // Automatically burn official evidence stamp (Parking ID, Slot ID, Inspector ID, Plate, Date & Time) onto vehicle photo
   useEffect(() => {
@@ -875,6 +902,17 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               ar: `عدّاد مهلة السماح نشط · الحالة ${data.caseItem?.id || data.followUp.caseId || data.followUp.id}`,
             })
           );
+          return;
+        }
+        if (data.status?.zeroGrace && effectivePhoto) {
+          showToast(
+            'ok',
+            pickLang(lang, {
+              en: `${data.status.fineType || 'Restricted zone'} detected — Automatically turned into violation (no grace period).`,
+              ar: `تم رصد ${data.status.fineType || 'منطقة محظورة'} — تم التحويل فوراً إلى مخالفة بدون مهلة سماح.`,
+            })
+          );
+          await handleIssueFine(effectivePhoto, data.status.fineType || 'Restricted zone');
           return;
         }
         setNowMs(Date.now());
@@ -1394,9 +1432,10 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     await runPlateComplianceCheck(formattedCheckPlate);
   };
 
-  const handleIssueFine = async (overridePhotoUrl?: string) => {
+  const handleIssueFine = async (overridePhotoUrl?: string, overrideViolationType?: string) => {
     if (!formattedCheckPlate) return;
     const effectiveImageUrl = overridePhotoUrl || finePhoto;
+    const effectiveViolationType = overrideViolationType || fineType;
     setBusy(true);
     try {
       const res = await authFetch('/api/field/fine', {
@@ -1406,7 +1445,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           plate: formattedCheckPlate,
           zoneId: checkZoneId,
           spaceId: checkSpaceId,
-          violationType: fineType,
+          violationType: effectiveViolationType,
           note: fineNote,
           imageUrl: effectiveImageUrl,
         }),
