@@ -1,5 +1,41 @@
 [
   {
+    "id": "LRN-1797838266564-539",
+    "rawPlate": "AJM B 91618",
+    "finalPlate": "AJM B 91618",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T07:31:06.564Z"
+  },
+  {
+    "id": "LRN-1797838018292-992",
+    "rawPlate": "AJM B 91618",
+    "finalPlate": "AJM B 91618",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T07:26:58.292Z"
+  },
+  {
+    "id": "LRN-1797838016566-303",
+    "rawPlate": "AJM B 91618",
+    "finalPlate": "AJM B 91618",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T07:26:56.566Z"
+  },
+  {
     "id": "LRN-1797832659113-970",
     "rawPlate": "AJM B 91618",
     "finalPlate": "AJM B 91618",
