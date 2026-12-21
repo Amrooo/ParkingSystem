@@ -1,5 +1,77 @@
 [
   {
+    "id": "LRN-1797832659113-970",
+    "rawPlate": "AJM B 91618",
+    "finalPlate": "AJM B 91618",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T05:57:39.113Z"
+  },
+  {
+    "id": "LRN-1797832656096-411",
+    "rawPlate": "AJM B 91618",
+    "finalPlate": "AJM B 91618",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T05:57:36.096Z"
+  },
+  {
+    "id": "LRN-1797832278773-213",
+    "rawPlate": "AJM A 68829",
+    "finalPlate": "AJM A 68829",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T05:51:18.773Z"
+  },
+  {
+    "id": "LRN-1797832240175-421",
+    "rawPlate": "AJM A 68829",
+    "finalPlate": "AJM A 68829",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T05:50:40.175Z"
+  },
+  {
+    "id": "LRN-1797830840291-236",
+    "rawPlate": "AJM D 7593",
+    "finalPlate": "AJM D 7593",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T05:27:20.291Z"
+  },
+  {
+    "id": "LRN-1797830833661-919",
+    "rawPlate": "AJM D 7593",
+    "finalPlate": "AJM D 7593",
+    "emirate": "AJM",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-21T05:27:13.661Z"
+  },
+  {
     "id": "LRN-1797500796331-793",
     "rawPlate": "AD 21 80568",
     "finalPlate": "AD 21 80568",
