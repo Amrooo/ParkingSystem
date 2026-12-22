@@ -25,6 +25,7 @@ try {
 import { registerWebPushRoutes, sendCustomerWebPush } from './src/server/webPushService';
 import { registerTowingRoutes } from './src/server/towingService';
 import { registerAssetsLifecycleRoutes } from './src/server/assetsLifecycleService';
+import { registerPatrolAnprRoutes } from './src/server/patrolAnprService';
 import type {
   AnprNightlyRetrainStatus,
   AnprRead,
@@ -7592,6 +7593,23 @@ async function startServer() {
   registerAssetsLifecycleRoutes(app, {
     requireRoles,
     emitPortalNotification,
+    broadcastState,
+  });
+
+  registerPatrolAnprRoutes(app, {
+    getAuthUser,
+    zones,
+    spaces,
+    cases,
+    paymentsPermits,
+    fieldFollowUps,
+    getActiveConfig,
+    normalizeCanonicalPlate,
+    plateFingerprint,
+    evaluatePlateStatus,
+    hasRecentDuplicateFine,
+    emitPortalNotification,
+    savePersistedWorkspaceState,
     broadcastState,
   });
 
@@ -15827,10 +15845,10 @@ async function startServer() {
     console.log(`Customer App available at http://0.0.0.0:${PORT}/customer (alias: /driver)`);
   });
 
-  // Also serve HTTPS on port 3443 (enables native live Microphone & Camera on tablets/phones over LAN)
+  // Also serve HTTPS on port 3443 on local LAN (skipped on Cloud Run where TLS is terminated automatically)
   const tlsKeyPath = path.join(__dirname, 'certs', 'dev-key.pem');
   const tlsCertPath = path.join(__dirname, 'certs', 'dev-cert.pem');
-  if (fs.existsSync(tlsKeyPath) && fs.existsSync(tlsCertPath)) {
+  if (!process.env.K_SERVICE && fs.existsSync(tlsKeyPath) && fs.existsSync(tlsCertPath)) {
     const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
     const httpsServer = https.createServer(
       {

@@ -6,6 +6,22 @@ import './index.css';
 
 installDefaultPlatformTimeZone();
 
+// Route all relative /api/* requests to VITE_API_BASE_URL when packaged as a native iOS/Android Capacitor app
+const MOBILE_API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+if (typeof window !== 'undefined' && MOBILE_API_BASE) {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string' && input.startsWith('/api/')) {
+      return nativeFetch(`${MOBILE_API_BASE}${input}`, init);
+    }
+    if (input instanceof Request && input.url.startsWith(`${window.location.origin}/api/`)) {
+      const targetUrl = input.url.replace(window.location.origin, MOBILE_API_BASE);
+      return nativeFetch(new Request(targetUrl, input), init);
+    }
+    return nativeFetch(input, init);
+  }) as typeof window.fetch;
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
     event.preventDefault();

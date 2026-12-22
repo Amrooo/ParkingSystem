@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-mobile
+.git
+.env
+.env.*
+!.env.example
+certs
+ios
+android
+.aistudio
+*.log
+.DS_Store

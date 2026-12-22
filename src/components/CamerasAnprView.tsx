@@ -38,6 +38,7 @@ import {
 } from './UaePlateAndDossier';
 import { VehiclesRegistryGrid } from './VehiclesRegistryGrid';
 import { AnprTeachPanel } from './AnprTeachPanel';
+import { PatrolAnprIntegrationView } from './PatrolAnprIntegrationView';
 import { anprCameraFeedA, resolveMediaUrl, robotPatrolFeed } from '../assets/media';
 import { authFetch } from '../utils/authClient';
 
@@ -143,7 +144,7 @@ export function CamerasAnprView({
   const isAr = lang === 'ar';
 
   const [viewMode, setViewMode] = useState<
-    'merged_wall' | 'camera_cards' | 'spotlight' | 'site_vms'
+    'merged_wall' | 'camera_cards' | 'spotlight' | 'site_vms' | 'patrol_anpr'
   >('merged_wall');
   const [selectedCamId, setSelectedCamId] = useState(state.cameras[0]?.id || 'CAM-A01');
   const [targetSpaceId, setTargetSpaceId] = useState(state.spaces[0]?.id || 'A03');
@@ -708,11 +709,39 @@ export function CamerasAnprView({
                   {state.cameras.length}
                 </span>
               </button>
+              <button
+                onClick={() => setViewMode('patrol_anpr')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all duration-200 cursor-pointer ${
+                  viewMode === 'patrol_anpr'
+                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <Car className="w-3.5 h-3.5" />
+                <span>{isAr ? 'دورية ANPR + QR' : 'Patrol ANPR + QR'}</span>
+              </button>
             </div>
           </div>
         </div>
 
         <AnimatePresence mode="wait">
+          {viewMode === 'patrol_anpr' && (
+            <motion.div
+              key="patrol-anpr-integration"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+              className="p-4"
+            >
+              <PatrolAnprIntegrationView
+                lang={lang}
+                zones={state.zones}
+                spaces={state.spaces}
+                onRefreshState={onRefreshState}
+              />
+            </motion.div>
+          )}
           {viewMode === 'merged_wall' && (
             <motion.div
               key="merged-wall-grid"
