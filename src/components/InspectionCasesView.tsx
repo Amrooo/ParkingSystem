@@ -34,6 +34,7 @@ import { TRANSLATIONS, isRtlLanguage, pickLang, type Language } from '../i18n/tr
 import { getExactViolationLabel, getExactViolationTags } from '../utils/violationLabel';
 import { getShortProcedureBadge } from '../data/abuDhabiViolations2017';
 import { PatrolRobotSvgIcon, UaeLicensePlate } from './UaePlateAndDossier';
+import { ADMIN_TASK_TEMPLATES, type AdminTaskActionType } from './AdminTaskAssignModal';
 import { authFetch } from '../utils/authClient';
 import { CaseHistoryAndChatPanel } from './CaseHistoryAndChatPanel';
 import { VehiclesRegistryGrid } from './VehiclesRegistryGrid';
@@ -521,6 +522,7 @@ export function InspectionCasesView({
   const [dispatchPickerOpen, setDispatchPickerOpen] = useState(false);
   const [dispatchTab, setDispatchTab] = useState<'inspectors' | 'robots' | 'patrols'>('inspectors');
   const [dispatchBusyId, setDispatchBusyId] = useState<string | null>(null);
+  const [dispatchTaskType, setDispatchTaskType] = useState<AdminTaskActionType>('verify_vehicle');
   const [verifyFeedback, setVerifyFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -753,6 +755,8 @@ export function InspectionCasesView({
     setSubmitting(true);
     setAuditNotice(null);
     try {
+      const tpl =
+        ADMIN_TASK_TEMPLATES.find((t) => t.key === dispatchTaskType) || ADMIN_TASK_TEMPLATES[0];
       const res = await authFetch(
         `/api/hub/cases/${encodeURIComponent(selectedCase.id)}/dispatch-inspector`,
         {
@@ -760,7 +764,11 @@ export function InspectionCasesView({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             inspectorId,
-            note: notesInput.trim() || undefined,
+            taskActionType: tpl.key,
+            taskChecklist: isAr ? tpl.processAr : tpl.processEn,
+            title: `${tpl.titleEn} · ${selectedCase.spaceId}`,
+            titleAr: `${tpl.titleAr} · ${selectedCase.spaceId}`,
+            note: notesInput.trim() || (isAr ? tpl.descAr : tpl.descEn),
           }),
         }
       );
@@ -2532,6 +2540,41 @@ export function InspectionCasesView({
                         transition={{ duration: 0.18 }}
                         className="space-y-2.5"
                       >
+                        {(() => {
+                          const activeTpl =
+                            ADMIN_TASK_TEMPLATES.find((t) => t.key === dispatchTaskType) || ADMIN_TASK_TEMPLATES[0];
+                          return (
+                            <div className="p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/70 space-y-1.5">
+                              <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-300">
+                                {isAr ? 'اختر المهمة المطلوبة للمفتش' : 'Select Task to Assign to Inspector'}
+                              </label>
+                              <select
+                                value={dispatchTaskType}
+                                onChange={(e) => setDispatchTaskType(e.target.value as AdminTaskActionType)}
+                                className="w-full h-9 px-2.5 rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+                              >
+                                {ADMIN_TASK_TEMPLATES.map((tpl) => (
+                                  <option key={tpl.key} value={tpl.key}>
+                                    {isAr ? tpl.titleAr : tpl.titleEn}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {(isAr ? activeTpl.processAr : activeTpl.processEn).map((st, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-sky-200/70 dark:border-sky-800/60 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                                  >
+                                    <span className="w-3.5 h-3.5 rounded-full bg-[#0054A6] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                                      {idx + 1}
+                                    </span>
+                                    <span>{st}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
                         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1">
                           <span className="font-bold">
                             {isAr

@@ -1,7 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { installDefaultPlatformTimeZone } from './utils/timezone';
 import App from './App.tsx';
 import './index.css';
+
+installDefaultPlatformTimeZone();
 
 // Prevent stale PWA Service Workers or outdated Vite preload chunks from causing white screens
 if (typeof window !== 'undefined') {

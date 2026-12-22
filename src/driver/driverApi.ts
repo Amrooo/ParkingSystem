@@ -176,7 +176,8 @@ export function disputeCitationFine(payload: {
 export function purchaseDriverPermit(payload: {
   driverId?: string;
   plate: string;
-  permitType: 'Resident Permit' | 'EV Pass' | 'POD Permit' | 'Company Permit';
+  permitType: 'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit';
+  applicantResidency?: 'citizen' | 'resident';
   zoneId: string;
   days?: number;
   paymentMethod: DriverReceipt['paymentMethod'];

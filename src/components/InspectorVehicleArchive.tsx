@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -745,8 +745,17 @@ export function InspectorVehiclesArchiveView({
   const [search, setSearch] = useState(initialSearch);
   const [filter, setFilter] = useState<GridFilterKey>('all');
   const [violationTypeFilter, setViolationTypeFilter] = useState<'ALL' | InspectionCase['violationType']>('ALL');
+  const [dateRangeFilter, setDateRangeFilter] = useState<'all' | '1h' | 'today' | '24h' | 'yesterday' | '7d' | 'custom'>('all');
+  const [customDateFilter, setCustomDateFilter] = useState<string>('');
   const [selectedProfileKey, setSelectedProfileKey] = useState<string | null>(null);
+  const [expandedNotifGroups, setExpandedNotifGroups] = useState<Record<string, boolean>>({});
+  const [showAllNotifs, setShowAllNotifs] = useState<boolean>(false);
   const [lightboxUrl, setLightboxUrl] = useState<{ url: string; caption: string } | null>(null);
+
+  useEffect(() => {
+    setShowAllNotifs(false);
+    setExpandedNotifGroups({});
+  }, [selectedProfileKey]);
 
   const zoneById = useMemo(() => {
     const map = new Map<string, ParkingZone>();
@@ -1073,9 +1082,19 @@ export function InspectorVehiclesArchiveView({
       grace: 2,
       paid: 3,
     };
-    // Always put newest cases & most recently updated vehicles FIRST
+    // Sort each vehicle's citations & notifications strictly newest -> oldest
+    for (const item of result) {
+      item.citations.sort(
+        (a, b) =>
+          new Date(b.initialObservation?.timestamp || b.decisionAt || 0).getTime() -
+          new Date(a.initialObservation?.timestamp || a.decisionAt || 0).getTime()
+      );
+      item.notifications.sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+    }
+    // Sort all vehicles & cases strictly from most recent to oldest
     return result.sort((a, b) => {
-      if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
       const diff = new Date(b.lastUpdatedAt).getTime() - new Date(a.lastUpdatedAt).getTime();
       if (diff !== 0) return diff;
       return priority[a.state] - priority[b.state];
@@ -1112,6 +1131,9 @@ export function InspectorVehiclesArchiveView({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const nowDate = new Date(nowMs);
+    const startOfTodayMs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
+    const startOfYesterdayMs = startOfTodayMs - 86_400_000;
     return unifiedProfiles.filter((p) => {
       if (filter === 'paid' && p.state !== 'paid') return false;
       if (filter === 'grace' && p.state !== 'grace') return false;
@@ -1123,6 +1145,20 @@ export function InspectorVehiclesArchiveView({
         !p.citations.some((c) => c.violationType === violationTypeFilter)
       ) {
         return false;
+      }
+      if (dateRangeFilter !== 'all') {
+        const ts = new Date(p.lastUpdatedAt).getTime();
+        if (!Number.isFinite(ts)) return false;
+        if (dateRangeFilter === '1h' && nowMs - ts > 3_600_000) return false;
+        if (dateRangeFilter === 'today' && ts < startOfTodayMs) return false;
+        if (dateRangeFilter === '24h' && nowMs - ts > 86_400_000) return false;
+        if (dateRangeFilter === 'yesterday' && (ts < startOfYesterdayMs || ts >= startOfTodayMs)) return false;
+        if (dateRangeFilter === '7d' && nowMs - ts > 7 * 86_400_000) return false;
+        if (dateRangeFilter === 'custom' && customDateFilter) {
+          const dObj = new Date(ts);
+          const ymd = `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, '0')}-${String(dObj.getDate()).padStart(2, '0')}`;
+          if (ymd !== customDateFilter) return false;
+        }
       }
       if (!q) return true;
       return (
@@ -1140,7 +1176,7 @@ export function InspectorVehiclesArchiveView({
         )
       );
     });
-  }, [unifiedProfiles, search, filter, violationTypeFilter]);
+  }, [unifiedProfiles, search, filter, violationTypeFilter, dateRangeFilter, customDateFilter, nowMs]);
 
   const activeProfile = useMemo(
     () => (selectedProfileKey ? unifiedProfiles.find((p) => p.key === selectedProfileKey) || null : null),
@@ -1274,8 +1310,8 @@ export function InspectorVehiclesArchiveView({
           )}
         </div>
 
-        {/* Two Clean Dropdown Filters: Vehicle State + Violation Type */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+        {/* Three Clean Dropdown Filters: Vehicle State + Violation Type + Date/Time (Newest First) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
           <div>
             <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
               {pickLang(lang, { en: 'Vehicle State / Filter', ar: 'حالة المركبة' })}
@@ -1347,6 +1383,38 @@ export function InspectorVehiclesArchiveView({
                 })}
               </select>
               <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              {pickLang(lang, { en: 'Date / Time (Newest First)', ar: 'التاريخ / الوقت (الأحدث أولاً)' })}
+            </label>
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <select
+                  value={dateRangeFilter}
+                  onChange={(e) => setDateRangeFilter(e.target.value as typeof dateRangeFilter)}
+                  className="w-full h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
+                >
+                  <option value="all">{pickLang(lang, { en: 'All Dates & Times', ar: 'جميع التواريخ' })}</option>
+                  <option value="1h">{pickLang(lang, { en: 'Last 1 Hour', ar: 'آخر ساعة' })}</option>
+                  <option value="today">{pickLang(lang, { en: 'Today', ar: 'اليوم' })}</option>
+                  <option value="24h">{pickLang(lang, { en: 'Last 24 Hours', ar: 'آخر 24 ساعة' })}</option>
+                  <option value="yesterday">{pickLang(lang, { en: 'Yesterday', ar: 'أمس' })}</option>
+                  <option value="7d">{pickLang(lang, { en: 'Last 7 Days', ar: 'آخر 7 أيام' })}</option>
+                  <option value="custom">{pickLang(lang, { en: 'Specific Date...', ar: 'تاريخ محدد...' })}</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
+              </div>
+              {dateRangeFilter === 'custom' && (
+                <input
+                  type="date"
+                  value={customDateFilter}
+                  onChange={(e) => setCustomDateFilter(e.target.value)}
+                  className="h-[38px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+                />
+              )}
             </div>
           </div>
         </div>
@@ -1817,16 +1885,64 @@ export function InspectorVehiclesArchiveView({
                 );
               })()}
 
-              {/* Linked Notifications & Dispatches */}
-              {(activeProfile.notifications.length > 0 || activeProfile.linkedTask) && (
-                <div className="space-y-2">
-                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                    <Bell className="w-4 h-4 text-indigo-600" />
-                    <span>{pickLang(lang, { en: 'Linked Notifications & Alerts', ar: 'الإشعارات والتنبيهات المرتبطة' })}</span>
-                  </div>
-                  <div className="space-y-1.5">
+              {/* Linked Notifications & Dispatches — Grouped by Date with Full Date & Time */}
+              {(activeProfile.notifications.length > 0 || activeProfile.linkedTask) && (() => {
+                const nowD = new Date(nowMs);
+                const todayKey = `${nowD.getFullYear()}-${nowD.getMonth()}-${nowD.getDate()}`;
+                const yestD = new Date(nowMs - 86_400_000);
+                const yestKey = `${yestD.getFullYear()}-${yestD.getMonth()}-${yestD.getDate()}`;
+
+                const visibleNotifs = showAllNotifs
+                  ? activeProfile.notifications
+                  : activeProfile.notifications.slice(0, 4);
+
+                const grouped = new Map<string, { label: string; items: ClientPortalNotification[] }>();
+                for (const n of visibleNotifs) {
+                  const dt = new Date(n.createdAt);
+                  const dayKey = `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`;
+                  const label =
+                    dayKey === todayKey
+                      ? pickLang(lang, { en: 'Today', ar: 'اليوم' })
+                      : dayKey === yestKey
+                        ? pickLang(lang, { en: 'Yesterday', ar: 'أمس' })
+                        : dt.toLocaleDateString(isAr ? 'ar-AE' : 'en-GB', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          });
+                  if (!grouped.has(dayKey)) grouped.set(dayKey, { label, items: [] });
+                  grouped.get(dayKey)!.items.push(n);
+                }
+                const groupsArr = Array.from(grouped.entries());
+
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <Bell className="w-4 h-4 text-indigo-600" />
+                        <span>
+                          {pickLang(lang, { en: 'Notifications & Alerts', ar: 'الإشعارات والتنبيهات' })} (
+                          {activeProfile.notifications.length})
+                        </span>
+                      </div>
+                      {activeProfile.notifications.length > 4 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllNotifs((prev) => !prev)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 cursor-pointer hover:bg-indigo-100"
+                        >
+                          {showAllNotifs
+                            ? pickLang(lang, { en: 'Show Less', ar: 'عرض أقل' })
+                            : pickLang(lang, {
+                                en: `Show All (${activeProfile.notifications.length})`,
+                                ar: `عرض الكل (${activeProfile.notifications.length})`,
+                              })}
+                        </button>
+                      )}
+                    </div>
+
                     {activeProfile.linkedTask && (
-                      <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800 text-xs">
+                      <div className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800 text-xs">
                         <div className="font-extrabold text-[#0054A6] dark:text-sky-300">
                           {activeProfile.linkedTask.id} · {isAr ? activeProfile.linkedTask.titleAr : activeProfile.linkedTask.title}
                         </div>
@@ -1835,27 +1951,71 @@ export function InspectorVehiclesArchiveView({
                         </div>
                       </div>
                     )}
-                    {activeProfile.notifications.map((n) => (
-                      <div
-                        key={n.id}
-                        className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/70 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-indigo-950 dark:text-indigo-200">
-                            {isAr ? n.titleAr : n.title}
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                            {new Date(n.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <p className="text-[11.5px] text-indigo-900/80 dark:text-indigo-200/80 mt-0.5">
-                          {isAr ? n.messageAr : n.message}
-                        </p>
-                      </div>
-                    ))}
+
+                    <div className="space-y-2">
+                      {groupsArr.map(([dayKey, group]) => {
+                        const isCollapsed = Boolean(expandedNotifGroups[dayKey] === false);
+                        return (
+                          <div
+                            key={dayKey}
+                            className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedNotifGroups((prev) => ({
+                                  ...prev,
+                                  [dayKey]: prev[dayKey] === false ? true : false,
+                                }))
+                              }
+                              className="w-full px-3 py-1.5 bg-slate-100/90 dark:bg-slate-800/80 flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-700 dark:text-slate-200 cursor-pointer"
+                            >
+                              <span>
+                                {group.label} · {group.items.length}{' '}
+                                {pickLang(lang, { en: 'alert(s)', ar: 'تنبيه' })}
+                              </span>
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                                  isCollapsed ? '-rotate-90' : ''
+                                }`}
+                              />
+                            </button>
+                            {!isCollapsed && (
+                              <div className="divide-y divide-slate-200/70 dark:divide-slate-700/60">
+                                {group.items.map((n) => {
+                                  const dt = new Date(n.createdAt);
+                                  const dateTimeStr = `${dt.toLocaleDateString('en-GB', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                  })} · ${dt.toLocaleTimeString('en-GB', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}`;
+                                  return (
+                                    <div key={n.id} className="px-3 py-2 text-xs">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-bold text-slate-900 dark:text-white truncate">
+                                          {isAr ? n.titleAr : n.title}
+                                        </span>
+                                        <span className="text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                                          {dateTimeStr}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                                        {isAr ? n.messageAr : n.message}
+                                      </p>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Evidence Photos Gallery */}
               <div className="space-y-2">
@@ -1902,47 +2062,11 @@ export function InspectorVehiclesArchiveView({
                 )}
               </div>
 
-              {/* Direct Field Actions — Hidden Once Vehicle Is Already Violated */}
-              {!isViolatedProfile && (
-                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const p = activeProfile;
-                      setSelectedProfileKey(null);
-                      onReinspectVehicle({
-                        plate: p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? '' : p.plate,
-                        zoneId: p.zoneId,
-                        spaceId: p.spaceId,
-                        spaceType: p.spaceType,
-                        followUpId: p.activeFollowUp?.id,
-                      });
-                    }}
-                    className="min-h-[44px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
-                  >
-                    <ScanLine className="w-4 h-4" />
-                    <span>
-                      {activeProfile.activeFollowUp
-                        ? pickLang(lang, { en: 'Re-Inspect Vehicle', ar: 'إعادة فحص المركبة' })
-                        : pickLang(lang, { en: 'Inspect / Verify Vehicle', ar: 'فحص / استعلام عن المركبة' })}
-                    </span>
-                  </button>
+                </div>
 
-                  {activeProfile.activeFollowUp ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        const id = activeProfile.activeFollowUp!.id;
-                        onClearFollowUp(id);
-                        setSelectedProfileKey(null);
-                      }}
-                      className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الملاحظة' })}</span>
-                    </button>
-                  ) : (
+                {/* Sticky Fixed Direct Field Actions Footer — Always Visible Without Scrolling */}
+                {!isViolatedProfile && (
+                  <div className="shrink-0 px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1953,18 +2077,55 @@ export function InspectorVehiclesArchiveView({
                           zoneId: p.zoneId,
                           spaceId: p.spaceId,
                           spaceType: p.spaceType,
-                          openViolationPanel: true,
+                          followUpId: p.activeFollowUp?.id,
                         });
                       }}
-                      className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
                     >
-                      <ShieldAlert className="w-4 h-4" />
-                      <span>{pickLang(lang, { en: 'Propose Violation for Audit', ar: 'تسجيل مخالفة للتدقيق' })}</span>
+                      <ScanLine className="w-4 h-4" />
+                      <span>
+                        {activeProfile.activeFollowUp
+                          ? pickLang(lang, { en: 'Re-Inspect Vehicle', ar: 'إعادة فحص المركبة' })
+                          : pickLang(lang, { en: 'Inspect / Verify Vehicle', ar: 'فحص / استعلام عن المركبة' })}
+                      </span>
                     </button>
-                  )}
-                </div>
-              )}
-                </div>
+
+                    {activeProfile.activeFollowUp ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const id = activeProfile.activeFollowUp!.id;
+                          onClearFollowUp(id);
+                          setSelectedProfileKey(null);
+                        }}
+                        className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الملاحظة' })}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = activeProfile;
+                          setSelectedProfileKey(null);
+                          onReinspectVehicle({
+                            plate: p.plate.startsWith('BAY ') || p.plate === 'ZONE ALERT' ? '' : p.plate,
+                            zoneId: p.zoneId,
+                            spaceId: p.spaceId,
+                            spaceType: p.spaceType,
+                            openViolationPanel: true,
+                          });
+                        }}
+                        className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <ShieldAlert className="w-4 h-4" />
+                        <span>{pickLang(lang, { en: 'Propose Violation for Audit', ar: 'تسجيل مخالفة للتدقيق' })}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>,
             document.body

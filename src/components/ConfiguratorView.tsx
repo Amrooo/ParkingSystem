@@ -1378,6 +1378,59 @@ export function ConfiguratorView({
                       />
                     </div>
                   </div>
+
+                  {/* Configurable Towing & Roadside Service Fees (AED) */}
+                  <div className="pt-3 mt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
+                      {pickLang(lang, {
+                        en: 'Towing & Roadside Service Fees (AED)',
+                        ar: 'رسوم خدمات السحب والمساعدة على الطريق (درهم)',
+                      })}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {(
+                        [
+                          { key: 'towing' as const, en: 'Flatbed Towing', ar: 'سحب وونش', def: 250, max: 1000 },
+                          { key: 'battery' as const, en: 'Battery Jump', ar: 'شحن بطارية', def: 85, max: 500 },
+                          { key: 'tire' as const, en: 'Flat Tire Change', ar: 'تبديل إطار', def: 95, max: 500 },
+                          { key: 'fuel' as const, en: 'Emergency Fuel', ar: 'تزويد وقود', def: 75, max: 500 },
+                          { key: 'lockout' as const, en: 'Lockout Unlock', ar: 'فتح المركبة', def: 120, max: 500 },
+                        ] as const
+                      ).map((item) => {
+                        const curFees = draft.operations.towingFeesAed || {
+                          towing: 250,
+                          battery: 85,
+                          tire: 95,
+                          fuel: 75,
+                          lockout: 120,
+                        };
+                        return (
+                          <div key={item.key} className="space-y-1">
+                            <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                              {lang === 'ar' ? item.ar : item.en}
+                            </span>
+                            <StepperControl
+                              compact
+                              value={curFees[item.key] ?? item.def}
+                              min={0}
+                              max={item.max}
+                              step={5}
+                              unit="AED"
+                              onChange={(v) =>
+                                setDraft({
+                                  ...draft,
+                                  operations: {
+                                    ...draft.operations,
+                                    towingFeesAed: { ...curFees, [item.key]: v },
+                                  },
+                                })
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

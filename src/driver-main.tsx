@@ -1,7 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { installDefaultPlatformTimeZone } from './utils/timezone';
 import { DriverApp } from './driver/DriverApp';
 import './index.css';
+
+installDefaultPlatformTimeZone();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
@@ -14,7 +17,10 @@ if (typeof window !== 'undefined') {
       .getRegistrations()
       .then((regs) => {
         regs.forEach((r) => {
-          void r.unregister();
+          // Keep our Customer Push Notification worker (/sw.js) active!
+          if (!r.active?.scriptURL?.endsWith('/sw.js')) {
+            void r.unregister();
+          }
         });
       })
       .catch(() => {});

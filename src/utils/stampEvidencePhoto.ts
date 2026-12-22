@@ -1,3 +1,5 @@
+import { formatStampDateTime } from './timezone';
+
 export interface EvidenceStampMeta {
   areaId: string;
   zoneId: string;
@@ -121,8 +123,7 @@ export async function stampEvidencePhoto(
         ctx.drawImage(img, 0, 0, w, h);
 
         const dt = meta.timestampIso ? new Date(meta.timestampIso) : new Date();
-        const pad2 = (n: number) => String(n).padStart(2, '0');
-        const dateTimeStr = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}:${pad2(dt.getSeconds())}`;
+        const dateTimeStr = formatStampDateTime(dt);
 
         const areaLabel = (meta.areaId || 'ALL').toUpperCase();
         const zoneLabel = (meta.zoneId || '—').toUpperCase();

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { DriverVehicle, ParkingSpace, ParkingZone } from '../types/parkingHub';
+import { syncTimeZoneFromLocation } from '../utils/timezone';
 
 export interface LatLng {
   lat: number;
@@ -735,6 +736,7 @@ export function ParkingMapLocator({
       (pos) => {
         setLocatingGps(false);
         const gpsCoord = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        syncTimeZoneFromLocation(gpsCoord.lat, gpsCoord.lng);
         const distFromServiceArea = haversineMeters(gpsCoord, ABU_DHABI_CENTER);
         if (distFromServiceArea <= 85_000) {
           applyNearestFromPin(

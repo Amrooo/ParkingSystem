@@ -106,6 +106,13 @@ import {
   YandexMiniZoneMap,
 } from './ParkingMapLocator';
 import { ParkingTicketCard, TicketQrModal, type ParkingTicketData } from './ParkingTicketCard';
+import {
+  enableCustomerPushNotifications,
+  getCustomerPushState,
+  showCustomerBackgroundNotification,
+  triggerTestCustomerPush,
+  type CustomerPushState,
+} from './pushNotifications';
 import { SealedParkingAgent } from './SealedParkingAgent';
 import {
   PaymentMethodIcon,
@@ -120,6 +127,7 @@ import {
   type CustomerSheetKey,
   type SavedCarPin,
 } from './CustomerSmartEcosystem';
+import { CustomerTowingOrderBanner } from './CustomerTowingOrderBanner';
 import { SaaedCinematicIntro } from './SaaedCinematicIntro';
 import { WalkthroughScene } from './WalkthroughScene';
 import {
@@ -519,6 +527,64 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   } | null>(null);
   const [extendPaymentMethod, setExtendPaymentMethod] =
     useState<DriverReceipt['paymentMethod']>('ParkPay Wallet');
+  const [pushState, setPushState] = useState<CustomerPushState>('prompt');
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushBannerDismissed, setPushBannerDismissed] = useState(false);
+  const lastSeenNoticeIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    void getCustomerPushState().then((st) => setPushState(st));
+  }, []);
+
+  // Re-sync push subscription plates silently when already granted
+  useEffect(() => {
+    if (!signedIn || !data || pushState !== 'subscribed') return;
+    void enableCustomerPushNotifications({
+      driverId: data.driver.id,
+      plates: data.vehicles.map((v) => v.plate),
+    });
+  }, [signedIn, data?.driver?.id, data?.vehicles?.length, pushState]);
+
+  // Background OS notification fallback whenever a new notice arrives while app is minimized/hidden
+  useEffect(() => {
+    const latest = data?.notices?.[0];
+    if (!latest) return;
+    if (lastSeenNoticeIdRef.current && lastSeenNoticeIdRef.current !== latest.id) {
+      if (typeof document !== 'undefined' && document.hidden && pushState === 'subscribed') {
+        void showCustomerBackgroundNotification(latest.title, latest.body, '/customer');
+      }
+    }
+    lastSeenNoticeIdRef.current = latest.id;
+  }, [data?.notices, pushState]);
+
+  const handleEnablePush = async () => {
+    if (!data) return;
+    setPushBusy(true);
+    try {
+      const res = await enableCustomerPushNotifications({
+        driverId: data.driver.id,
+        plates: data.vehicles.map((v) => v.plate),
+      });
+      if (res.ok) {
+        setPushState('subscribed');
+        setToast({
+          kind: 'success',
+          text: isAr
+            ? 'تم تفعيل الإشعارات الفورية بنجاح! ستصلك تنبيهات التذاكر حتى عند إغلاق التطبيق.'
+            : 'Push notifications enabled! You will receive ticket & parking alerts even when minimized or closed.',
+        });
+        await triggerTestCustomerPush(data.driver.id, isAr);
+      } else {
+        setPushState(Notification.permission === 'denied' ? 'denied' : 'prompt');
+        setToast({
+          kind: 'error',
+          text: res.error || (isAr ? 'تعذر تفعيل الإشعارات' : 'Unable to enable push notifications'),
+        });
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
   const [scannedQrPass, setScannedQrPass] = useState<{
     referenceCode: string;
     plate: string;
@@ -617,7 +683,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null);
   const [showCardsSheet, setShowCardsSheet] = useState(false);
   const [showPermitsModal, setShowPermitsModal] = useState(false);
-  const [permitTypeInput, setPermitTypeInput] = useState<'Resident Permit' | 'EV Pass' | 'POD Permit' | 'Company Permit'>('Resident Permit');
+  const [permitTypeInput, setPermitTypeInput] = useState<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>('Resident Permit');
+  const [villaResidencyInput, setVillaResidencyInput] = useState<'citizen' | 'resident'>('citizen');
   const [permitZoneInput, setPermitZoneInput] = useState<string>('ALL');
   const [permitDaysInput, setPermitDaysInput] = useState<number>(30);
   const [permitAttachments, setPermitAttachments] = useState<Array<{ name: string; dataUrl: string }>>([]);
@@ -1410,12 +1477,22 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     e.preventDefault();
     const targetPlate = selectedPlate || data.vehicles[0]?.plate;
     if (!targetPlate) return;
+    if (permitTypeInput === 'Villa Parking' && villaResidencyInput === 'resident' && permitAttachments.length === 0) {
+      setToast({
+        kind: 'error',
+        text: isAr
+          ? 'يرجى إرفاق إثبات عقد الإيجار (توثيق) لتصريح موقف الفيلا للمقيمين.'
+          : 'Please attach your Rent Contract proof (Tawtheeq) for Resident Villa Parking.',
+      });
+      return;
+    }
     setBusy(true);
     try {
       const res = await purchaseDriverPermit({
         driverId: activeDriverId,
         plate: targetPlate,
         permitType: permitTypeInput,
+        applicantResidency: permitTypeInput === 'Villa Parking' ? villaResidencyInput : undefined,
         zoneId: permitZoneInput,
         days: permitDaysInput,
         paymentMethod,
@@ -1847,16 +1924,12 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
           {/* Minimal Top Bar: SAAED Lockup + Theme / Language / Skip */}
           <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3 shrink-0">
-            <img
-              src={
-                darkMode
-                  ? '/assets/saaed-parking-slogan-dark.webp?v=1'
-                  : '/assets/saaed-parking-slogan.webp?v=1'
-              }
-              alt="SAAED Parking"
-              className="h-10 sm:h-11 w-auto object-contain select-none pointer-events-none"
-              draggable={false}
-            />
+            <div className="flex flex-col items-start select-none pointer-events-none">
+              <SaaedLogo className="h-7 sm:h-8 drop-shadow-[0_3px_7px_rgba(100,116,139,0.2)] dark:drop-shadow-[0_3px_8px_rgba(0,0,0,0.38)]" />
+              <span className="mt-0.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#0054A6] dark:text-sky-300">
+                {isAr ? 'المواقف الذكية' : 'Smart Parking'}
+              </span>
+            </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -2015,16 +2088,16 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
             onClick={dismissScannedQrPass}
           >
             <motion.div
-              initial={{ y: 48, opacity: 0, scale: 0.97 }}
-              animate={{ y: 0, opacity: 1, scale: 1 }}
-              exit={{ y: 48, opacity: 0, scale: 0.97 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+              initial={{ y: '100%', opacity: 0.5 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0.5 }}
+              transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.9 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md rounded-t-[32px] sm:rounded-[30px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden"
+              className="w-full sm:max-w-md rounded-[28px] bg-white dark:bg-slate-900 border-0 shadow-[0_24px_64px_-12px_rgba(7,22,42,0.45)] overflow-hidden"
             >
               {/* Status Header */}
               <div
@@ -2252,15 +2325,13 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             animate={{ opacity: 1, y: 0 }}
             className="w-full max-w-md rounded-[30px] bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl border border-white/95 dark:border-slate-700/80 shadow-[0_24px_60px_rgba(11,34,57,0.22)] p-5 sm:p-6 space-y-4"
           >
-            {/* Centered SAAED Parking Logo & Slogan Header (No White Box Behind Logo) */}
-            <div className="text-center space-y-1.5">
-              <div className="flex justify-center">
-                <img
-                  src={darkMode ? '/assets/saaed-parking-slogan-dark.webp?v=1' : '/assets/saaed-parking-slogan.webp?v=1'}
-                  alt="SAAED PARKING · ساعد للمواقف الذكية"
-                  className="h-[88px] sm:h-[102px] w-auto object-contain select-none pointer-events-none"
-                  draggable={false}
-                />
+            {/* Centered SAAED Logo (Same as Customer App Header) + Smart Parking Slogan */}
+            <div className="text-center space-y-2">
+              <div className="flex flex-col items-center justify-center select-none pointer-events-none">
+                <SaaedLogo className="h-9 sm:h-10 drop-shadow-[0_3px_8px_rgba(15,41,66,0.18)] dark:drop-shadow-[0_3px_10px_rgba(0,0,0,0.4)]" />
+                <span className="mt-1 inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.2em] text-[#0054A6] dark:text-sky-300">
+                  {isAr ? 'المواقف الذكية' : 'Smart Parking'}
+                </span>
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">
@@ -2466,16 +2537,16 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
             onClick={dismissScannedQrPass}
           >
             <motion.div
-              initial={{ y: 48, opacity: 0, scale: 0.97 }}
-              animate={{ y: 0, opacity: 1, scale: 1 }}
-              exit={{ y: 48, opacity: 0, scale: 0.97 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+              initial={{ y: '100%', opacity: 0.5 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0.5 }}
+              transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.9 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md rounded-t-[32px] sm:rounded-[30px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden"
+              className="w-full sm:max-w-md rounded-[28px] bg-white dark:bg-slate-900 border-0 shadow-[0_24px_64px_-12px_rgba(7,22,42,0.45)] overflow-hidden"
             >
               {/* Status Header */}
               <div
@@ -3010,12 +3081,61 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 )}
 
+                {/* Background Push Notifications Opt-In Banner (works even when app is minimized or closed) */}
+                {pushState === 'prompt' && !pushBannerDismissed && (
+                  <div className="mb-3 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-[#0054A6]/10 via-sky-500/10 to-teal-500/10 border border-[#0054A6]/25 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-[#0054A6] text-white flex items-center justify-center shrink-0">
+                        <Bell className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                          {isAr ? 'تفعيل إشعارات التذاكر الفورية' : 'Enable Background Ticket Alerts'}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                          {isAr
+                            ? 'تابع تذاكرك وتنبيهات الانتهاء حتى عند إغلاق التطبيق'
+                            : 'Get live booking, expiry & permit alerts even when minimized or closed'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={pushBusy}
+                        onClick={() => void handleEnablePush()}
+                        className="min-h-[34px] px-3 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                      >
+                        {pushBusy
+                          ? isAr ? 'جاري التفعيل...' : 'Enabling...'
+                          : isAr ? 'تفعيل الآن' : 'Enable Alerts'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPushBannerDismissed(true)}
+                        className="w-8 h-8 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center cursor-pointer"
+                        aria-label="Dismiss"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Balanced 2-Column Desktop / Natural Mobile Flow */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
                   {/* Primary Column: Active Ticket · District Filter · Map · Nearby Spots */}
                   <div className="lg:col-span-7 xl:col-span-8 space-y-4 min-w-0">
-                    {/* Active & Expired Perforated QR Parking Tickets (surfaces immediately when running) */}
-                    {displayedParkingSessions.map((session) => {
+                    {/* Active & Expired Perforated QR Parking Tickets — Adaptive 2-per-Row Grid */}
+                    {displayedParkingSessions.length > 0 && (
+                      <div
+                        className={
+                          displayedParkingSessions.length >= 2
+                            ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch'
+                            : 'grid grid-cols-1 gap-3'
+                        }
+                      >
+                        {displayedParkingSessions.map((session) => {
                       const zone = data.zones.find((z) => z.id === session.zoneId);
                       const parkedBay = data.spaces.find(
                         (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
@@ -3058,6 +3178,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         />
                       );
                     })}
+                      </div>
+                    )}
 
                     {/* District & Favorites Switcher positioned right above the map */}
                     {parkingAreas.length > 0 && (
@@ -3386,6 +3508,13 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       </div>
                     </section>
 
+                    {/* Live Towing Order Tracking Banner (Visible until Towing Vehicle finishes job) */}
+                    <CustomerTowingOrderBanner
+                      driverId={data.driver.id}
+                      isAr={isAr}
+                      onOpenFullTracker={() => setActiveCustomerSheet('roadside')}
+                    />
+
                     {/* Compact Quick Actions Hub (Find My Car · Family · Roadside · Permits · Cases · Hamad AI) */}
                     <CustomerSmartDock
                       isAr={isAr}
@@ -3454,8 +3583,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               ? 'حجز مسبق محمي للمناطق المزدحمة'
                               : 'Protected advance bay hold before arrival'
                             : isAr
-                              ? 'تفعيل التذكرة فوراً عبر كاميرات ANPR'
-                              : 'Instant parking activation synced with ANPR'}
+                              ? 'تفعيل فوري لتذكرة الموقف'
+                              : 'Instant digital parking activation'}
                         </p>
                       </div>
                       <div className="inline-flex rounded-xl bg-[#F4F6F5] dark:bg-slate-800 p-1 shrink-0">
@@ -3607,7 +3736,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               : `Active ${activePlatePermit.type} covers ${currentPlateToBook} until ${new Date(activePlatePermit.validUntil).toLocaleDateString()}.`
                             : isAr
                               ? `فترة الوقوف الليلي المجاني سارية (${data.activeConfig.operations.peakEndHour}:00 – ${data.activeConfig.operations.peakStartHour}:00). الحجز يحفظ الموقف رقمياً.`
-                              : `Night Free Parking window (${data.activeConfig.operations.peakEndHour}:00–${data.activeConfig.operations.peakStartHour}:00) is active; booking secures ANPR priority.`}
+                              : `Night Free Parking window (${data.activeConfig.operations.peakEndHour}:00–${data.activeConfig.operations.peakStartHour}:00) is active — no fee required.`}
                         </span>
                       </div>
                     )}
@@ -4108,7 +4237,14 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         </button>
                       </div>
                     ) : (
-                      displayedParkingSessions.map((session) => {
+                      <div
+                        className={
+                          displayedParkingSessions.length >= 2
+                            ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch'
+                            : 'grid grid-cols-1 gap-3'
+                        }
+                      >
+                        {displayedParkingSessions.map((session) => {
                         const zone = data.zones.find((z) => z.id === session.zoneId);
                         const parkedBay = data.spaces.find(
                           (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
@@ -4147,7 +4283,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             onOpenQrModal={setActiveQrTicket}
                           />
                         );
-                      })
+                      })}
+                      </div>
                     )}
                   </div>
                 )}
@@ -4287,7 +4424,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                 <div className="space-y-1.5 min-w-0">
                                   <div className="text-[11px] text-slate-500 font-mono truncate">
                                     {c.id} · {zone?.code || c.zoneId} · Bay {c.spaceId}
-                                    {c.rmsMeta ? ` · ${isAr ? 'روبوت الدورية' : 'RMS Patrol'}` : ''}
+                                    {c.rmsMeta ? ` · ${isAr ? 'دورية التفتيش' : 'Field Patrol'}` : ''}
                                   </div>
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">{c.violationType}</h3>
@@ -5684,7 +5821,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          {isAr ? 'التحقق عبر روبوت RMS' : 'RMS Patrol Verification'}
+                          {isAr ? 'التحقق الميداني' : 'Field Patrol Verification'}
                         </span>
                         {inspectedCase.rmsMeta?.integrationClientId && (
                           <>
@@ -6049,31 +6186,200 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 <div className="text-xs font-bold text-slate-500">
                   {isAr ? 'تقديم طلب تصريح جديد' : 'Request New Permit (Requires Approval)'}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { t: 'Resident Permit' as const, price: 120 },
-                      { t: 'EV Pass' as const, price: 150 },
-                      { t: 'POD Permit' as const, price: 0 },
-                      { t: 'Company Permit' as const, price: 280 },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.t}
-                      type="button"
-                      onClick={() => setPermitTypeInput(item.t)}
-                      className={`p-2.5 rounded-2xl border text-start cursor-pointer ${permitTypeInput === item.t
-                        ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/35'
-                        : 'border-slate-200 dark:border-slate-700'
-                        }`}
-                    >
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">{item.t}</div>
-                      <div className="text-[11px] font-mono text-[#0054A6]">
-                        {item.price === 0 ? 'Free (Verified)' : `${item.price} AED / 30d`}
+                {(() => {
+                  const residentPermitPlates = new Set(
+                    data.paymentsPermits
+                      .filter(
+                        (p) =>
+                          p.type === 'Resident Permit' &&
+                          ['active', 'pending_review', 'returned'].includes(p.status) &&
+                          (p.driverId === activeDriverId ||
+                            data.vehicles.some((v) => v.plate.toUpperCase() === p.plate.toUpperCase()))
+                      )
+                      .map((p) => p.plate.toUpperCase())
+                  );
+                  const residentCount = residentPermitPlates.size;
+                  const residentLimitReached =
+                    residentCount >= 2 && !residentPermitPlates.has(selectedPlate.toUpperCase());
+                  const residentNextPrice = residentCount === 0 ? 800 : 1200;
+
+                  const villaResidentPlates = new Set(
+                    data.paymentsPermits
+                      .filter(
+                        (p) =>
+                          (p.type === 'Villa Parking' || p.type === 'Resident Permit') &&
+                          ['active', 'pending_review', 'returned'].includes(p.status) &&
+                          (p.driverId === activeDriverId ||
+                            data.vehicles.some((v) => v.plate.toUpperCase() === p.plate.toUpperCase()))
+                      )
+                      .map((p) => p.plate.toUpperCase())
+                  );
+                  const villaResidentCount = villaResidentPlates.size;
+                  const villaResidentLimitReached =
+                    villaResidencyInput === 'resident' &&
+                    villaResidentCount >= 2 &&
+                    !villaResidentPlates.has(selectedPlate.toUpperCase());
+                  const villaResidentNextPrice = villaResidentCount === 0 ? 800 : 1200;
+
+                  const permitOptions = [
+                    {
+                      t: 'Resident Permit' as const,
+                      ar: 'تصريح مقيم',
+                      priceLabel: residentLimitReached
+                        ? isAr ? 'الحد الأقصى (سيارتان)' : 'Max 2 cars reached'
+                        : residentCount === 0
+                          ? isAr ? '800 د.إ (السيارة الأولى)' : '800 AED (1st Car)'
+                          : isAr ? '1,200 د.إ (السيارة الثانية)' : '1,200 AED (2nd Car)',
+                      subLabel: isAr ? 'السيارة 1: 800 · السيارة 2: 1,200 (حد أقصى 2)' : '1st: 800 · 2nd: 1,200 AED (Max 2)',
+                      disabled: residentLimitReached,
+                    },
+                    {
+                      t: 'All Zones Permit' as const,
+                      ar: 'تصريح جميع المناطق',
+                      priceLabel: isAr ? 'مجاني (يتطلب اعتماد)' : 'Free · Requires Approval',
+                      subLabel: isAr ? 'يشمل جميع مناطق المواقف · يتطلب موافقة الإدارة' : 'Covers all parking zones · Admin approval required',
+                      disabled: false,
+                    },
+                    {
+                      t: 'Villa Parking' as const,
+                      ar: 'موقف فيلا',
+                      priceLabel:
+                        villaResidencyInput === 'citizen'
+                          ? isAr ? 'مجاني للمواطنين' : 'Free (UAE Citizen)'
+                          : villaResidentLimitReached
+                            ? isAr ? 'الحد الأقصى (سيارتان)' : 'Max 2 cars reached'
+                            : villaResidentCount === 0
+                              ? isAr ? '800 د.إ (السيارة 1)' : '800 AED (1st Car)'
+                              : isAr ? '1,200 د.إ (السيارة 2)' : '1,200 AED (2nd Car)',
+                      subLabel: isAr
+                        ? 'مواطن: مجاني · مقيم: عقد إيجار (800 / 1,200)'
+                        : 'Citizen: Free · Resident: Rent Contract (800/1200)',
+                      disabled: false,
+                    },
+                    {
+                      t: 'EV Pass' as const,
+                      ar: 'تصريح مركبة كهربائية',
+                      priceLabel: isAr ? '150 د.إ / 30 يوم' : '150 AED / 30d',
+                      subLabel: isAr ? 'مواقف الشحن الكهربائي' : 'EV charging bays',
+                      disabled: false,
+                    },
+                    {
+                      t: 'POD Permit' as const,
+                      ar: 'تصريح أصحاب الهمم',
+                      priceLabel: isAr ? 'مجاني (معتمد)' : 'Free (Verified)',
+                      subLabel: isAr ? 'مواقف أصحاب الهمم' : 'People of Determination',
+                      disabled: false,
+                    },
+                  ];
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        {permitOptions.map((item) => (
+                          <button
+                            key={item.t}
+                            type="button"
+                            disabled={item.disabled}
+                            onClick={() => {
+                              setPermitTypeInput(item.t);
+                              if (item.t === 'All Zones Permit') setPermitZoneInput('ALL');
+                            }}
+                            className={`p-2.5 rounded-2xl border text-start transition-colors ${
+                              item.disabled
+                                ? 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-800/40 opacity-60 cursor-not-allowed'
+                                : permitTypeInput === item.t
+                                  ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/35 cursor-pointer'
+                                  : 'border-slate-200 dark:border-slate-700 cursor-pointer'
+                            }`}
+                          >
+                            <div className="text-xs font-bold text-slate-900 dark:text-white">
+                              {isAr ? item.ar : item.t}
+                            </div>
+                            <div
+                              className={`text-[11px] font-mono font-bold mt-0.5 ${
+                                item.disabled ? 'text-rose-600 dark:text-rose-400' : 'text-[#0054A6]'
+                              }`}
+                            >
+                              {item.priceLabel}
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                              {item.subLabel}
+                            </div>
+                          </button>
+                        ))}
                       </div>
-                    </button>
-                  ))}
-                </div>
+                      {permitTypeInput === 'Resident Permit' && (
+                        <div
+                          className={`px-3 py-2 rounded-xl border text-[11px] font-semibold ${
+                            residentLimitReached
+                              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                              : 'bg-sky-50/80 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-900 dark:text-sky-200'
+                          }`}
+                        >
+                          {residentLimitReached
+                            ? isAr
+                              ? `لقد وصلت للحد الأقصى لتصاريح المقيمين (سيارتان). لا يمكن إضافة سيارة ثالثة.`
+                              : `You have reached the maximum of 2 Resident Permit vehicles (${residentCount}/2).`
+                            : isAr
+                              ? `تصريح مقيم (${residentCount}/2 مستخدم): تكلفة هذه المركبة ${residentNextPrice.toLocaleString()} د.إ سنوياً.`
+                              : `Resident Permit (${residentCount}/2 used): AED ${residentNextPrice.toLocaleString()} / year for this vehicle.`}
+                        </div>
+                      )}
+                      {permitTypeInput === 'Villa Parking' && (
+                        <div className="space-y-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            {isAr ? 'صفة مقدم الطلب (موقف فيلا)' : 'Villa Parking Applicant Status'}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setVillaResidencyInput('citizen')}
+                              className={`min-h-[38px] px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-colors ${
+                                villaResidencyInput === 'citizen'
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {isAr ? 'مواطن إماراتي (مجاني)' : 'UAE Citizen (Free)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setVillaResidencyInput('resident')}
+                              className={`min-h-[38px] px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-colors ${
+                                villaResidencyInput === 'resident'
+                                  ? 'border-[#0054A6] bg-[#0054A6] text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {isAr ? 'مقيم (عقد إيجار)' : 'Resident (Rent Contract)'}
+                            </button>
+                          </div>
+                          <div
+                            className={`px-3 py-2 rounded-xl border text-[11px] font-semibold ${
+                              villaResidencyInput === 'citizen'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                                : villaResidentLimitReached
+                                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                            }`}
+                          >
+                            {villaResidencyInput === 'citizen'
+                              ? isAr
+                                ? 'موقف الفيلا مجاني بالكامل للمواطنين (0 د.إ).'
+                                : 'Villa Parking is completely FREE (AED 0) for UAE Citizens.'
+                              : villaResidentLimitReached
+                                ? isAr
+                                  ? 'لقد وصلت للحد الأقصى للمقيمين (سيارتان). لا يمكن إضافة سيارة ثالثة.'
+                                  : `Maximum 2 vehicles reached for Resident Villa Parking (${villaResidentCount}/2).`
+                                : isAr
+                                  ? `للمقيمين: يرجى إرفاق عقد الإيجار الموثّق أدناه (إلزامي). التكلفة: ${villaResidentNextPrice.toLocaleString()} د.إ سنوياً (الأولى 800 · الثانية 1,200 · حد أقصى سيارتان).`
+                                  : `Resident Villa Parking: Rent Contract proof attachment is required below. Fee: AED ${villaResidentNextPrice.toLocaleString()}/yr (1st car: 800 · 2nd car: 1,200 · Max 2 cars).`}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
@@ -6420,16 +6726,16 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
             onClick={dismissScannedQrPass}
           >
             <motion.div
-              initial={{ y: 48, opacity: 0, scale: 0.97 }}
-              animate={{ y: 0, opacity: 1, scale: 1 }}
-              exit={{ y: 48, opacity: 0, scale: 0.97 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+              initial={{ y: '100%', opacity: 0.5 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0.5 }}
+              transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.9 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md rounded-t-[32px] sm:rounded-[30px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xl overflow-hidden"
+              className="w-full sm:max-w-md rounded-[28px] bg-white dark:bg-slate-900 border-0 shadow-[0_24px_64px_-12px_rgba(7,22,42,0.45)] overflow-hidden"
             >
               {/* Status Header */}
               <div

@@ -22,6 +22,9 @@ try {
 } catch {
   // ignore missing .env
 }
+import { registerWebPushRoutes, sendCustomerWebPush } from './src/server/webPushService';
+import { registerTowingRoutes } from './src/server/towingService';
+import { registerAssetsLifecycleRoutes } from './src/server/assetsLifecycleService';
 import type {
   AnprNightlyRetrainStatus,
   AnprRead,
@@ -3203,6 +3206,14 @@ function emitDriverNotice(params: {
   };
   driverNotices.unshift(notice);
   if (driverNotices.length > 100) driverNotices.length = 100;
+  void sendCustomerWebPush({
+    driverId: notice.driverId,
+    plate: notice.plate,
+    title: params.title,
+    body: params.body,
+    url: '/customer',
+    tag: notice.id,
+  });
   emitPortalNotification({
     targetRoles: ['driver'],
     targetDriverId: notice.driverId,
@@ -3384,18 +3395,16 @@ function expireStaleWaitingChecks(): { expiredCases: number; expiredFollowUps: n
 
 function hasRecentDuplicateFine(
   plate: string,
-  zoneId: string,
+  _zoneId: string,
   excludeCaseId?: string,
-  violationType?: InspectionCase['violationType']
+  _violationType?: InspectionCase['violationType']
 ): InspectionCase | undefined {
   const fp = plateFingerprint(plate);
-  const cooldownMs = 60 * 60_000; // 60-minute duplicate fine cooldown per violation type
+  const cooldownMs = 24 * 60 * 60_000; // Strict 24-hour rule: vehicle cannot be violated twice within 24 hours
   const cutoff = Date.now() - cooldownMs;
   return cases.find((item) => {
     if (excludeCaseId && item.id === excludeCaseId) return false;
-    if (item.stage !== 'confirmed' && item.stage !== 'disputed') return false;
-    if (item.zoneId !== zoneId) return false;
-    if (violationType && item.violationType !== violationType) return false;
+    if (item.stage !== 'confirmed' && item.stage !== 'disputed' && item.stage !== 'awaiting_review') return false;
     if (plateFingerprint(item.plate) !== fp) return false;
     const ts = new Date(item.decisionAt || item.initialObservation.timestamp).getTime();
     return Number.isFinite(ts) && ts >= cutoff;
@@ -5396,6 +5405,7 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.use(express.json({ limit: '50mb' }));
+  registerWebPushRoutes(app);
 
   // Enable cross-origin access for packaged iOS/Android Capacitor apps consuming this backend
   app.use('/api', (req, res, next) => {
@@ -7118,6 +7128,7 @@ async function startServer() {
         district?: string;
       };
       entityId?: string;
+      allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
       zone?: {
         code?: string;
         name: string;
@@ -7181,9 +7192,12 @@ async function startServer() {
         lng,
         polygon,
         isCustom: true,
+        allowedPermitTypes: Array.isArray(body.allowedPermitTypes) ? body.allowedPermitTypes : undefined,
         createdAt: nowIso(),
       };
       parkingAreas.push(targetArea);
+    } else if (targetArea && Array.isArray(body.allowedPermitTypes)) {
+      targetArea.allowedPermitTypes = body.allowedPermitTypes;
     }
     if (!targetArea) targetArea = parkingAreas[0];
 
@@ -7563,6 +7577,23 @@ async function startServer() {
       return next();
     };
   };
+
+  registerTowingRoutes(app, {
+    requireRoles,
+    getActiveConfig,
+    getActiveDriverProfile,
+    emitPortalNotification,
+    emitDriverNotice,
+    sendCustomerWebPush,
+    savePersistedWorkspaceState,
+    broadcastState,
+  });
+
+  registerAssetsLifecycleRoutes(app, {
+    requireRoles,
+    emitPortalNotification,
+    broadcastState,
+  });
 
   // Authentication & Session Endpoints (5-Role RBAC)
   app.get('/api/auth/status', (_req, res) => {
@@ -8271,8 +8302,22 @@ async function startServer() {
 
   app.post('/api/hub/incidents', requireRoles('admin', 'ops'), (req, res) => {
     const b = (req.body || {}) as Record<string, any>;
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
     const zone = zones.find((z) => z.id === b.zoneId) || zones[0];
-    const space = spaces.find((s) => s.id === b.spaceId || s.code === b.spaceId) || spaces.find((s) => s.zoneId === zone.id);
+    const space =
+      (b.spaceId
+        ? spaces.find(
+            (s) =>
+              (s.zoneId === zone.id && (s.id === b.spaceId || s.code === b.spaceId)) ||
+              s.id === b.spaceId ||
+              s.code === b.spaceId
+          )
+        : undefined) || spaces.find((s) => s.zoneId === zone.id);
+    const chosenInspector =
+      typeof b.inspectorId === 'string' && b.inspectorId
+        ? fieldInspectors.find((i) => i.id === b.inspectorId)
+        : undefined;
+    const createdAt = nowIso();
     const inc: OpsIncident = {
       id: `INC-${Date.now().toString().slice(-6)}`,
       title: String(b.title || 'Field Inspection Request').slice(0, 120),
@@ -8280,24 +8325,68 @@ async function startServer() {
       type: ['unpaid_cluster', 'pod_misuse', 'obstruction', 'camera_fault', 'driver_dispute'].includes(b.type)
         ? b.type
         : 'unpaid_cluster',
+      taskActionType: [
+        'verify_vehicle',
+        'check_empty',
+        'pod_audit',
+        'obstruction_clear',
+        'site_patrol',
+        'camera_sensor_check',
+      ].includes(b.taskActionType)
+        ? b.taskActionType
+        : undefined,
+      taskChecklist: Array.isArray(b.taskChecklist)
+        ? b.taskChecklist.slice(0, 6).map((s: unknown) => String(s).slice(0, 120))
+        : undefined,
       severity: ['low', 'medium', 'high'].includes(b.severity) ? b.severity : 'medium',
-      status: 'open',
-      stage: 'open',
+      status: chosenInspector ? 'dispatched' : 'open',
+      stage: chosenInspector ? 'dispatched' : 'open',
       areaId: zone.areaId,
       zoneId: zone.id,
       zoneName: zone.name,
-      spaceId: space?.code || space?.id || 'AD-HAM01',
+      spaceId: space?.code || space?.id || String(b.spaceId || zone.code),
       plate: b.plate ? normalizeCanonicalPlate(String(b.plate)) : undefined,
-      lat: Number.isFinite(Number(b.lat)) ? Number(b.lat) : 24.4926,
-      lng: Number.isFinite(Number(b.lng)) ? Number(b.lng) : 54.3714,
+      lat: Number.isFinite(Number(b.lat)) ? Number(b.lat) : typeof space?.lat === 'number' ? space.lat : zone.lat ?? 24.4926,
+      lng: Number.isFinite(Number(b.lng)) ? Number(b.lng) : typeof space?.lng === 'number' ? space.lng : zone.lng ?? 54.3714,
       description: String(b.description || 'Created from Operations Control Room.').slice(0, 260),
       descriptionAr: String(b.descriptionAr || b.description || 'بلاغ مُنشأ من غرفة العمليات.').slice(0, 260),
-      createdAt: nowIso(),
+      createdAt,
+      dispatchedAt: chosenInspector ? createdAt : undefined,
+      assignedInspectorId: chosenInspector?.id || null,
+      assignedInspectorEmail: chosenInspector?.email || null,
+      assignedInspectorName: chosenInspector?.name || null,
+      assignedInspectorNameAr: chosenInspector?.nameAr || null,
     };
     opsIncidents.unshift(inc);
+    if (chosenInspector) {
+      chosenInspector.status = 'busy';
+      chosenInspector.activeIncidentId = inc.id;
+      operatorAudit.unshift({
+        id: `AUD-${Date.now()}`,
+        operator: authUser?.fullName || 'Operations Admin',
+        action: `ASSIGNED TASK ${inc.id} (${inc.title}) → ${chosenInspector.name} at ${zone.code}/${inc.spaceId}`,
+        caseId: inc.id,
+        timestamp: createdAt,
+      });
+      emitPortalNotification({
+        targetRoles: ['inspector'],
+        targetInspectorId: chosenInspector.id,
+        targetEmail: chosenInspector.email,
+        category: 'dispatch',
+        severity: inc.severity === 'high' ? 'urgent' : 'warning',
+        title: `New Task Assigned · ${inc.title}`,
+        titleAr: `مهمة جديدة · ${inc.titleAr}`,
+        message: `${inc.zoneName} / ${inc.spaceId}${inc.plate ? ` · ${inc.plate}` : ''} — ${inc.description}`,
+        messageAr: `${inc.zoneName} / ${inc.spaceId}${inc.plate ? ` · ${inc.plate}` : ''} — ${inc.descriptionAr}`,
+        plate: inc.plate || null,
+        zoneId: inc.zoneId,
+        spaceId: inc.spaceId,
+        entityId: inc.id,
+      });
+    }
     savePersistedWorkspaceState();
     broadcastState();
-    res.status(201).json({ ok: true, incident: inc });
+    res.status(201).json({ ok: true, incident: inc, inspector: chosenInspector || null });
   });
 
   app.post('/api/hub/incidents/:id/dispatch', requireRoles('admin', 'ops'), (req, res) => {
@@ -8392,7 +8481,14 @@ async function startServer() {
       return res.status(409).json({ error: 'Cannot dispatch on a rejected/closed case.' });
     }
 
-    const { inspectorId, note } = (req.body || {}) as { inspectorId?: string; note?: string };
+    const { inspectorId, note, taskActionType, taskChecklist, title, titleAr } = (req.body || {}) as {
+      inspectorId?: string;
+      note?: string;
+      taskActionType?: OpsIncident['taskActionType'];
+      taskChecklist?: string[];
+      title?: string;
+      titleAr?: string;
+    };
     const zone = zones.find((z) => z.id === c.zoneId) || zones[0];
     const space = spaces.find(
       (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
@@ -8418,14 +8514,27 @@ async function startServer() {
     const createdAt = nowIso();
     const inc: OpsIncident = {
       id: `TSK-${Date.now().toString().slice(-6)}`,
-      title: `Inspect Case ${c.id} · ${c.violationType}`,
-      titleAr: `تفتيش الحالة ${c.id} · ${c.violationType}`,
+      title: String(title || `Inspect Case ${c.id} · ${c.violationType}`).slice(0, 120),
+      titleAr: String(titleAr || `تفتيش الحالة ${c.id} · ${c.violationType}`).slice(0, 120),
       type:
         c.violationType === 'POD misuse'
           ? 'pod_misuse'
           : c.violationType === 'Restricted zone' || c.violationType === 'Double parking'
             ? 'obstruction'
             : 'unpaid_cluster',
+      taskActionType: [
+        'verify_vehicle',
+        'check_empty',
+        'pod_audit',
+        'obstruction_clear',
+        'site_patrol',
+        'camera_sensor_check',
+      ].includes(String(taskActionType || ''))
+        ? taskActionType
+        : 'verify_vehicle',
+      taskChecklist: Array.isArray(taskChecklist)
+        ? taskChecklist.slice(0, 6).map((s) => String(s).slice(0, 120))
+        : undefined,
       severity: 'high',
       status: 'dispatched',
       stage: 'dispatched',
@@ -8927,7 +9036,11 @@ async function startServer() {
       authUser.inspectorId ||
       fieldInspectors.find((i) => i.email === authUser.email)?.id ||
       'INS-01';
-    const { zoneId, spaceId } = (req.body || {}) as { zoneId?: string; spaceId?: string };
+    const { zoneId, spaceId, slotOccupancy } = (req.body || {}) as {
+      zoneId?: string;
+      spaceId?: string;
+      slotOccupancy?: 'occupied' | 'empty';
+    };
     const resolvedZoneId = String(zoneId || zones[0]?.id || 'PZ_A1');
     const resolvedSpaceId = String(spaceId || '').trim();
     if (!resolvedSpaceId) return res.status(400).json({ ok: false, error: 'spaceId is required' });
@@ -8943,6 +9056,47 @@ async function startServer() {
         (s.code.toUpperCase() === resolvedSpaceId.toUpperCase() || s.id.toUpperCase() === resolvedSpaceId.toUpperCase())
     );
 
+    let vacatedPreviousPlate: string | null = null;
+    if (slotOccupancy === 'empty' && matchedSpace && (matchedSpace.status !== 'free' || matchedSpace.plate)) {
+      vacatedPreviousPlate = matchedSpace.plate || null;
+      const vacatedFp = vacatedPreviousPlate ? plateFingerprint(vacatedPreviousPlate) : '';
+      matchedSpace.status = 'free';
+      matchedSpace.plate = null;
+      matchedSpace.vehicleType = null;
+      matchedSpace.motionState = 'empty';
+      matchedSpace.paymentStatus = 'na';
+      matchedSpace.photoUrl = undefined;
+      matchedSpace.lastObservedAt = nowIso();
+
+      // Clear any open grace follow-ups on this exact bay (issued violation cases remain in history)
+      for (const fu of fieldFollowUps) {
+        if (
+          fu.status === 'open' &&
+          fu.zoneId === (matchedZone?.id || resolvedZoneId) &&
+          (fu.spaceId.toUpperCase() === matchedSpace.code.toUpperCase() ||
+            (vacatedFp && plateFingerprint(fu.plate) === vacatedFp))
+        ) {
+          fu.status = 'cleared';
+          fu.vehiclePresent = false;
+        }
+      }
+
+      emitPortalNotification({
+        targetRoles: ['ops', 'admin', 'inspector'],
+        category: 'grace_followup',
+        severity: 'success',
+        title: `Slot Vacated & Released · ${matchedSpace.code}`,
+        titleAr: `تم إخلاء وتحرير الموقف · ${matchedSpace.code}`,
+        message: `${authUser.fullName} confirmed ${matchedSpace.code} (${matchedZone?.code || resolvedZoneId}) is now empty${vacatedPreviousPlate ? ` (${vacatedPreviousPlate} departed)` : ''}. Bay reset to Free.`,
+        messageAr: `أكد المفتش ${authUser.fullName} أن الموقف ${matchedSpace.code} فارغ الآن وتم تحريره إلى شاغر.`,
+        plate: vacatedPreviousPlate,
+        zoneId: matchedZone?.id || resolvedZoneId,
+        spaceId: matchedSpace.code,
+      });
+      savePersistedWorkspaceState();
+      broadcastState();
+    }
+
     const scanLog = {
       id: `SCN-${Date.now().toString().slice(-6)}`,
       inspectorId,
@@ -8954,8 +9108,8 @@ async function startServer() {
       zoneName: matchedZone?.name || resolvedZoneId,
       spaceId: matchedSpace?.code || resolvedSpaceId,
       spaceType: matchedSpace?.type || 'Standard',
-      slotStatus: matchedSpace?.status || 'free',
-      plate: matchedSpace?.plate || null,
+      slotStatus: slotOccupancy === 'empty' ? 'free' : matchedSpace?.status || 'free',
+      plate: slotOccupancy === 'empty' ? null : matchedSpace?.plate || null,
       lat: matchedSpace?.lat ?? matchedZone?.lat ?? matchedArea?.lat,
       lng: matchedSpace?.lng ?? matchedZone?.lng ?? matchedArea?.lng,
       scannedAt: nowIso(),
@@ -8966,7 +9120,10 @@ async function startServer() {
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
       operator: authUser.fullName,
-      action: `SLOT INSPECTED · ${scanLog.spaceId} (${scanLog.zoneCode} · ${scanLog.areaName || 'Area'}) [${scanLog.slotStatus}]`,
+      action:
+        slotOccupancy === 'empty'
+          ? `SLOT CONFIRMED EMPTY · ${scanLog.spaceId} (${scanLog.zoneCode}${vacatedPreviousPlate ? ` · ${vacatedPreviousPlate} departed` : ''}) → Released to Free`
+          : `SLOT INSPECTED · ${scanLog.spaceId} (${scanLog.zoneCode} · ${scanLog.areaName || 'Area'}) [${scanLog.slotStatus}]`,
       caseId: scanLog.id,
       timestamp: scanLog.scannedAt,
     });
@@ -8974,6 +9131,7 @@ async function startServer() {
     res.json({
       ok: true,
       scanLog,
+      vacatedPreviousPlate,
       slotScanLogs: inspectorSlotScanLogs.filter((l) => l.inspectorId === inspectorId).slice(0, 120),
       roundCoverage: computeZoneRoundCoverage(resolvedZoneId, inspectorId),
     });
@@ -9782,7 +9940,13 @@ async function startServer() {
       ? req.body.outcome
       : 'resolved';
     const note = String(req.body?.note || '').trim().slice(0, 300);
-    const photoUrl = typeof req.body?.photoUrl === 'string' ? req.body.photoUrl : '';
+    const rawPhotoUrls = Array.isArray(req.body?.photoUrls)
+      ? (req.body.photoUrls as unknown[]).filter(
+          (u): u is string => typeof u === 'string' && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(u)
+        ).slice(0, 5)
+      : [];
+    const photoUrl =
+      rawPhotoUrls[0] || (typeof req.body?.photoUrl === 'string' ? req.body.photoUrl : '');
     const linkedViolationId = typeof req.body?.linkedViolationId === 'string' ? req.body.linkedViolationId : undefined;
 
     if (!photoUrl || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoUrl)) {
@@ -9793,6 +9957,7 @@ async function startServer() {
     }
 
     closeIncidentWithOutcome(inc, outcome, note || 'Field task completed with site photo proof.', photoUrl, linkedViolationId);
+    inc.closePhotoUrls = rawPhotoUrls.length > 0 ? rawPhotoUrls : [photoUrl];
     const unit = fieldInspectors.find((i) => i.id === inc.assignedInspectorId);
     if (unit) {
       unit.status = 'available';
@@ -9858,8 +10023,11 @@ async function startServer() {
             : 'Non-payment';
     const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId, undefined, vType);
     if (dup) {
+      const dupTs = new Date(dup.decisionAt || dup.initialObservation.timestamp).getTime();
+      const remHrs = Math.max(1, Math.ceil((dupTs + 24 * 60 * 60_000 - Date.now()) / 3_600_000));
       return res.status(409).json({
-        error: `Duplicate fine cooldown: ${cleanPlate} already has a ${vType} violation in ${resolvedZoneId} (${dup.id}).`,
+        error: `24-Hour Duplicate Violation Rule: ${cleanPlate} was already violated (${dup.id} · ${dup.violationType}). Next violation allowed in ~${remHrs}h.`,
+        code: 'DUPLICATE_VIOLATION_24H',
       });
     }
 
@@ -12000,8 +12168,11 @@ async function startServer() {
 
     const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId, undefined, vType);
     if (dup) {
+      const dupTs = new Date(dup.decisionAt || dup.initialObservation.timestamp).getTime();
+      const remHrs = Math.max(1, Math.ceil((dupTs + 24 * 60 * 60_000 - Date.now()) / 3_600_000));
       return res.status(409).json({
-        error: `Duplicate fine cooldown: ${cleanPlate} already has a ${vType} violation in ${resolvedZoneId} (${dup.id}).`,
+        error: `24-Hour Duplicate Violation Rule: ${cleanPlate} was already violated (${dup.id} · ${dup.violationType}). Next violation allowed in ~${remHrs}h.`,
+        code: 'DUPLICATE_VIOLATION_24H',
       });
     }
     const activeCfgHub = getActiveConfig();
@@ -12538,23 +12709,28 @@ async function startServer() {
 
   // Permits & Active Sessions: Issue, Renew, or Toggle Status (syncs Digital Twin bays + open non-payment cases)
   // Operations Permit Review Queue: Approve, Reject, or Return for Completion
-  app.post('/api/hub/permits/:id/review', requireRoles('admin', 'ops'), (req, res) => {
+  app.post('/api/hub/permits/:id/review', requireRoles('admin', 'ops', 'owner'), (req, res) => {
     const permitId = String(req.params.id || '').trim();
-    const { decision, notes, actor } = (req.body || {}) as {
+    const { decision, notes, reason, actor } = (req.body || {}) as {
       decision?: 'approve' | 'reject' | 'return';
       notes?: string;
+      reason?: string;
       actor?: string;
     };
     if (!decision || !['approve', 'reject', 'return'].includes(decision)) {
       return res.status(400).json({ error: 'decision must be approve, reject, or return' });
     }
-    const cleanNotes = String(notes || '').trim().slice(0, 300);
+    const cleanNotes = String(notes || reason || '').trim().slice(0, 300);
     if ((decision === 'reject' || decision === 'return') && cleanNotes.length < 3) {
       return res.status(400).json({ error: 'A review reason (at least 3 characters) is required for reject or return.' });
     }
-    const permit = paymentsPermits.find(
-      (p) => p.id === permitId || p.referenceId === permitId
-    );
+    const permit =
+      paymentsPermits.find((p) => (p.id === permitId || p.referenceId === permitId) && p.status === 'pending_review') ||
+      paymentsPermits.find((p) => p.id === permitId || p.referenceId === permitId) ||
+      paymentsPermits.find(
+        (p) => p.plate && plateFingerprint(p.plate) === plateFingerprint(permitId) && p.status === 'pending_review'
+      ) ||
+      paymentsPermits.find((p) => p.plate && plateFingerprint(p.plate) === plateFingerprint(permitId));
     if (!permit) return res.status(404).json({ error: 'Permit request not found' });
 
     const operator = String(actor || getAuthUser(req)?.fullName || 'Operations').slice(0, 64);
@@ -12565,16 +12741,21 @@ async function startServer() {
 
     if (decision === 'approve') {
       permit.status = 'active';
-      // Sync occupied bays & resolve eligible open cases once approved
+      const fpApproved = plateFingerprint(permit.plate);
       for (const sp of spaces) {
-        if (sp.plate && plateFingerprint(sp.plate) === plateFingerprint(permit.plate) && sp.type !== 'Restricted') {
+        if (sp.plate && plateFingerprint(sp.plate) === fpApproved && sp.type !== 'Restricted') {
           sp.status = 'occupied';
           sp.paymentStatus = 'permit';
         }
       }
+      for (const fu of fieldFollowUps) {
+        if (fu.status === 'open' && plateFingerprint(fu.plate) === fpApproved) {
+          fu.status = 'cleared';
+        }
+      }
       for (const c of cases) {
         if (
-          plateFingerprint(c.plate) === plateFingerprint(permit.plate) &&
+          plateFingerprint(c.plate) === fpApproved &&
           !['confirmed', 'rejected'].includes(c.stage)
         ) {
           const resolvesStandard = c.violationType === 'Non-payment' || c.violationType === 'Overstay';
@@ -12955,6 +13136,7 @@ async function startServer() {
       tariffOffPeakAed?: number;
       maxDurationHours?: number;
       gracePeriodMinutes?: number;
+      allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
       entityId?: string;
       newEntity?: {
         name: string;
@@ -13064,9 +13246,12 @@ async function startServer() {
         lng,
         polygon,
         isCustom: true,
+        allowedPermitTypes: Array.isArray(body.allowedPermitTypes) ? body.allowedPermitTypes : undefined,
         createdAt: nowIso(),
       };
       parkingAreas.push(targetArea);
+    } else if (targetArea && Array.isArray(body.allowedPermitTypes)) {
+      targetArea.allowedPermitTypes = body.allowedPermitTypes;
     }
 
     if (!targetArea) {
@@ -13138,6 +13323,7 @@ async function startServer() {
         ? body.gpkgLayers.slice(0, 64)
         : undefined,
       isCustom: true,
+      allowedPermitTypes: Array.isArray(body.allowedPermitTypes) ? body.allowedPermitTypes : undefined,
       createdAt: nowIso(),
       createdBy: operator,
     };
@@ -14351,6 +14537,14 @@ async function startServer() {
 
     savePersistedWorkspaceState();
     broadcastState();
+    void sendCustomerWebPush({
+      driverId: driverProfile.id,
+      plate: cleanPlate,
+      title: `Parking Ticket Active · ${cleanPlate}`,
+      body: `${targetZone.name}${targetSpace ? ` (Bay ${targetSpace.code})` : ''} · Valid for ${mins}m · AED ${totalAed.toFixed(2)}.`,
+      url: '/customer',
+      tag: `booking-${receipt.id}`,
+    });
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
 
@@ -14551,6 +14745,14 @@ async function startServer() {
 
     savePersistedWorkspaceState();
     broadcastState();
+    void sendCustomerWebPush({
+      driverId: driverProfile.id,
+      plate: cleanPlate,
+      title: `Parking Extended +${mins}m · ${cleanPlate}`,
+      body: `${targetZone.name} · Valid until ${new Date(record.validUntil).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })} UAE.`,
+      url: '/customer',
+      tag: `extend-${receipt.id}`,
+    });
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
 
@@ -14937,6 +15139,7 @@ async function startServer() {
       driverId,
       plate,
       permitType = 'Resident Permit',
+      applicantResidency = 'citizen',
       zoneId = 'ALL',
       days = 30,
       paymentMethod = 'Apple Pay',
@@ -14945,6 +15148,7 @@ async function startServer() {
       driverId?: string;
       plate?: string;
       permitType?: PaymentPermitRecord['type'];
+      applicantResidency?: 'citizen' | 'resident';
       zoneId?: string;
       days?: number;
       paymentMethod?: DriverReceipt['paymentMethod'];
@@ -14957,15 +15161,60 @@ async function startServer() {
     }
 
     const cleanPlate = plate.trim().toUpperCase();
-    const validDays = Math.max(7, Math.min(365, Number(days) || 30));
+    const effectiveZoneId = permitType === 'All Zones Permit' ? 'ALL' : zoneId;
+    const isVillaCitizen = permitType === 'Villa Parking' && applicantResidency === 'citizen';
+    const isVillaResident = permitType === 'Villa Parking' && applicantResidency === 'resident';
+    const safeAttachments = sanitizeUploadedAttachments(attachments);
+
+    if (isVillaResident && safeAttachments.length === 0) {
+      return res.status(400).json({
+        error: 'Rent contract proof attachment is mandatory for Resident Villa Parking.',
+        code: 'RENT_CONTRACT_REQUIRED',
+      });
+    }
+
+    const validDays =
+      permitType === 'Resident Permit' || permitType === 'Villa Parking'
+        ? 365
+        : Math.max(7, Math.min(365, Number(days) || 30));
+
+    let residentCarIndex = 0;
+    if (permitType === 'Resident Permit' || isVillaResident) {
+      const existingResidentPlates = new Set<string>();
+      for (const p of paymentsPermits) {
+        if (
+          (p.type === 'Resident Permit' || p.type === 'Villa Parking') &&
+          p.driverId === driverProfile.id &&
+          ['active', 'pending_review', 'returned'].includes(p.status)
+        ) {
+          existingResidentPlates.add(plateFingerprint(p.plate));
+        }
+      }
+      const targetFp = plateFingerprint(cleanPlate);
+      if (!existingResidentPlates.has(targetFp) && existingResidentPlates.size >= 2) {
+        return res.status(409).json({
+          error: 'Maximum 2 vehicles allowed (1st car: AED 800, 2nd car: AED 1,200).',
+          code: 'RESIDENT_PERMIT_LIMIT_REACHED',
+        });
+      }
+      residentCarIndex = existingResidentPlates.has(targetFp)
+        ? Math.max(0, existingResidentPlates.size - 1)
+        : existingResidentPlates.size;
+    }
+
     const basePrices: Record<PaymentPermitRecord['type'], number> = {
       'Active Session': 50,
-      'Resident Permit': 120,
+      'Resident Permit': residentCarIndex === 0 ? 800 : 1200,
+      'All Zones Permit': 0,
+      'Villa Parking': isVillaCitizen ? 0 : residentCarIndex === 0 ? 800 : 1200,
       'EV Pass': 150,
       'POD Permit': 0,
       'Company Permit': 280,
     };
-    const subtotalAed = Math.round(((basePrices[permitType] ?? 120) * (validDays / 30)) * 100) / 100;
+    const subtotalAed =
+      permitType === 'Resident Permit' || permitType === 'Villa Parking'
+        ? basePrices[permitType]
+        : Math.round(((basePrices[permitType] ?? 120) * (validDays / 30)) * 100) / 100;
     const vatPct = getActiveConfig().operations.vatPct || 5;
     const vatAed = subtotalAed > 0 ? Math.round(subtotalAed * (vatPct / 100) * 100) / 100 : 0;
     const totalAed = Math.round((subtotalAed + vatAed) * 100) / 100;
@@ -14979,14 +15228,13 @@ async function startServer() {
 
     const referenceId = `PRM-${Date.now().toString().slice(-6)}`;
     const validUntil = new Date(Date.now() + validDays * 86_400_000).toISOString();
-    const safeAttachments = sanitizeUploadedAttachments(attachments);
     const permitRecord: PaymentPermitRecord = {
       id: referenceId,
       referenceId,
       driverId: driverProfile.id,
       plate: cleanPlate,
       type: permitType,
-      zoneId,
+      zoneId: effectiveZoneId,
       validUntil,
       status: 'pending_review',
       autoRenew: Boolean((req.body as any)?.autoRenew ?? true),

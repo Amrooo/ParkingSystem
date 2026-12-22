@@ -43,6 +43,9 @@ export function normalizeCanonicalPlate(raw: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9\s-]/g, ' ')
     .replace(/-/g, ' ')
+    .replace(/\bABU\s+DHABI\b/g, 'AD')
+    .replace(/\bRAS\s+AL\s+KHAIMAH\b/g, 'RAK')
+    .replace(/\bUMM\s+AL\s+QUWAIN\b/g, 'UAQ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!cleaned) return '';
@@ -297,9 +300,28 @@ export function evaluatePlateStatus(params: EvaluatePlateStatusParams): PlateSta
   const graceMin = zoneCfg?.gracePeriodMinutes ?? zone?.gracePeriodMinutes ?? params.activeConfig.enforcement.initialGraceMin ?? 10;
 
   const matchingPermits = params.paymentsPermits.filter((p) => plateFingerprint(p.plate) === targetFp);
-  const activePermitMatch = matchingPermits.find(
-    (p) => p.status === 'active' && new Date(p.validUntil).getTime() >= nowMs
-  );
+  const formatUaeTime = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Dubai',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return iso.slice(11, 16);
+    }
+  };
+  const isZoneEligiblePermit = (p: PaymentPermitRecord) =>
+    matchesCurrentZone(p.zoneId) ||
+    p.type === 'All Zones Permit' ||
+    p.type === 'Villa Parking' ||
+    p.type === 'Company Permit';
+  // Prioritize an active valid session/permit in the CURRENT zone (or city-wide) before any other-zone record
+  const activePermitMatch =
+    matchingPermits.find(
+      (p) => p.status === 'active' && new Date(p.validUntil).getTime() >= nowMs && isZoneEligiblePermit(p)
+    ) ||
+    matchingPermits.find((p) => p.status === 'active' && new Date(p.validUntil).getTime() >= nowMs);
 
   // 1. Special Bay Enforcement (Zero-grace restricted / POD / EV rules)
   if (spaceType === 'Restricted') {
@@ -392,13 +414,8 @@ export function evaluatePlateStatus(params: EvaluatePlateStatusParams): PlateSta
     };
   }
 
-  // 3. Active Session or Valid Permit in this zone (or city-wide Company Permit)
-  if (
-    activePermitMatch &&
-    (activePermitMatch.zoneId === resolvedZoneId ||
-      activePermitMatch.zoneId === 'ALL' ||
-      activePermitMatch.type === 'Company Permit')
-  ) {
+  // 3. Active Session or Valid Permit in this zone (or city-wide All Zones / Villa / Company Permit)
+  if (activePermitMatch && isZoneEligiblePermit(activePermitMatch)) {
     const isSession = activePermitMatch.type === 'Active Session';
     return {
       plate: normalizedPlate,
@@ -408,7 +425,7 @@ export function evaluatePlateStatus(params: EvaluatePlateStatusParams): PlateSta
       zeroGrace: false,
       source: isSession ? 'session' : 'permit',
       validUntil: activePermitMatch.validUntil,
-      summary: `${activePermitMatch.type} valid until ${activePermitMatch.validUntil.slice(11, 16)} UTC.`,
+      summary: `${activePermitMatch.type} valid until ${formatUaeTime(activePermitMatch.validUntil)} UAE.`,
       checkedAt: checkedAt.toISOString(),
     };
   }
@@ -424,7 +441,14 @@ export function evaluatePlateStatus(params: EvaluatePlateStatusParams): PlateSta
   }
   for (const p of matchingPermits) {
     const untilMs = new Date(p.validUntil).getTime();
-    if (untilMs < nowMs && (p.zoneId === resolvedZoneId || p.type === 'Company Permit')) {
+    if (
+      untilMs < nowMs &&
+      (p.zoneId === resolvedZoneId ||
+        p.zoneId === 'ALL' ||
+        p.type === 'All Zones Permit' ||
+        p.type === 'Villa Parking' ||
+        p.type === 'Company Permit')
+    ) {
       expiredCandidates.push({ validUntil: p.validUntil, zoneId: p.zoneId, label: p.type });
     }
   }
@@ -518,7 +542,7 @@ export function evaluatePlateStatus(params: EvaluatePlateStatusParams): PlateSta
     fineType,
     expiredAt: mostRecentExpired?.validUntil,
     summary: mostRecentExpired
-      ? `Session expired at ${mostRecentExpired.validUntil.slice(11, 16)} UTC — overstay outside ${graceMin}m grace.`
+      ? `Session expired at ${formatUaeTime(mostRecentExpired.validUntil)} UAE — overstay outside ${graceMin}m grace.`
       : `No active payment or permit in ${zone?.code || resolvedZoneId}; ${graceMin}m grace applies.`,
     checkedAt: checkedAt.toISOString(),
   };

@@ -41,6 +41,7 @@ export interface ParkingArea {
   lng: number;
   polygon?: Array<{ lat: number; lng: number }>;
   isCustom?: boolean;
+  allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
   createdAt?: string;
 }
 
@@ -92,6 +93,7 @@ export interface ParkingZone {
   footprintAreaSqm?: number;
   gpkgLayers?: ZoneGpkgLayer[];
   isCustom?: boolean;
+  allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
   createdAt?: string;
   createdBy?: string;
 }
@@ -494,6 +496,13 @@ export interface ParkingSystemConfig {
     peakEndHour: number;
     vatPct: number;
     serviceFeeAed: number;
+    towingFeesAed?: {
+      towing: number;
+      battery: number;
+      tire: number;
+      fuel: number;
+      lockout: number;
+    };
     targetOccupancyCeilingPct: number;
     dynamicGuidanceEnabled: boolean;
     nightFreeParking: boolean;
@@ -505,7 +514,7 @@ export interface PaymentPermitRecord {
   referenceId?: string;
   driverId?: string | null;
   plate: string;
-  type: 'Active Session' | 'Resident Permit' | 'POD Permit' | 'Company Permit' | 'EV Pass';
+  type: 'Active Session' | 'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'POD Permit' | 'Company Permit' | 'EV Pass';
   zoneId: string;
   validUntil: string;
   status: 'active' | 'expired' | 'pending_review' | 'rejected' | 'returned';
@@ -821,7 +830,7 @@ export interface JourneyRunStep {
   refId?: string;
 }
 
-export type UserRole = 'admin' | 'ops' | 'owner' | 'driver' | 'inspector';
+export type UserRole = 'admin' | 'ops' | 'owner' | 'driver' | 'inspector' | 'towing_manager';
 
 export interface AuthSessionUser {
   id: string;
@@ -907,9 +916,12 @@ export interface OpsIncident {
   outcome?: IncidentOutcome | null;
   closeNote?: string | null;
   closePhotoUrl?: string | null;
+  closePhotoUrls?: string[];
   sitePhotoUrl?: string | null;
   linkedCaseId?: string | null;
   linkedViolationId?: string | null;
+  taskActionType?: 'verify_vehicle' | 'check_empty' | 'pod_audit' | 'obstruction_clear' | 'site_patrol' | 'camera_sensor_check';
+  taskChecklist?: string[];
 }
 
 export interface PartnerKeySummary {

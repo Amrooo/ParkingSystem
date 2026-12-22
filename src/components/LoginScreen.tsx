@@ -70,6 +70,13 @@ const HANDBOOK_ROLES: Array<{
     shortAr: 'تطبيق المفتش',
   },
   {
+    email: 'towing@saaed.ae',
+    titleEn: 'Towing Manager',
+    titleAr: 'مدير السحب والونش',
+    shortEn: 'Towing Dispatch & Fleet',
+    shortAr: 'طلبات السحب وتوجيه الونش',
+  },
+  {
     email: 'customer@saaed.ae',
     titleEn: 'Customer',
     titleAr: 'العميل',
@@ -87,16 +94,20 @@ export function LoginScreen({ lang, onChangeLang, onLoginSuccess }: LoginScreenP
   const [setupConfirm, setSetupConfirm] = useState('');
   const [setupBusy, setSetupBusy] = useState(false);
 
-  const [email, setEmail] = useState(() =>
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/field')
-      ? 'inspector1@saaed.ae'
-      : 'admin@saaed.ae'
-  );
+  const [email, setEmail] = useState(() => {
+    if (typeof window === 'undefined') return 'admin@saaed.ae';
+    if (window.location.pathname.startsWith('/field')) return 'inspector1@saaed.ae';
+    if (window.location.pathname.startsWith('/towing')) return 'towing@saaed.ae';
+    return 'admin@saaed.ae';
+  });
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedRoleIdx, setSelectedRoleIdx] = useState(() =>
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/field') ? 2 : 0
-  );
+  const [selectedRoleIdx, setSelectedRoleIdx] = useState(() => {
+    if (typeof window === 'undefined') return 0;
+    if (window.location.pathname.startsWith('/field')) return 2;
+    if (window.location.pathname.startsWith('/towing')) return 3;
+    return 0;
+  });
   const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -489,6 +500,26 @@ export function LoginScreen({ lang, onChangeLang, onLoginSuccess }: LoginScreenP
                         );
                       })}
                     </div>
+                    {email.toLowerCase() === 'towing@saaed.ae' && (
+                      <div className="mt-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200/90 text-[11px] font-semibold text-amber-900 flex items-center justify-between gap-2">
+                        <span>
+                          {pickLang(lang, {
+                            en: 'Towing Manager Password:',
+                            ar: 'كلمة مرور مدير السحب:',
+                          })}{' '}
+                          <code className="font-mono font-black bg-white px-1.5 py-0.5 rounded border border-amber-300">
+                            Towing@2026
+                          </code>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPassword('Towing@2026')}
+                          className="px-2 py-0.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-extrabold cursor-pointer shrink-0"
+                        >
+                          {pickLang(lang, { en: 'Use', ar: 'تعبئة' })}
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Login Form */}

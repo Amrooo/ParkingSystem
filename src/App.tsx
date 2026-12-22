@@ -24,6 +24,8 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sun,
+  Truck,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { ParkingHubState, ParkingSystemConfig, PaymentPermitRecord } from './types/parkingHub';
@@ -41,6 +43,13 @@ import { OpsWalkieTalkieModal } from './components/WalkieTalkieComms';
 import { FieldInspectorApp } from './components/FieldInspectorApp';
 import { DriverApp } from './driver/DriverApp';
 import { ParkingAreaBuilderModal, type CreateZonePayload } from './components/ParkingAreaBuilderModal';
+import { AdminTaskAssignModal } from './components/AdminTaskAssignModal';
+import { TowingDispatchModal } from './components/TowingDispatchModal';
+import { TowingManagerPortal } from './components/TowingManagerPortal';
+import { AssetsLifecycleModal } from './components/AssetsLifecycleModal';
+import { TowingRequestsDashboardView } from './components/TowingRequestsDashboardView';
+import { AssetsManagementDashboardView } from './components/AssetsManagementDashboardView';
+import { Icon3DAssignTask } from './components/Rich3DIcons';
 import { Plate360LookupDrawer } from './components/Plate360LookupDrawer';
 import { LoginScreen, type AuthenticatedOperator } from './components/LoginScreen';
 import { NavMeaningIcon, SaaedLogo, SubsystemEmblem } from './components/BrandLogos';
@@ -61,6 +70,8 @@ type NavTab =
   | 'anpr_workbench'
   | 'integration'
   | 'permits_billing'
+  | 'towing_requests'
+  | 'assets_management'
   | 'analytics'
   | 'configurator';
 
@@ -78,6 +89,9 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [areaBuilderOpen, setAreaBuilderOpen] = useState(false);
+  const [taskAssignOpen, setTaskAssignOpen] = useState(false);
+  const [towingQueueOpen, setTowingQueueOpen] = useState(false);
+  const [assetsModalOpen, setAssetsModalOpen] = useState(false);
   const [plate360Open, setPlate360Open] = useState(false);
   const [walkieTalkieOpen, setWalkieTalkieOpen] = useState(false);
   const [focusedZoneId, setFocusedZoneId] = useState<string | null>(null);
@@ -754,6 +768,18 @@ export default function App() {
     );
   }
 
+  // Dedicated Towing Manager Command Portal (Strictly scoped to Customer Towing Requests & Fleet Dispatch)
+  if (operator.role === 'towing_manager') {
+    return (
+      <TowingManagerPortal
+        user={operator}
+        lang={lang}
+        onChangeLang={handleSelectLanguage}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
   // Driver role guard (UC-03: Driver cannot access Ops/Owner/Robots/Journey/Payments portals)
   if (operator.role === 'driver') {
     const attemptedRestricted = /^\/(ops|owner|robots|journey|payments|anpr)/i.test(
@@ -820,12 +846,14 @@ export default function App() {
           'anpr_workbench',
           'integration',
           'permits_billing',
+          'towing_requests',
+          'assets_management',
           'analytics',
           'configurator',
         ]
       : operator.role === 'owner'
         ? ['analytics', 'gis_areas', 'integration']
-        : ['digital_twin', 'inspection', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'analytics']
+        : ['digital_twin', 'inspection', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'towing_requests', 'assets_management', 'analytics']
   );
 
   const effectiveTab: NavTab = allowedTabSet.has(activeTab)
@@ -1190,6 +1218,32 @@ export default function App() {
                   icon: Receipt,
                 },
                 {
+                  id: 'towing_requests' as const,
+                  code: 'HUB' as const,
+                  badgeCode: 'TOW',
+                  label: pickLang(lang, { en: 'Towing Requests', ar: 'طلبات السحب' }),
+                  sub: pickLang(lang, {
+                    en: '6-Stage Grid · Public & Ops',
+                    ar: 'شبكة 6 مراحل · جمهور وعمليات',
+                  }),
+                  activeCardBg: 'bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#F59E0B] border-amber-300/40 shadow-[0_8px_22px_rgba(217,119,6,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#B45309]',
+                  icon: Truck,
+                },
+                {
+                  id: 'assets_management' as const,
+                  code: 'HUB' as const,
+                  badgeCode: 'AST',
+                  label: pickLang(lang, { en: 'Assets Management', ar: 'إدارة الأصول' }),
+                  sub: pickLang(lang, {
+                    en: 'Registry, Codes & Repairs',
+                    ar: 'الترميز والبلاغات والصيانة',
+                  }),
+                  activeCardBg: 'bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#14B8A6] border-teal-300/40 shadow-[0_8px_22px_rgba(13,148,136,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#0F766E]',
+                  icon: Wrench,
+                },
+                {
                   id: 'analytics' as const,
                   code: 'KPI' as const,
                   badgeCode: 'KPI',
@@ -1432,6 +1486,28 @@ export default function App() {
 
           {/* Right Header Controls — Single-Elevation Flat Toolbar */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {(operator.role === 'admin' || operator.role === 'ops') && (
+              <motion.button
+                type="button"
+                whileHover={{ y: -1, scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => setTaskAssignOpen(true)}
+                title={pickLang(lang, {
+                  en: 'Assign Task to Field Inspector / Robot / Patrol',
+                  ar: 'إسناد مهمة لمفتش أو روبوت أو دورية',
+                })}
+                className="inline-flex items-center gap-2 h-9 ps-1.5 pe-3.5 text-xs font-extrabold rounded-full bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-110 text-white shadow-[0_6px_18px_-4px_rgba(0,84,166,0.55)] ring-1 ring-white/25 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Icon3DAssignTask className="w-6 h-6 shrink-0 drop-shadow-xs" />
+                <span className="hidden lg:inline tracking-tight">
+                  {pickLang(lang, {
+                    en: 'Assign Task',
+                    ar: 'إسناد مهمة',
+                  })}
+                </span>
+              </motion.button>
+            )}
+
             <button
               type="button"
               onClick={() => setAreaBuilderOpen(true)}
@@ -1728,6 +1804,19 @@ export default function App() {
                     onRefreshState={fetchState}
                   />
                 )}
+                {effectiveTab === 'towing_requests' && allowedTabSet.has('towing_requests') && (
+                  <TowingRequestsDashboardView
+                    lang={lang}
+                    operatorName={operator.fullName}
+                    onToast={(tone, msg) => showToast(tone, msg)}
+                  />
+                )}
+                {effectiveTab === 'assets_management' && allowedTabSet.has('assets_management') && (
+                  <AssetsManagementDashboardView
+                    lang={lang}
+                    onToast={(tone, msg) => showToast(tone, msg)}
+                  />
+                )}
                 {effectiveTab === 'analytics' && allowedTabSet.has('analytics') && (
                   <AnalyticsScenariosView
                     state={scopedHubState}
@@ -1840,6 +1929,30 @@ export default function App() {
               setFocusedZoneId(zId);
               setActiveTab('digital_twin');
             }}
+          />
+          <AdminTaskAssignModal
+            open={taskAssignOpen}
+            onClose={() => setTaskAssignOpen(false)}
+            state={hubState}
+            selectedAreaId={selectedAreaId}
+            lang={lang}
+            onAssigned={(msg) => {
+              showToast('ok', msg);
+              void fetchState();
+            }}
+          />
+          <TowingDispatchModal
+            open={towingQueueOpen}
+            onClose={() => setTowingQueueOpen(false)}
+            lang={lang}
+            operatorName={operator.fullName}
+            onToast={(tone, msg) => showToast(tone, msg)}
+          />
+          <AssetsLifecycleModal
+            open={assetsModalOpen}
+            onClose={() => setAssetsModalOpen(false)}
+            lang={lang}
+            onToast={(tone, msg) => showToast(tone, msg)}
           />
           <Plate360LookupDrawer
             open={plate360Open}

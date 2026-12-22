@@ -107,12 +107,13 @@ export function PermitsBillingView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           decision,
+          notes: reason?.trim() || undefined,
           reason: reason?.trim() || undefined,
           actor: operatorName,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Permit review failed');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Permit review failed (HTTP ${res.status})`);
       setReviewDraft(null);
       setReviewNotice(
         `${permit.referenceId || permit.plate}: ${
@@ -735,7 +736,7 @@ export function PermitsBillingView({
                 className="space-y-3"
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(['ALL', 'Active Session', 'Resident Permit', 'Company Permit', 'POD Permit', 'EV Pass'] as const).map(
+                  {(['ALL', 'Active Session', 'Resident Permit', 'All Zones Permit', 'Villa Parking', 'POD Permit', 'EV Pass'] as const).map(
                     (kind) => (
                       <button
                         key={kind}
@@ -768,62 +769,135 @@ export function PermitsBillingView({
                   </div>
                 )}
 
-                {reviewDraft && (
-                  <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 space-y-2">
-                    <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                      {reviewDraft.decision === 'return'
-                        ? pickLang(lang, {
-                            en: `Return permit ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} for completion`,
-                            ar: `إعادة التصريح ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} لاستكمال المتطلبات`,
-                            ur: `پرمٹ ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} واپس کریں`,
-                            ru: `Вернуть заявку ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
-                          })
-                        : pickLang(lang, {
-                            en: `Reject permit ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
-                            ar: `رفض التصريح ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
-                            ur: `پرمٹ ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} مسترد کریں`,
-                            ru: `Отклонить заявку ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
-                          })}
-                    </div>
-                    <input
-                      type="text"
-                      value={reviewDraft.reason}
-                      onChange={(e) => setReviewDraft({ ...reviewDraft, reason: e.target.value })}
-                      placeholder={pickLang(lang, {
-                        en: 'Enter reason / missing document details...',
-                        ar: 'أدخل السبب أو المستندات المطلوبة...',
-                        ur: 'وجہ درج کریں...',
-                        ru: 'Укажите причину...',
-                      })}
-                      className="w-full px-3 py-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
-                    />
-                    <div className="flex items-center justify-end gap-2">
+                {reviewNotice &&
+                  typeof document !== 'undefined' &&
+                  createPortal(
+                    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[1460] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold shadow-2xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                      <span>{reviewNotice}</span>
                       <button
                         type="button"
-                        onClick={() => setReviewDraft(null)}
-                        className="px-3 py-1.5 rounded-lg bg-slate-200/80 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                        onClick={() => setReviewNotice(null)}
+                        className="text-slate-300 hover:text-white cursor-pointer"
                       >
-                        {pickLang(lang, { en: 'Cancel', ar: 'إلغاء', ur: 'منسوخ', ru: 'Отмена' })}
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        disabled={busyId !== null}
-                        onClick={() =>
-                          handleReviewPermit(reviewDraft.permit, reviewDraft.decision, reviewDraft.reason)
-                        }
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer disabled:opacity-50 ${
-                          reviewDraft.decision === 'return'
-                            ? 'bg-amber-600 hover:bg-amber-700'
-                            : 'bg-rose-600 hover:bg-rose-700'
-                        }`}
+                    </div>,
+                    document.body
+                  )}
+
+                {reviewDraft &&
+                  typeof document !== 'undefined' &&
+                  createPortal(
+                    <div
+                      className="fixed inset-0 z-[1450] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+                      role="dialog"
+                      aria-modal="true"
+                      onClick={() => !busyId && setReviewDraft(null)}
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        dir={isRtl ? 'rtl' : 'ltr'}
+                        className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
                       >
-                        {reviewDraft.decision === 'return'
-                          ? pickLang(lang, { en: 'Confirm Return', ar: 'تأكيد الإعادة', ur: 'تصدیق کریں', ru: 'Вернуть' })
-                          : pickLang(lang, { en: 'Confirm Reject', ar: 'تأكيد الرفض', ur: 'مسترد کریں', ru: 'Отклонить' })}
-                      </button>
-                    </div>
-                  </div>
-                )}
+                        <div
+                          className={`px-5 py-3.5 text-white flex items-center justify-between gap-3 bg-gradient-to-r ${
+                            reviewDraft.decision === 'return'
+                              ? 'from-amber-500 to-orange-600'
+                              : 'from-rose-600 to-red-700'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-white/85">
+                              {reviewDraft.decision === 'return'
+                                ? pickLang(lang, { en: 'RETURN PERMIT REQUEST', ar: 'إعادة طلب التصريح' })
+                                : pickLang(lang, { en: 'REJECT PERMIT REQUEST', ar: 'رفض طلب التصريح' })}
+                            </div>
+                            <h3 className="text-sm font-extrabold truncate">
+                              {reviewDraft.permit.referenceId || reviewDraft.permit.plate} · {reviewDraft.permit.type}
+                            </h3>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={Boolean(busyId)}
+                            onClick={() => setReviewDraft(null)}
+                            className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="p-4 space-y-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                { en: 'Missing rent contract (Tawtheeq)', ar: 'عقد الإيجار الموثّق غير مرفق' },
+                                { en: 'Unclear Emirates ID / Mulkiya', ar: 'الهوية أو الملكية غير واضحة' },
+                                { en: 'Zone not eligible for this permit', ar: 'المنطقة غير مشمولة بهذا التصريح' },
+                                { en: 'Max 2 vehicles limit exceeded', ar: 'تجاوز الحد الأقصى (سيارتان)' },
+                              ] as const
+                            ).map((chip) => {
+                              const txt = lang === 'ar' ? chip.ar : chip.en;
+                              return (
+                                <button
+                                  key={chip.en}
+                                  type="button"
+                                  onClick={() => setReviewDraft({ ...reviewDraft, reason: txt })}
+                                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/50 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                  + {txt}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <textarea
+                            rows={3}
+                            value={reviewDraft.reason}
+                            onChange={(e) => setReviewDraft({ ...reviewDraft, reason: e.target.value })}
+                            placeholder={pickLang(lang, {
+                              en: 'Enter reason / missing document details (min 3 chars)...',
+                              ar: 'أدخل السبب أو المستندات المطلوبة (3 أحرف على الأقل)...',
+                            })}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
+                          />
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={Boolean(busyId)}
+                              onClick={() => setReviewDraft(null)}
+                              className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                            >
+                              {pickLang(lang, { en: 'Cancel', ar: 'إلغاء' })}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(busyId) || reviewDraft.reason.trim().length < 3}
+                              onClick={() =>
+                                void handleReviewPermit(
+                                  reviewDraft.permit,
+                                  reviewDraft.decision,
+                                  reviewDraft.reason
+                                )
+                              }
+                              className={`min-h-[40px] px-4 rounded-xl text-xs font-extrabold text-white cursor-pointer disabled:opacity-45 ${
+                                reviewDraft.decision === 'return'
+                                  ? 'bg-amber-600 hover:bg-amber-700'
+                                  : 'bg-rose-600 hover:bg-rose-700'
+                              }`}
+                            >
+                              {busyId
+                                ? '...'
+                                : reviewDraft.decision === 'return'
+                                  ? pickLang(lang, { en: 'Confirm Return', ar: 'تأكيد الإعادة' })
+                                  : pickLang(lang, { en: 'Confirm Reject', ar: 'تأكيد الرفض' })}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>,
+                    document.body
+                  )}
 
                 <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
                   <table className="w-full text-start border-collapse text-xs">
@@ -1215,7 +1289,8 @@ export function PermitsBillingView({
                             >
                               <option value="Active Session">Active Session</option>
                               <option value="Resident Permit">Resident Permit</option>
-                              <option value="Company Permit">Company Permit</option>
+                              <option value="All Zones Permit">All Zones Permit</option>
+                              <option value="Villa Parking">Villa Parking</option>
                               <option value="POD Permit">POD Permit</option>
                               <option value="EV Pass">EV Pass</option>
                             </select>

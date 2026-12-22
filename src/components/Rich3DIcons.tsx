@@ -237,3 +237,163 @@ export function Icon3DTasksBoard({ className = 'w-9 h-9' }: Icon3DProps) {
     </svg>
   );
 }
+
+/** Glossy 3D Flatbed Recovery Tow Truck Icon (SAAED Roadside & Towing) */
+export function Icon3DTowingTruck({ className = 'w-9 h-9' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="towCab" x1="34" y1="16" x2="58" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="52%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#0B3C6D" />
+        </linearGradient>
+        <linearGradient id="towBed" x1="6" y1="24" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FBBF24" />
+          <stop offset="55%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+        <linearGradient id="towArm" x1="12" y1="12" x2="36" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#D97706" />
+        </linearGradient>
+        <linearGradient id="towGlass" x1="40" y1="20" x2="55" y2="33" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E0F2FE" />
+          <stop offset="100%" stopColor="#7DD3FC" />
+        </linearGradient>
+        <linearGradient id="towChassis" x1="6" y1="40" x2="58" y2="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#334155" />
+          <stop offset="100%" stopColor="#0F172A" />
+        </linearGradient>
+        <radialGradient id="towBeacon" cx="50%" cy="40%" r="55%">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="65%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#EA580C" />
+        </radialGradient>
+        <filter id="towShadow" x="-10%" y="-10%" width="125%" height="130%">
+          <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#0F2942" floodOpacity="0.28" />
+        </filter>
+      </defs>
+
+      {/* Soft Ground Shadow */}
+      <ellipse cx="32" cy="54.5" rx="24" ry="3.8" fill="#0F2942" opacity="0.18" />
+
+      <g filter="url(#towShadow)">
+        {/* Hydraulic Boom Crane & Hook */}
+        <path
+          d="M34 36 L20 17 C18.8 15.4 16.5 15.2 15.2 16.6 L13.5 18.4"
+          stroke="url(#towArm)"
+          strokeWidth="4.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line x1="14" y1="19" x2="14" y2="28" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+        <path
+          d="M14 28 C14 31 11.2 31.5 11.2 29.2"
+          stroke="#E2E8F0"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+
+        {/* Amber Flatbed Deck */}
+        <rect x="6" y="34" width="32" height="9" rx="3" fill="url(#towBed)" />
+        <rect x="7.5" y="35.2" width="29" height="2.4" rx="1.2" fill="#FEF3C7" opacity="0.65" />
+
+        {/* Glossy Blue Truck Cab */}
+        <path
+          d="M36 22 C36 19.2 38.2 17 41 17 H49.2 C51.4 17 53.4 18.3 54.3 20.3 L58.4 29.4 C58.8 30.3 59 31.3 59 32.3 V42 C59 43.7 57.7 45 56 45 H36 V22 Z"
+          fill="url(#towCab)"
+        />
+        {/* Specular Cab Roof Highlight */}
+        <path d="M39 19 H49.5 C50.5 19 51.3 19.6 51.7 20.5" stroke="#BAE6FD" strokeWidth="1.8" strokeLinecap="round" opacity="0.75" />
+
+        {/* Windshield */}
+        <path
+          d="M41.5 21 H49.2 C50.3 21 51.3 21.7 51.8 22.7 L54.6 29 H41.5 V21 Z"
+          fill="url(#towGlass)"
+        />
+        <path d="M43 22.5 L47.5 27.5" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
+
+        {/* Glowing Emergency Beacon Light */}
+        <rect x="42" y="12.5" width="7" height="4.5" rx="2.2" fill="url(#towBeacon)" />
+        <circle cx="45.5" cy="14.2" r="1.2" fill="#FFFFFF" opacity="0.85" />
+
+        {/* Chassis & Bumper */}
+        <rect x="6" y="42" width="53" height="5" rx="2.5" fill="url(#towChassis)" />
+        <rect x="55" y="34" width="4" height="4" rx="1.2" fill="#FEF08A" />
+
+        {/* Rear & Front 3D Wheels */}
+        <g>
+          <circle cx="18" cy="47" r="6.8" fill="#0F172A" />
+          <circle cx="18" cy="47" r="3.6" fill="#CBD5E1" />
+          <circle cx="18" cy="47" r="1.5" fill="#0284C7" />
+        </g>
+        <g>
+          <circle cx="47" cy="47" r="6.8" fill="#0F172A" />
+          <circle cx="47" cy="47" r="3.6" fill="#CBD5E1" />
+          <circle cx="47" cy="47" r="1.5" fill="#0284C7" />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
+/** Glossy 3D Assign Task / Dispatch Clipboard Icon */
+export function Icon3DAssignTask({ className = 'w-6 h-6' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="tskBoard" x1="12" y1="10" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="55%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#0B3C6D" />
+        </linearGradient>
+        <linearGradient id="tskClip" x1="22" y1="6" x2="42" y2="18" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+        <linearGradient id="tskBadge" x1="36" y1="34" x2="58" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#059669" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="58" rx="19" ry="3" fill="#0F2942" opacity="0.2" />
+      <rect x="13" y="12" width="36" height="44" rx="9" fill="url(#tskBoard)" />
+      <rect x="18" y="20" width="26" height="30" rx="5" fill="#F8FAFC" opacity="0.95" />
+      <rect x="22" y="7" width="18" height="9" rx="4.5" fill="url(#tskClip)" />
+      <circle cx="31" cy="11.5" r="2" fill="#FFFBEB" />
+      <rect x="22" y="26" width="16" height="3.2" rx="1.6" fill="#0284C7" />
+      <rect x="22" y="33" width="12" height="3" rx="1.5" fill="#94A3B8" />
+      <rect x="22" y="39.5" width="10" height="3" rx="1.5" fill="#CBD5E1" />
+      <circle cx="46" cy="45" r="11" fill="url(#tskBadge)" stroke="#FFFFFF" strokeWidth="2.5" />
+      <path d="M41.5 45.2 L44.6 48.2 L50.8 42" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Glossy 3D Parking Assets & Infrastructure Shield-Wrench Icon */
+export function Icon3DAssetsGear({ className = 'w-8 h-8' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="astTile" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2DD4BF" />
+          <stop offset="55%" stopColor="#0D9488" />
+          <stop offset="100%" stopColor="#0F4C5C" />
+        </linearGradient>
+        <linearGradient id="astTool" x1="18" y1="18" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#CCFBF1" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="57" rx="20" ry="3.2" fill="#0F2942" opacity="0.18" />
+      <rect x="9" y="9" width="46" height="46" rx="14" fill="url(#astTile)" />
+      <path d="M16 14 H48" stroke="#99F6E4" strokeWidth="2" strokeLinecap="round" opacity="0.55" />
+      <path
+        d="M41.5 22.5 C38.5 19.5 33.8 19.5 30.8 22.5 C28.8 24.5 28.2 27.4 29 30 L20.5 38.5 C19.1 39.9 19.1 42.1 20.5 43.5 C21.9 44.9 24.1 44.9 25.5 43.5 L34 35 C36.6 35.8 39.5 35.2 41.5 33.2 C44.5 30.2 44.5 25.5 41.5 22.5 Z"
+        fill="url(#astTool)"
+      />
+      <circle cx="36.2" cy="27.8" r="2.8" fill="#0D9488" />
+    </svg>
+  );
+}

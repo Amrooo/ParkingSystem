@@ -23,8 +23,10 @@ import {
   ShieldAlert,
   ShieldCheck,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
+import { InspectorAssetsModal } from './InspectorAssetsModal';
 import type {
   AuthSessionUser,
   FieldFollowUp,
@@ -205,6 +207,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerSection, setDrawerSection] = useState<'profile' | 'library' | 'ops_chat' | 'support_chat'>('profile');
   const [scanPopupOpen, setScanPopupOpen] = useState(false);
+  const [assetsModalOpen, setAssetsModalOpen] = useState(false);
+  const [scanTaskMode, setScanTaskMode] = useState<'inquiry' | 'direct_violation'>('inquiry');
   const [scanLogPage, setScanLogPage] = useState(0);
   const [approvedModifiedPlateKey, setApprovedModifiedPlateKey] = useState<string>('');
   const [areaViewMode, setAreaViewMode] = useState<'map' | 'slots'>('map');
@@ -236,6 +240,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [closeOutcome, setCloseOutcome] = useState<IncidentOutcome>('resolved');
   const [closeNote, setCloseNote] = useState('');
   const [closePhoto, setClosePhoto] = useState<string>('');
+  const [closePhotos, setClosePhotos] = useState<string[]>([]);
 
   // Structured UAE plate check & ANPR scan state (starts clean — zero dummy plate data)
   const [plateEmirate, setPlateEmirate] = useState<EmirateShortCode>(() => {
@@ -1263,7 +1268,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         body: JSON.stringify({
           outcome: closeOutcome,
           note: closeNote,
-          photoUrl: closePhoto,
+          photoUrl: closePhotos[0] || closePhoto,
+          photoUrls: closePhotos.length > 0 ? closePhotos : closePhoto ? [closePhoto] : [],
         }),
       });
       const data = await res.json();
@@ -1271,6 +1277,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       setClosingTask(null);
       setCloseNote('');
       setClosePhoto('');
+      setClosePhotos([]);
       await loadFieldState();
       showToast(
         'ok',
@@ -1765,6 +1772,15 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               <span className="tabular-nums">{formatShiftTimer(shiftElapsedSec)}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setAssetsModalOpen(true)}
+              className="min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 dark:hover:bg-teal-950/70 border border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              title={pickLang(lang, { en: 'Parking Assets Lifecycle', ar: 'أصول المواقف' })}
+            >
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{pickLang(lang, { en: 'Assets', ar: 'الأصول' })}</span>
+            </button>
             <button
               type="button"
               disabled={isViewOnlyMode}
@@ -2309,6 +2325,25 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                         </div>
                       )}
 
+                      {/* Task-Specific Checklist */}
+                      {task.taskChecklist && task.taskChecklist.length > 0 && (
+                        <div className="p-2.5 rounded-xl bg-sky-50/75 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/70">
+                          <div className="flex flex-wrap gap-1.5">
+                            {task.taskChecklist.map((step, sIdx) => (
+                              <span
+                                key={sIdx}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200"
+                              >
+                                <span className="w-3.5 h-3.5 rounded-full bg-[#0054A6] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                                  {sIdx + 1}
+                                </span>
+                                <span>{step}</span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Location & Quick Navigation Bar */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
@@ -2368,16 +2403,109 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                         })}
                       </div>
 
-                      {/* Unified Actions: Inspect Vehicle (Same as Vehicle Cases) + Dispatch Progress + Close */}
+                      {/* Context-Aware Primary Task Action (Matches Exact Task Type) + Dispatch Progress + Close */}
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleJumpToInspectTask(task)}
-                          className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-xs"
-                        >
-                          <ScanLine className="w-4 h-4" />
-                          <span>{pickLang(lang, { en: 'Inspect Vehicle', ar: 'فحص المركبة' })}</span>
-                        </button>
+                        {task.taskActionType === 'camera_sensor_check' || task.type === 'camera_fault' ? (
+                          <button
+                            type="button"
+                            onClick={() => setClosingTask(task)}
+                            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-xs"
+                          >
+                            <Camera className="w-4 h-4" />
+                            <span>
+                              {pickLang(lang, {
+                                en: 'Inspect Camera / Sensor & Report',
+                                ar: 'فحص الكاميرا / المستشعر وإرسال تقرير',
+                              })}
+                            </span>
+                          </button>
+                        ) : task.taskActionType === 'check_empty' ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await authFetch('/api/field/record-scan', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    zoneId: task.zoneId,
+                                    spaceId: task.spaceId,
+                                    slotOccupancy: 'empty',
+                                  }),
+                                });
+                                await authFetch(`/api/field/tasks/${encodeURIComponent(task.id)}/close`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    resolution: `Confirmed slot ${task.spaceId} empty — vehicle departed and bay released to Free.`,
+                                  }),
+                                });
+                                await loadFieldState();
+                                showToast(
+                                  'ok',
+                                  pickLang(lang, {
+                                    en: `Slot ${task.spaceId} confirmed empty & bay released to Free.`,
+                                    ar: `تم تأكيد خلو الموقف ${task.spaceId} وتحريره إلى شاغر.`,
+                                  })
+                                );
+                              } catch {
+                                showToast('err', 'Unable to release slot');
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-xs"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>
+                              {pickLang(lang, {
+                                en: `Confirm Slot ${task.spaceId} Empty`,
+                                ar: `تأكيد خلو الموقف ${task.spaceId}`,
+                              })}
+                            </span>
+                          </button>
+                        ) : task.taskActionType === 'site_patrol' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCheckZoneId(task.zoneId);
+                              setTab('check');
+                              showToast(
+                                'ok',
+                                pickLang(lang, {
+                                  en: `Opened ${task.zoneName} — scan bays to complete patrol sweep.`,
+                                  ar: `تم فتح ${task.zoneName} — امسح المواقف لإتمام الجولة.`,
+                                })
+                              );
+                            }}
+                            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-xs"
+                          >
+                            <ScanLine className="w-4 h-4" />
+                            <span>
+                              {pickLang(lang, {
+                                en: 'Open Zone Patrol Sweep',
+                                ar: 'بدء جولة المسح الميداني',
+                              })}
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleJumpToInspectTask(task)}
+                            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-xs"
+                          >
+                            <ScanLine className="w-4 h-4" />
+                            <span>
+                              {task.taskActionType === 'pod_audit'
+                                ? pickLang(lang, { en: 'Audit POD / Permit', ar: 'تدقيق تصريح أصحاب الهمم' })
+                                : task.taskActionType === 'obstruction_clear'
+                                  ? pickLang(lang, { en: 'Inspect Obstruction', ar: 'فحص الإعاقة المرورية' })
+                                  : pickLang(lang, { en: 'Inspect Vehicle', ar: 'فحص المركبة' })}
+                            </span>
+                          </button>
+                        )}
                         {nextStage && (
                           <button
                             type="button"
@@ -2650,8 +2778,63 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 })()}
               </div>
 
-              {/* Clean Centered Smart Scan Launcher (All Photo, Plate, Grace & Violation Flows Run Inside Popups) */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+              {/* Pre-Scan Task Mode Selector + Clean Centered Smart Scan Launcher */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                    {pickLang(lang, {
+                      en: 'Select Scan Mode Before Scanning',
+                      ar: 'حدد نوع المهمة قبل المسح (Scan)',
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setScanTaskMode('inquiry')}
+                      className={`p-3 rounded-xl border text-start transition-all cursor-pointer ${
+                        scanTaskMode === 'inquiry'
+                          ? 'bg-sky-50 dark:bg-sky-950/40 border-[#0054A6] ring-2 ring-[#0054A6]/20'
+                          : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0F2942] dark:text-white">
+                        <Search className="w-3.5 h-3.5 text-[#0054A6] shrink-0" />
+                        <span className="truncate">
+                          {pickLang(lang, { en: 'Parking Inquiry', ar: 'تفتيش واستعلام' })}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        {pickLang(lang, {
+                          en: 'Check payment/permit & auto-grace',
+                          ar: 'التحقق من الدفع وفترة السماح',
+                        })}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScanTaskMode('direct_violation')}
+                      className={`p-3 rounded-xl border text-start transition-all cursor-pointer ${
+                        scanTaskMode === 'direct_violation'
+                          ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-600 ring-2 ring-rose-500/20'
+                          : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 hover:border-rose-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-700 dark:text-rose-300">
+                        <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span className="truncate">
+                          {pickLang(lang, { en: 'Direct Violation', ar: 'مخالفات مباشرة' })}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        {pickLang(lang, {
+                          en: 'Scan & issue violation directly',
+                          ar: 'تصوير المركبة ومخالفتها مباشرة',
+                        })}
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   disabled={isViewOnlyMode}
@@ -2659,7 +2842,11 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     resetForNextVehicle();
                     setScanPopupOpen(true);
                   }}
-                  className="group relative overflow-hidden w-full p-4 rounded-2xl bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0E7490] hover:brightness-110 active:scale-[0.99] text-white shadow-lg shadow-[#0054A6]/25 ring-2 ring-[#0054A6]/20 hover:ring-sky-400/50 focus:outline-none focus:ring-4 focus:ring-sky-400/40 flex items-center justify-between gap-3 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+                  className={`group relative overflow-hidden w-full p-4 rounded-2xl hover:brightness-110 active:scale-[0.99] text-white shadow-lg ring-2 focus:outline-none focus:ring-4 flex items-center justify-between gap-3 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all ${
+                    scanTaskMode === 'direct_violation'
+                      ? 'bg-gradient-to-r from-rose-700 via-red-600 to-rose-600 shadow-rose-600/25 ring-rose-500/20 hover:ring-rose-400/50 focus:ring-rose-400/40'
+                      : 'bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0E7490] shadow-[#0054A6]/25 ring-[#0054A6]/20 hover:ring-sky-400/50 focus:ring-sky-400/40'
+                  }`}
                 >
                   <div className="pointer-events-none absolute -end-8 -top-8 w-28 h-28 rounded-full bg-emerald-400/20 blur-2xl group-hover:bg-emerald-300/30 transition-colors" />
                   <div className="relative flex items-center gap-3.5 min-w-0 text-start">
@@ -2668,16 +2855,25 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm sm:text-base font-extrabold tracking-tight flex items-center gap-2">
-                        <span>{pickLang(lang, { en: 'Scan Vehicle & Plate', ar: 'مسح المركبة واللوحة' })}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-400/25 border border-emerald-300/40 text-emerald-200 text-[9.5px] font-mono font-extrabold uppercase">
+                        <span>
+                          {scanTaskMode === 'direct_violation'
+                            ? pickLang(lang, { en: 'Scan for Direct Violation', ar: 'مسح لمخالفة مباشرة' })
+                            : pickLang(lang, { en: 'Scan Vehicle & Plate', ar: 'مسح المركبة واللوحة' })}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white/20 border border-white/30 text-white text-[9.5px] font-mono font-extrabold uppercase">
                           ANPR
                         </span>
                       </div>
-                      <div className="text-[11px] sm:text-xs text-sky-100/90 truncate">
-                        {pickLang(lang, {
-                          en: 'Open smart popup · Photo, auto-read UAE plate & verify',
-                          ar: 'فتح النافذة الذكية · الصورة والقراءة التلقائية والتحقق',
-                        })}
+                      <div className="text-[11px] sm:text-xs text-white/85 truncate">
+                        {scanTaskMode === 'direct_violation'
+                          ? pickLang(lang, {
+                              en: 'Capture evidence photo, auto-read plate & issue violation directly',
+                              ar: 'تصوير المخالفة، قراءة اللوحة وإصدار المخالفة مباشرة',
+                            })
+                          : pickLang(lang, {
+                              en: 'Open smart popup · Photo, auto-read UAE plate & verify',
+                              ar: 'فتح النافذة الذكية · الصورة والقراءة التلقائية والتحقق',
+                            })}
                       </div>
                     </div>
                   </div>
@@ -3465,22 +3661,78 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               />
             </div>
 
-            <label className="min-h-[48px] flex items-center justify-center gap-2 p-3 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#0054A6] cursor-pointer text-xs font-semibold">
-              <Camera className="w-4 h-4 text-[#0054A6]" />
-              <span>
-                {closePhoto
-                  ? pickLang(lang, { en: 'Site photo ready (tap to replace)', ar: 'تم إرفاق صورة الموقع (اضغط للاستبدال)' })
-                  : pickLang(lang, { en: 'Capture / Upload Mandatory Site Photo', ar: 'التقاط / رفع صورة الموقع (إلزامي)' })}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleFileToDataUrl(e.target.files?.[0], setClosePhoto)}
-              />
-            </label>
-
-            {closePhoto && <img src={closePhoto} alt="Closure preview" className="w-full h-32 object-cover rounded-xl" />}
+            {/* Multi-Photo Evidence: Direct Camera Capture + Gallery Upload (up to 5 photos) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
+                <span>{pickLang(lang, { en: 'Site Evidence Photos (Required)', ar: 'صور إثبات الموقع (إلزامي)' })}</span>
+                <span className="font-mono text-[11px] text-[#0054A6] dark:text-sky-400">
+                  {closePhotos.length} / 5 {pickLang(lang, { en: 'photos', ar: 'صور' })}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white cursor-pointer text-xs font-extrabold shadow-xs">
+                  <Camera className="w-4 h-4" />
+                  <span>{pickLang(lang, { en: 'Take Photo', ar: 'تصوير بالكاميرا' })}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      handleFileToDataUrl(f, (url) => {
+                        setClosePhoto(url);
+                        setClosePhotos((prev) => [...prev, url].slice(0, 5));
+                      });
+                    }}
+                  />
+                </label>
+                <label className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#0054A6] text-slate-800 dark:text-slate-100 cursor-pointer text-xs font-bold">
+                  <Upload className="w-4 h-4 text-[#0054A6]" />
+                  <span>{pickLang(lang, { en: 'Upload Photos', ar: 'إرفاق صور' })}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || []).slice(0, 5);
+                      e.target.value = '';
+                      files.forEach((f) => {
+                        handleFileToDataUrl(f, (url) => {
+                          setClosePhoto((prev) => prev || url);
+                          setClosePhotos((prev) => [...prev, url].slice(0, 5));
+                        });
+                      });
+                    }}
+                  />
+                </label>
+              </div>
+              {closePhotos.length > 0 && (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  {closePhotos.map((pUrl, idx) => (
+                    <div key={idx} className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950">
+                      <img src={pUrl} alt={`Evidence ${idx + 1}`} className="w-full h-20 object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClosePhotos((prev) => {
+                            const next = prev.filter((_, i) => i !== idx);
+                            setClosePhoto(next[0] || '');
+                            return next;
+                          });
+                        }}
+                        className="absolute top-1 end-1 w-5 h-5 rounded-full bg-slate-950/80 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
@@ -4357,22 +4609,34 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             })
             .catch(() => null);
         }}
-        onMarkScanned={(sp) => {
+        onMarkScanned={(sp, occupancy) => {
           void authFetch('/api/field/record-scan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ zoneId: sp.zoneId, spaceId: sp.code }),
+            body: JSON.stringify({
+              zoneId: sp.zoneId,
+              spaceId: sp.code,
+              slotOccupancy: occupancy || (sp.status === 'free' ? 'empty' : 'occupied'),
+            }),
           })
             .then((r) => r.json())
             .then((j) => {
               if (Array.isArray(j.roundCoverage)) setRoundCoverage(j.roundCoverage);
               if (Array.isArray(j.slotScanLogs)) setSlotScanLogs(j.slotScanLogs);
+              if (occupancy === 'empty') {
+                void loadFieldState();
+              }
               showToast(
                 'ok',
-                pickLang(lang, {
-                  en: `Slot ${sp.code} logged as inspected (${new Date().toLocaleTimeString()} · ${sp.zoneId}).`,
-                  ar: `تم تسجيل فحص الموقف ${sp.code} في السجل بالتاريخ والوقت والموقع.`,
-                })
+                occupancy === 'empty'
+                  ? pickLang(lang, {
+                      en: `Slot ${sp.code} confirmed empty — vehicle departed & bay released to Free.`,
+                      ar: `تم تأكيد خلو الموقف ${sp.code} — غادرت المركبة وتم تحرير الموقف إلى شاغر.`,
+                    })
+                  : pickLang(lang, {
+                      en: `Slot ${sp.code} scanned & confirmed occupied (${new Date().toLocaleTimeString()} · ${sp.zoneId}).`,
+                      ar: `تم مسح الموقف ${sp.code} وتأكيد أنه مشغول (${new Date().toLocaleTimeString()}).`,
+                    })
               );
             })
             .catch(() => null);
@@ -4665,6 +4929,14 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
 
               <form
                 onSubmit={async (e) => {
+                  if (scanTaskMode === 'direct_violation') {
+                    e.preventDefault();
+                    if (!needsPlateModificationApproval) {
+                      setScanPopupOpen(false);
+                      setProposePanelOpen(true);
+                    }
+                    return;
+                  }
                   await handlePlateCheckSubmit(e);
                   if (!needsPlateModificationApproval) {
                     setScanPopupOpen(false);
@@ -4835,26 +5107,51 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   </div>
                 )}
 
-                {/* Activated Verify & Continue Cycle Button */}
-                <button
-                  type="submit"
-                  disabled={
-                    isViewOnlyMode ||
-                    needsPlateModificationApproval ||
-                    busy ||
-                    extractingPlateFromPhoto ||
-                    !plateNumber.trim() ||
-                    !finePhoto
-                  }
-                  className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    {extractingPlateFromPhoto
-                      ? pickLang(lang, { en: 'Auto-Fetching Plate Reading...', ar: 'جاري قراءة اللوحة تلقائياً...' })
-                      : pickLang(lang, { en: 'Verify Plate & Continue Cycle', ar: 'التحقق من اللوحة ومتابعة الإجراء' })}
-                  </span>
-                </button>
+                {/* Activated Verify & Continue Cycle + Direct Apply Violation Action Row */}
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="submit"
+                    disabled={
+                      isViewOnlyMode ||
+                      needsPlateModificationApproval ||
+                      busy ||
+                      extractingPlateFromPhoto ||
+                      !plateNumber.trim() ||
+                      !finePhoto
+                    }
+                    className="flex-1 min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:cursor-not-allowed transition-colors"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {extractingPlateFromPhoto
+                        ? pickLang(lang, { en: 'Auto-Fetching Plate...', ar: 'جاري قراءة اللوحة...' })
+                        : pickLang(lang, { en: 'Verify Plate & Continue Cycle', ar: 'التحقق من اللوحة ومتابعة الإجراء' })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      isViewOnlyMode ||
+                      needsPlateModificationApproval ||
+                      busy ||
+                      extractingPlateFromPhoto ||
+                      !plateNumber.trim() ||
+                      !finePhoto
+                    }
+                    title={pickLang(lang, {
+                      en: 'Apply Violation directly for an already-violated vehicle',
+                      ar: 'تسجيل مخالفة مباشرة لمركبة مخالفة بالفعل',
+                    })}
+                    onClick={() => {
+                      setScanPopupOpen(false);
+                      setProposePanelOpen(true);
+                    }}
+                    className="shrink-0 min-h-[48px] px-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 disabled:bg-none disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:cursor-not-allowed transition-all active:scale-[0.98]"
+                  >
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>{pickLang(lang, { en: 'Apply Violation', ar: 'تسجيل مخالفة' })}</span>
+                  </button>
+                </div>
               </form>
             </div>
           </div>,
@@ -5029,6 +5326,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           </div>,
           document.body
         )}
+      <InspectorAssetsModal
+        open={assetsModalOpen}
+        onClose={() => setAssetsModalOpen(false)}
+        lang={lang}
+        onToast={showToast}
+      />
     </div>
   );
 }

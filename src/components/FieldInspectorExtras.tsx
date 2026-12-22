@@ -895,13 +895,15 @@ export function InspectorSlotDetailPopup({
   viewOnly: boolean;
   onClose: () => void;
   onInspectSlot: (space: ParkingSpace) => void;
-  onMarkScanned?: (space: ParkingSpace) => void;
+  onMarkScanned?: (space: ParkingSpace, occupancy?: 'occupied' | 'empty') => void;
   renderInspectWorkbench?: (space: ParkingSpace, onFinish: () => void) => React.ReactNode;
 }) {
   const [inspectMode, setInspectMode] = useState(false);
+  const [showScanOccupancyChoice, setShowScanOccupancyChoice] = useState(false);
 
   React.useEffect(() => {
     setInspectMode(false);
+    setShowScanOccupancyChoice(false);
   }, [space?.id]);
 
   if (typeof document === 'undefined') return null;
@@ -1042,14 +1044,72 @@ export function InspectorSlotDetailPopup({
                         })}
                       </span>
                     </div>
+                  ) : showScanOccupancyChoice && onMarkScanned ? (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          {pickLang(lang, {
+                            en: `Confirm Current Status of Slot ${space.code}`,
+                            ar: `تأكيد الحالة الحالية للموقف ${space.code}`,
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowScanOccupancyChoice(false)}
+                          className="text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                          {pickLang(lang, { en: 'Back', ar: 'رجوع' })}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onMarkScanned(space, 'occupied');
+                            setShowScanOccupancyChoice(false);
+                            onClose();
+                          }}
+                          className="min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Car className="w-4 h-4 shrink-0" />
+                          <span>
+                            {pickLang(lang, {
+                              en: 'Occupied · Still Parked',
+                              ar: 'مشغول · المركبة موجودة',
+                            })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onMarkScanned(space, 'empty');
+                            setShowScanOccupancyChoice(false);
+                            onClose();
+                          }}
+                          className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>
+                            {pickLang(lang, {
+                              en: 'Empty · Vehicle Left',
+                              ar: 'فارغ · غادرت المركبة',
+                            })}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <div className="flex items-center gap-2">
                       {onMarkScanned && (
                         <button
                           type="button"
                           onClick={() => {
-                            onMarkScanned(space);
-                            onClose();
+                            if (space.status !== 'free' || Boolean(space.plate)) {
+                              setShowScanOccupancyChoice(true);
+                            } else {
+                              onMarkScanned(space, 'empty');
+                              onClose();
+                            }
                           }}
                           className="min-h-[46px] px-3.5 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                         >

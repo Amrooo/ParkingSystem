@@ -52,6 +52,16 @@ import {
 } from './UaePlateAndDossier';
 import { YandexGeoNetworkMap } from './ZoneMapPicker';
 import {
+  ADMIN_TASK_TEMPLATES,
+  AdminTaskAssignModal,
+  PATROL_TASK_TEMPLATES,
+  ROBOT_TASK_TEMPLATES,
+  type AdminTaskActionType,
+  type PatrolTaskActionType,
+  type RobotTaskActionType,
+  type SelectedMapAsset,
+} from './AdminTaskAssignModal';
+import {
   aerialPlazaMap,
   anprCameraFeedA,
   resolveMediaUrl,
@@ -279,7 +289,77 @@ export function DigitalTwinView({
   const [dispatchTab, setDispatchTab] = useState<'inspectors' | 'robots' | 'patrols'>('inspectors');
   const [dispatchBusyId, setDispatchBusyId] = useState<string | null>(null);
   const [dispatchFeedback, setDispatchFeedback] = useState<string | null>(null);
+  const [dispatchTaskType, setDispatchTaskType] = useState<AdminTaskActionType>('verify_vehicle');
+  const [dispatchRobotTaskType, setDispatchRobotTaskType] = useState<RobotTaskActionType>('reinspect');
+  const [dispatchPatrolTaskType, setDispatchPatrolTaskType] = useState<PatrolTaskActionType>('patrol_sweep');
+  const [mapAssetModalTarget, setMapAssetModalTarget] = useState<SelectedMapAsset | null>(null);
+
   const [zoneFilter, setZoneFilter] = useState<string>('ALL');
+  const liveMapAssets = useMemo(() => {
+    const items: Array<{
+      kind: 'robot' | 'inspector' | 'patrol';
+      id: string;
+      name: string;
+      status: string;
+      lat: number;
+      lng: number;
+      zoneId?: string;
+      batteryPct?: number;
+    }> = [];
+    const primaryZone =
+      (zoneFilter !== 'ALL' ? state.zones.find((z) => z.id === zoneFilter) : undefined) || state.zones[0];
+    const baseLat = primaryZone?.lat ?? 24.4945;
+    const baseLng = primaryZone?.lng ?? 54.3695;
+
+    // 1. Autonomous Robots (positioned at dock point or zone center)
+    (state.robots || []).forEach((rob, idx) => {
+      const rz = state.zones.find((z) => z.id === rob.zoneId) || primaryZone;
+      const dockLayer = rz?.gpkgLayers?.find((l) => /dock|station/i.test(l.tableName));
+      const dockPt = dockLayer?.features?.[0]?.coords?.[0];
+      const lat = dockPt?.lat ?? (rz?.lat ?? baseLat) + 0.00012 * (idx + 1);
+      const lng = dockPt?.lng ?? (rz?.lng ?? baseLng) - 0.00015 * (idx + 1);
+      items.push({
+        kind: 'robot',
+        id: rob.id,
+        name: rob.id,
+        status: rob.status,
+        lat,
+        lng,
+        zoneId: rz?.id,
+        batteryPct: rob.battery1,
+      });
+    });
+
+    // 2. Field Inspectors (positioned near their zone)
+    (state.fieldInspectors || []).slice(0, 2).forEach((ins, idx) => {
+      const iz = state.zones.find((z) => z.id === ins.zoneId) || primaryZone;
+      const lat = (iz?.lat ?? baseLat) + 0.00018 * (idx === 0 ? 1 : -1);
+      const lng = (iz?.lng ?? baseLng) + 0.00022 * (idx + 1);
+      items.push({
+        kind: 'inspector',
+        id: ins.id,
+        name: isAr ? ins.nameAr || ins.name : ins.name,
+        status: ins.status,
+        lat,
+        lng,
+        zoneId: iz?.id,
+      });
+    });
+
+    // 3. Mobile ANPR Patrol SUV
+    if (primaryZone) {
+      items.push({
+        kind: 'patrol',
+        id: 'PATROL-01',
+        name: isAr ? 'دورية ANPR 01' : 'ANPR Patrol 01',
+        status: 'available',
+        lat: baseLat - 0.0002,
+        lng: baseLng - 0.00025,
+        zoneId: primaryZone.id,
+      });
+    }
+    return items;
+  }, [state.robots, state.fieldInspectors, state.zones, zoneFilter, isAr]);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   // Always render the real live GeoPackage / GIS Network Map (no dummy 3D Spatial Twin)
   const [mapLayer, setMapLayer] = useState<MapLayerMode>('yandex_geo');
@@ -2036,7 +2116,7 @@ export function DigitalTwinView({
               </div>
             </div>
 
-            {/* MAIN INTERACTIVE STAGE: Real Live GeoPackage / Yandex GIS Network Map Only */}
+            {/* MAIN INTERACTIVE STAGE: Live Google Maps + Clickable Slots & Fleet Assets */}
             <div className="relative w-full h-full">
               <YandexGeoNetworkMap
                 zones={state.zones}
@@ -2044,12 +2124,14 @@ export function DigitalTwinView({
                 entities={state.entities || []}
                 focusedZoneId={zoneFilter}
                 highlightedSpaceId={selectedEntity?.kind === 'space' ? selectedEntity.id : null}
+                mapAssets={liveMapAssets}
                 layersTopOffsetPx={zonesTopBarBottom}
                 onSelectZone={(zId) => openZoneSeparately(zId)}
                 onSelectSpace={(spId) => {
                   setSelectedEntity({ kind: 'space', id: spId });
                   setInspectorOpen(true);
                 }}
+                onSelectAsset={(asset) => setMapAssetModalTarget(asset)}
                 lang={lang}
                 className="w-full h-full"
               />
@@ -2579,28 +2661,51 @@ export function DigitalTwinView({
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 py-0.5">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            {isAr ? 'حالة الموقف:' : 'Status:'}
-                          </span>
-                          <SpaceStatusLabel status={selectedSpace.status} lang={lang} />
-                        </div>
+                        {(() => {
+                          const isInActiveGrace =
+                            selectedSpace.type !== 'Restricted' &&
+                            selectedSpace.status !== 'violation' &&
+                            (selectedSpace.paymentStatus === 'grace_period' ||
+                              Boolean(
+                                linkedCase &&
+                                  ['initial_capture', 'system_recheck_5m'].includes(linkedCase.stage) &&
+                                  (linkedCase.graceRemainingSec || 0) > 0
+                              ));
+                          return (
+                            <>
+                              <div className="flex items-center justify-between gap-2 py-0.5">
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  {isAr ? 'حالة الموقف:' : 'Status:'}
+                                </span>
+                                {isInActiveGrace ? (
+                                  <span className="inline-flex items-center gap-1 font-bold text-amber-600 dark:text-amber-400">
+                                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{isAr ? 'في فترة السماح' : 'In Grace Period'}</span>
+                                  </span>
+                                ) : (
+                                  <SpaceStatusLabel status={selectedSpace.status} lang={lang} />
+                                )}
+                              </div>
 
-                        {(linkedCase || selectedSpace.status === 'violation' || selectedSpace.status === 'awaiting_review') && (
-                          <div className="flex items-center justify-between gap-2 py-0.5">
-                            <span className="text-slate-500 dark:text-slate-400 shrink-0">
-                              {pickLang(lang, {
-                                en: 'Violation:',
-                                ar: 'نوع المخالفة:',
-                                ur: 'خلاف ورزی:',
-                                ru: 'Нарушение:',
-                              })}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-[#E11D48] dark:text-rose-300 text-[11px] font-extrabold truncate">
-                              {getExactViolationLabel(linkedCase, selectedSpace.type, lang)}
-                            </span>
-                          </div>
-                        )}
+                              {!isInActiveGrace &&
+                                (linkedCase || selectedSpace.status === 'violation' || selectedSpace.status === 'awaiting_review') && (
+                                  <div className="flex items-center justify-between gap-2 py-0.5">
+                                    <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                                      {pickLang(lang, {
+                                        en: 'Violation:',
+                                        ar: 'نوع المخالفة:',
+                                        ur: 'خلاف ورزی:',
+                                        ru: 'Нарушение:',
+                                      })}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-[#E11D48] dark:text-rose-300 text-[11px] font-extrabold truncate">
+                                      {getExactViolationLabel(linkedCase, selectedSpace.type, lang)}
+                                    </span>
+                                  </div>
+                                )}
+                            </>
+                          );
+                        })()}
 
                         <div className="flex items-center justify-between gap-2 py-0.5">
                           <span className="text-slate-500 dark:text-slate-400">
@@ -3025,11 +3130,20 @@ export function DigitalTwinView({
             setDispatchBusyId(inspectorId);
             setDispatchFeedback(null);
             try {
+              const tpl =
+                ADMIN_TASK_TEMPLATES.find((t) => t.key === dispatchTaskType) || ADMIN_TASK_TEMPLATES[0];
               if (targetCase) {
                 const res = await authFetch(`/api/hub/cases/${encodeURIComponent(targetCase.id)}/dispatch-inspector`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ inspectorId }),
+                  body: JSON.stringify({
+                    inspectorId,
+                    taskActionType: tpl.key,
+                    taskChecklist: isAr ? tpl.processAr : tpl.processEn,
+                    title: `${tpl.titleEn} · ${targetSp.code}`,
+                    titleAr: `${tpl.titleAr} · ${targetSp.code}`,
+                    note: isAr ? tpl.descAr : tpl.descEn,
+                  }),
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -3038,30 +3152,24 @@ export function DigitalTwinView({
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
-                    title: `Inspect Slot ${targetSp.code}${targetSp.plate ? ` (${targetSp.plate})` : ''}`,
-                    titleAr: `تفتيش الموقف ${targetSp.code}${targetSp.plate ? ` (${targetSp.plate})` : ''}`,
-                    type: targetSp.type === 'POD' ? 'pod_misuse' : 'unpaid_cluster',
-                    severity: targetSp.status === 'violation' ? 'high' : 'medium',
+                    title: `${tpl.titleEn} · ${targetSp.code}${targetSp.plate ? ` (${targetSp.plate})` : ''}`,
+                    titleAr: `${tpl.titleAr} · ${targetSp.code}${targetSp.plate ? ` (${targetSp.plate})` : ''}`,
+                    type: tpl.incidentType,
+                    taskActionType: tpl.key,
+                    taskChecklist: isAr ? tpl.processAr : tpl.processEn,
+                    severity: tpl.defaultSeverity,
                     zoneId: targetSp.zoneId,
                     spaceId: targetSp.code,
                     plate: targetSp.plate || undefined,
                     lat: targetSp.lat,
                     lng: targetSp.lng,
-                    description: `Dispatched from Admin Live Map for bay ${targetSp.code}.`,
+                    inspectorId,
+                    description: tpl.descEn,
+                    descriptionAr: tpl.descAr,
                   }),
                 });
                 const created = await createRes.json().catch(() => ({}));
-                if (!createRes.ok || !created.incident?.id) throw new Error(created.error || 'Failed to create task');
-                const dispRes = await authFetch(
-                  `/api/hub/incidents/${encodeURIComponent(created.incident.id)}/dispatch`,
-                  {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ inspectorId }),
-                  }
-                );
-                const dispData = await dispRes.json().catch(() => ({}));
-                if (!dispRes.ok) throw new Error(dispData.error || 'Failed to assign inspector');
+                if (!createRes.ok || !created.incident?.id) throw new Error(created.error || 'Failed to assign inspector');
               }
               setDispatchSpaceTarget(null);
             } catch (err) {
@@ -3077,9 +3185,9 @@ export function DigitalTwinView({
             try {
               await onDispatchRobot({
                 robotId,
-                taskType: 'reinspect',
+                taskType: dispatchRobotTaskType,
                 targetZoneId: targetSp.zoneId,
-                targetSpaceId: targetSp.id,
+                targetSpaceId: dispatchRobotTaskType === 'return_dock' ? undefined : targetSp.id,
               });
               setDispatchSpaceTarget(null);
             } catch (err) {
@@ -3093,11 +3201,16 @@ export function DigitalTwinView({
             setDispatchBusyId(pId);
             setDispatchFeedback(null);
             try {
+              const pTpl =
+                PATROL_TASK_TEMPLATES.find((t) => t.key === dispatchPatrolTaskType) || PATROL_TASK_TEMPLATES[0];
               if (targetCase) {
                 const res = await authFetch(`/api/hub/cases/${encodeURIComponent(targetCase.id)}/dispatch-patrol`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ patrolId: pId }),
+                  body: JSON.stringify({
+                    patrolId: pId,
+                    note: `${pTpl.titleEn} · ${targetSp.code}`,
+                  }),
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -3106,16 +3219,19 @@ export function DigitalTwinView({
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
-                    title: `Patrol ${pId} → Slot ${targetSp.code}`,
-                    titleAr: `توجيه الدورية ${pId} للموقف ${targetSp.code}`,
-                    type: 'unpaid_cluster',
+                    title: `${pId} · ${pTpl.titleEn} (${targetSp.code})`,
+                    titleAr: `${pId} · ${pTpl.titleAr} (${targetSp.code})`,
+                    type: pTpl.incidentType,
+                    taskActionType: dispatchPatrolTaskType === 'patrol_sweep' ? 'site_patrol' : dispatchPatrolTaskType,
+                    taskChecklist: isAr ? pTpl.processAr : pTpl.processEn,
                     severity: 'medium',
                     zoneId: targetSp.zoneId,
                     spaceId: targetSp.code,
                     plate: targetSp.plate || undefined,
                     lat: targetSp.lat,
                     lng: targetSp.lng,
-                    description: `Mobile ANPR Patrol ${pId} dispatched to ${targetSp.code}.`,
+                    description: pTpl.descEn,
+                    descriptionAr: pTpl.descAr,
                   }),
                 });
                 const data = await res.json().catch(() => ({}));
@@ -3215,7 +3331,42 @@ export function DigitalTwinView({
                   </div>
                 )}
 
-                <div className="px-4 pb-5 pt-1 min-h-[180px] space-y-2">
+                <div className="px-4 pb-5 pt-1 min-h-[180px] space-y-2.5">
+                  {dispatchTab === 'inspectors' && (() => {
+                    const activeTpl =
+                      ADMIN_TASK_TEMPLATES.find((t) => t.key === dispatchTaskType) || ADMIN_TASK_TEMPLATES[0];
+                    return (
+                      <div className="p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/70 space-y-1.5">
+                        <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-300">
+                          {isAr ? 'اختر المهمة المطلوبة للمفتش' : 'Select Task to Assign to Inspector'}
+                        </label>
+                        <select
+                          value={dispatchTaskType}
+                          onChange={(e) => setDispatchTaskType(e.target.value as AdminTaskActionType)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+                        >
+                          {ADMIN_TASK_TEMPLATES.map((tpl) => (
+                            <option key={tpl.key} value={tpl.key}>
+                              {isAr ? tpl.titleAr : tpl.titleEn}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {(isAr ? activeTpl.processAr : activeTpl.processEn).map((st, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-sky-200/70 dark:border-sky-800/60 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              <span className="w-3.5 h-3.5 rounded-full bg-[#0054A6] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                                {idx + 1}
+                              </span>
+                              <span>{st}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {dispatchTab === 'inspectors' &&
                     areaInspectors.map((ins) => (
                       <div
@@ -3255,6 +3406,41 @@ export function DigitalTwinView({
                       </div>
                     ))}
 
+                  {dispatchTab === 'robots' && (() => {
+                    const activeRTpl =
+                      ROBOT_TASK_TEMPLATES.find((t) => t.key === dispatchRobotTaskType) || ROBOT_TASK_TEMPLATES[0];
+                    return (
+                      <div className="p-2.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-800/70 space-y-1.5">
+                        <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-teal-800 dark:text-teal-300">
+                          {isAr ? 'اختر مهمة الروبوت' : 'Select Autonomous Robot Mission'}
+                        </label>
+                        <select
+                          value={dispatchRobotTaskType}
+                          onChange={(e) => setDispatchRobotTaskType(e.target.value as RobotTaskActionType)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white outline-none"
+                        >
+                          {ROBOT_TASK_TEMPLATES.map((tpl) => (
+                            <option key={tpl.key} value={tpl.key}>
+                              {isAr ? tpl.titleAr : tpl.titleEn}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {(isAr ? activeRTpl.processAr : activeRTpl.processEn).map((st, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-teal-200/70 dark:border-teal-800/60 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              <span className="w-3.5 h-3.5 rounded-full bg-teal-600 text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                                {idx + 1}
+                              </span>
+                              <span>{st}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {dispatchTab === 'robots' &&
                     areaRobots.map((rob) => (
                       <div
@@ -3283,6 +3469,41 @@ export function DigitalTwinView({
                       </div>
                     ))}
 
+                  {dispatchTab === 'patrols' && (() => {
+                    const activePTpl =
+                      PATROL_TASK_TEMPLATES.find((t) => t.key === dispatchPatrolTaskType) || PATROL_TASK_TEMPLATES[0];
+                    return (
+                      <div className="p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/70 space-y-1.5">
+                        <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">
+                          {isAr ? 'اختر مهمة الدورية المتنقلة' : 'Select Mobile Patrol Mission'}
+                        </label>
+                        <select
+                          value={dispatchPatrolTaskType}
+                          onChange={(e) => setDispatchPatrolTaskType(e.target.value as PatrolTaskActionType)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white outline-none"
+                        >
+                          {PATROL_TASK_TEMPLATES.map((tpl) => (
+                            <option key={tpl.key} value={tpl.key}>
+                              {isAr ? tpl.titleAr : tpl.titleEn}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {(isAr ? activePTpl.processAr : activePTpl.processEn).map((st, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-indigo-200/70 dark:border-indigo-800/60 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              <span className="w-3.5 h-3.5 rounded-full bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                                {idx + 1}
+                              </span>
+                              <span>{st}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {dispatchTab === 'patrols' &&
                     areaPatrols.map((pt) => (
                       <div
@@ -3316,6 +3537,15 @@ export function DigitalTwinView({
             document.body
           );
         })()}
+
+      {/* Clickable Map Asset Task Assignment Modal (Robot / Inspector / Patrol clicked directly on Map) */}
+      <AdminTaskAssignModal
+        open={Boolean(mapAssetModalTarget)}
+        onClose={() => setMapAssetModalTarget(null)}
+        state={state}
+        initialAsset={mapAssetModalTarget}
+        lang={lang}
+      />
     </div>
   );
 }

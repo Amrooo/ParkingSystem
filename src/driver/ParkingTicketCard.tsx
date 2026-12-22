@@ -231,7 +231,7 @@ export function ParkingTicketCard({
                   : `Expired Ticket (${countdown.overdueLabel || 'Overtime'})`
                 : isScheduledFuture && startsTime
                   ? isAr ? `محجوز مسبقاً · ${startsTime}` : `Reserved · Starts ${startsTime}`
-                  : ticket.statusLabel || (isAr ? 'سارية · محمي عبر الروبوت وANPR' : 'Active · RMS & ANPR Protected')}
+                  : ticket.statusLabel || (isAr ? 'سارية · مدفوعة' : 'Active · Paid')}
             </div>
           </div>
         </div>
@@ -275,7 +275,7 @@ export function ParkingTicketCard({
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
               {isAr
                 ? 'امسح الرمز عند بوابات الدخول أو أثناء التفتيش الميداني.'
-                : 'Scan at automated entry barriers or present for mobile ANPR inspection.'}
+                : 'Scan this QR code to view your digital parking pass details.'}
             </p>
             <button
               type="button"

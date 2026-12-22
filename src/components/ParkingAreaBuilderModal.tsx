@@ -59,6 +59,7 @@ export interface CreateZonePayload {
   tariffOffPeakAed: number;
   maxDurationHours: number;
   gracePeriodMinutes: number;
+  allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
   entityId?: string;
   newEntity?: {
     name: string;
@@ -272,6 +273,9 @@ export function ParkingAreaBuilderModal({
   const [tariffOffPeakAed, setTariffOffPeakAed] = useState(3);
   const [maxDurationHours, setMaxDurationHours] = useState(4);
   const [gracePeriodMinutes, setGracePeriodMinutes] = useState(10);
+  const [allowedPermitTypes, setAllowedPermitTypes] = useState<
+    Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>
+  >(['Resident Permit', 'All Zones Permit', 'Villa Parking', 'EV Pass', 'POD Permit']);
 
   // Entity selection vs inline entity creation
   const [createNewEntity, setCreateNewEntity] = useState(false);
@@ -672,6 +676,7 @@ export function ParkingAreaBuilderModal({
         tariffOffPeakAed,
         maxDurationHours,
         gracePeriodMinutes,
+        allowedPermitTypes,
         entityId: createNewEntity ? undefined : selectedEntityId,
         newEntity: createNewEntity
           ? {
@@ -1723,6 +1728,55 @@ export function ParkingAreaBuilderModal({
                       onChange={(e) => setGracePeriodMinutes(Number(e.target.value))}
                       className="mt-0.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white"
                     />
+                  </div>
+                </div>
+
+                {/* Allowed Permit Types for This Parking Area */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-extrabold text-slate-700 dark:text-slate-200">
+                      {pickLang(lang, {
+                        en: 'Allowed Permit Types for This Parking',
+                        ar: 'أنواع التصاريح المسموحة لهذا الموقف',
+                      })}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {allowedPermitTypes.length}/5
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { key: 'Resident Permit' as const, ar: 'تصريح مقيم' },
+                        { key: 'All Zones Permit' as const, ar: 'جميع المناطق' },
+                        { key: 'Villa Parking' as const, ar: 'موقف فيلا' },
+                        { key: 'EV Pass' as const, ar: 'مركبة كهربائية' },
+                        { key: 'POD Permit' as const, ar: 'أصحاب الهمم' },
+                      ] as const
+                    ).map((pt) => {
+                      const active = allowedPermitTypes.includes(pt.key);
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() =>
+                            setAllowedPermitTypes((prev) =>
+                              prev.includes(pt.key)
+                                ? prev.filter((item) => item !== pt.key)
+                                : [...prev, pt.key]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#0054A6] border-[#0054A6] text-white shadow-2xs'
+                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {isAr ? pt.ar : pt.key}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

@@ -146,3 +146,9 @@
   border-right-color: rgba(15, 23, 42, 0.94);
 }
 
+
+/* Hide default Leaflet attribution flag banner across all maps */
+.leaflet-control-attribution,
+.leaflet-attribution-flag {
+  display: none !important;
+}

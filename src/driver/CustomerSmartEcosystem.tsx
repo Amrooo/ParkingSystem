@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
+import { TowingRequestStepper } from './TowingRequestStepper';
 import {
   Bell,
   Car,
@@ -244,7 +245,11 @@ export function CustomerEcosystemSheets({
   openSheet: CustomerSheetKey;
   onClose: () => void;
   isAr: boolean;
-  data: { driver: { id: string }; zones: ParkingZone[] };
+  data: {
+    driver: { id: string; walletBalanceAed?: number };
+    activeConfig?: { operations?: { vatPct?: number } };
+    zones: ParkingZone[];
+  };
   selectedPlate: string;
   selectedZone?: ParkingZone;
   savedCar: SavedCarPin | null;
@@ -422,17 +427,18 @@ export function CustomerEcosystemSheets({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
           onClick={onClose}
-          className="fixed inset-0 z-[1300] bg-[#0B2239]/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[1300] bg-[#0B2239]/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
         >
           <motion.div
-            initial={{ y: 72, opacity: 0, scale: 0.98 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 72, opacity: 0, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            initial={{ y: '100%', opacity: 0.6 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: '100%', opacity: 0.6 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 32, mass: 0.9 }}
             onClick={(e) => e.stopPropagation()}
             dir={isAr ? 'rtl' : 'ltr'}
-            className="w-full sm:max-w-lg max-h-[90dvh] rounded-t-[28px] sm:rounded-[28px] bg-white dark:bg-[#0D1526] border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col"
+            className="w-full sm:max-w-lg max-h-[86dvh] rounded-[28px] bg-white dark:bg-[#0D1526] border-0 shadow-[0_24px_64px_-12px_rgba(7,22,42,0.48)] overflow-hidden flex flex-col"
           >
             {/* Mobile Drag Handle */}
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-[#0B2239]">
@@ -698,80 +704,15 @@ export function CustomerEcosystemSheets({
                 </>
               )}
 
-              {/* ---------------- SHEET 3: ROADSIDE & TOWING ASSISTANCE ---------------- */}
+              {/* ---------------- SHEET 3: ROADSIDE & TOWING ASSISTANCE (4-STEP MAP + PAYMENT + OPS DISPATCH) ---------------- */}
               {openSheet === 'roadside' && (
-                <>
-                  {activeRoadside && (
-                    <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5">
-                          <Truck className="w-4 h-4 text-amber-600" />
-                          {activeRoadside.id} · {activeRoadside.status}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white font-mono text-[10.5px] font-extrabold">
-                          ETA {activeRoadside.etaMin} min
-                        </span>
-                      </div>
-                      <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                        {activeRoadside.service} · {activeRoadside.plate}
-                      </div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                        {isAr ? 'وحدة ساعد للمساعدة على الطريق متجهة إلى موقعك الآن.' : `SAAED Recovery unit en route to ${activeRoadside.zoneName}.`}
-                      </div>
-                    </div>
-                  )}
-
-                  <form onSubmit={handleRoadsideSubmit} className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
-                      {(
-                        [
-                          { id: 'Towing / Recovery', ar: 'سحب / ونش' },
-                          { id: 'Battery Boost', ar: 'شحن البطارية' },
-                          { id: 'Flat Tire', ar: 'تبديل إطار' },
-                          { id: 'Emergency Fuel', ar: 'تزويد وقود' },
-                        ] as const
-                      ).map((svc) => {
-                        const active = roadsideService === svc.id;
-                        return (
-                          <button
-                            key={svc.id}
-                            type="button"
-                            onClick={() => setRoadsideService(svc.id)}
-                            className={`p-3 rounded-2xl border text-xs font-extrabold text-start transition-all cursor-pointer flex items-center gap-2 ${
-                              active
-                                ? 'bg-[#0054A6] text-white border-[#0054A6] shadow-sm'
-                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
-                            }`}
-                          >
-                            <Wrench className="w-4 h-4 shrink-0" />
-                            <span>{isAr ? svc.ar : svc.id}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <input
-                      type="text"
-                      value={roadsideNote}
-                      onChange={(e) => setRoadsideNote(e.target.value)}
-                      placeholder={isAr ? 'تفاصيل الموقع أو المشكلة (اختياري)...' : 'Location landmark or issue details (optional)...'}
-                      className="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-                    />
-
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
-                    >
-                      <Truck className="w-4 h-4" />
-                      <span>
-                        {submitting
-                          ? isAr ? 'جارٍ إرسال الطلب...' : 'Dispatching Unit...'
-                          : isAr ? `طلب ${roadsideService} الآن` : `Request ${roadsideService} Now`}
-                      </span>
-                    </button>
-                  </form>
-                </>
+                <TowingRequestStepper
+                  isAr={isAr}
+                  data={data}
+                  selectedPlate={selectedPlate}
+                  selectedZone={selectedZone}
+                  onToast={onToast}
+                />
               )}
 
               {/* ---------------- SHEET 4: SMART DIGITAL PERMITS (3-STEP TRACKER) ---------------- */}

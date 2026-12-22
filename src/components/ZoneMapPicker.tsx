@@ -1245,9 +1245,11 @@ export function YandexGeoNetworkMap({
   entities,
   focusedZoneId,
   highlightedSpaceId = null,
+  mapAssets = [],
   layersTopOffsetPx = 64,
   onSelectZone,
   onSelectSpace,
+  onSelectAsset,
   lang = 'en',
   className = 'w-full h-full',
 }: {
@@ -1256,9 +1258,25 @@ export function YandexGeoNetworkMap({
   entities: ParkingEntity[];
   focusedZoneId: string;
   highlightedSpaceId?: string | null;
+  mapAssets?: Array<{
+    kind: 'robot' | 'inspector' | 'patrol';
+    id: string;
+    name: string;
+    status: string;
+    lat: number;
+    lng: number;
+    zoneId?: string;
+    batteryPct?: number;
+  }>;
   layersTopOffsetPx?: number;
   onSelectZone: (zoneId: string) => void;
   onSelectSpace: (spaceId: string) => void;
+  onSelectAsset?: (asset: {
+    kind: 'robot' | 'inspector' | 'patrol';
+    id: string;
+    name: string;
+    zoneId?: string;
+  }) => void;
   lang?: Language;
   className?: string;
 }) {
@@ -1281,6 +1299,8 @@ export function YandexGeoNetworkMap({
   onSelectZoneRef.current = onSelectZone;
   const onSelectSpaceRef = useRef(onSelectSpace);
   onSelectSpaceRef.current = onSelectSpace;
+  const onSelectAssetRef = useRef(onSelectAsset);
+  onSelectAssetRef.current = onSelectAsset;
 
   const activeGpkgLayers = useMemo(() => {
     const out: Array<{ key: string; zoneCode: string; layer: ZoneGpkgLayer }> = [];
@@ -1767,7 +1787,54 @@ export function YandexGeoNetworkMap({
         });
       }
     }
-  }, [zones, spaces, entities, focusedZoneId, highlightedSpaceId, hiddenSet, zoomLevel, isAr]);
+
+    // Clickable Live Fleet Assets (Robots, Field Inspectors, ANPR Patrols) on Google Maps
+    for (const asset of mapAssets) {
+      if (!Number.isFinite(asset.lat) || !Number.isFinite(asset.lng)) continue;
+      const badgeBg =
+        asset.kind === 'robot'
+          ? 'linear-gradient(135deg,#0D9488,#0F766E)'
+          : asset.kind === 'patrol'
+            ? 'linear-gradient(135deg,#0284C7,#0054A6)'
+            : 'linear-gradient(135deg,#4F46E5,#3730A3)';
+      const shortTag =
+        asset.kind === 'robot' ? 'BOT' : asset.kind === 'patrol' ? 'SUV' : 'INS';
+      const statusDot =
+        asset.status === 'available' || asset.status === 'patrolling' || asset.status === 'idle'
+          ? '#34D399'
+          : '#FBBF24';
+      const assetHtml = `
+        <div style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:9999px;background:${badgeBg};border:2px solid #FFFFFF;color:#FFFFFF;box-shadow:0 6px 14px rgba(15,23,42,0.34);cursor:pointer;white-space:nowrap;font-family:'Plus Jakarta Sans',sans-serif;">
+          <span style="width:7px;height:7px;border-radius:9999px;background:${statusDot};flex-shrink:0;"></span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:9.5px;font-weight:900;letter-spacing:0.03em;">${shortTag}</span>
+          <span style="font-size:10px;font-weight:800;max-width:86px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(asset.name)}</span>
+        </div>
+      `;
+      const assetMarker = L.marker([asset.lat, asset.lng], {
+        zIndexOffset: 2200,
+        icon: L.divIcon({
+          className: 'saaed-map-asset-pin',
+          html: assetHtml,
+          iconSize: [120, 28],
+          iconAnchor: [60, 14],
+        }),
+      })
+        .bindTooltip(
+          `<div style="padding:5px 8px;font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;"><strong>${escapeHtml(asset.name)}</strong> (${escapeHtml(asset.status)}${typeof asset.batteryPct === 'number' ? ` · ${asset.batteryPct}%` : ''})<br/><span style="color:#38BDF8;font-weight:700;">${isAr ? 'اضغط لإسناد مهمة' : 'Click to assign task'}</span></div>`,
+          slotTooltipOpts
+        )
+        .addTo(layer);
+      assetMarker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        onSelectAssetRef.current?.({
+          kind: asset.kind,
+          id: asset.id,
+          name: asset.name,
+          zoneId: asset.zoneId,
+        });
+      });
+    }
+  }, [zones, spaces, entities, focusedZoneId, highlightedSpaceId, mapAssets, hiddenSet, zoomLevel, isAr]);
 
   // Smoothly fly & zoom to the located vehicle slot when highlightedSpaceId changes
   useEffect(() => {
