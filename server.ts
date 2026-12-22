@@ -14354,6 +14354,91 @@ async function startServer() {
     res.json({ ok: true, receipt, driverState: computeDriverState(driverProfile.id) });
   });
 
+  // Public QR Parking Pass verification lookup (opened when anyone scans a booking QR code)
+  app.get('/api/public/parking-pass', (req, res) => {
+    const refQuery = String(req.query.ref || req.query.qrTicket || '').trim().toUpperCase();
+    const plateQuery = String(req.query.plate || '').trim().toUpperCase();
+    const zoneQuery = String(req.query.zone || '').trim();
+    const fp = plateQuery ? plateFingerprint(plateQuery) : '';
+
+    const matchedReceipt =
+      (refQuery
+        ? driverReceipts.find((r) => String(r.referenceCode || '').toUpperCase() === refQuery)
+        : undefined) ||
+      (fp
+        ? driverReceipts.find(
+            (r) =>
+              (r.kind === 'parking_booking' || r.kind === 'parking_extension') &&
+              r.plate &&
+              plateFingerprint(r.plate) === fp &&
+              (!zoneQuery || r.zoneId === zoneQuery)
+          )
+        : undefined);
+
+    const matchedSession =
+      (fp
+        ? paymentsPermits.find(
+            (p) =>
+              plateFingerprint(p.plate) === fp &&
+              (!zoneQuery || p.zoneId === zoneQuery) &&
+              p.type === 'Active Session'
+          ) ||
+          paymentsPermits.find((p) => plateFingerprint(p.plate) === fp)
+        : undefined) ||
+      (matchedReceipt?.plate
+        ? paymentsPermits.find(
+            (p) => plateFingerprint(p.plate) === plateFingerprint(matchedReceipt.plate || '')
+          )
+        : undefined);
+
+    const resolvedZoneId = matchedSession?.zoneId || matchedReceipt?.zoneId || zoneQuery;
+    const zone = zones.find((z) => z.id === resolvedZoneId || z.code === resolvedZoneId);
+    const area = zone?.areaId ? parkingAreas.find((a) => a.id === zone.areaId) : undefined;
+    const space =
+      spaces.find(
+        (s) =>
+          (matchedReceipt?.spaceId && (s.id === matchedReceipt.spaceId || s.code === matchedReceipt.spaceId)) ||
+          (fp && s.plate && plateFingerprint(s.plate) === fp)
+      ) || undefined;
+
+    const validUntil = matchedSession?.validUntil || String(req.query.validUntil || '') || null;
+    const isExpired = validUntil ? new Date(validUntil).getTime() <= Date.now() : false;
+    const status =
+      matchedSession?.status === 'expired' || isExpired
+        ? 'expired'
+        : matchedSession?.status === 'active' || (validUntil && !isExpired)
+          ? 'active'
+          : 'unknown';
+
+    res.json({
+      ok: true,
+      found: Boolean(matchedReceipt || matchedSession),
+      pass: {
+        referenceCode: matchedReceipt?.referenceCode || refQuery || 'PKP-PASS',
+        plate: matchedSession?.plate || matchedReceipt?.plate || plateQuery || '—',
+        status,
+        areaName: area?.name || null,
+        areaNameAr: area?.nameAr || null,
+        zoneId: zone?.id || resolvedZoneId || '—',
+        zoneCode: zone?.code || resolvedZoneId || '—',
+        zoneName: zone?.name || resolvedZoneId || 'Parking Zone',
+        zoneNameAr: (zone as { nameAr?: string } | undefined)?.nameAr || null,
+        bayCode: space?.code || String(req.query.bay || 'AUTO'),
+        lat: space?.lat ?? zone?.lat ?? 24.4945,
+        lng: space?.lng ?? zone?.lng ?? 54.3695,
+        validUntil,
+        durationMinutes: matchedReceipt?.durationMinutes || null,
+        amountAed:
+          typeof matchedSession?.totalPaidAed === 'number'
+            ? matchedSession.totalPaidAed
+            : typeof matchedReceipt?.totalAed === 'number'
+              ? matchedReceipt.totalAed
+              : null,
+        paymentMethod: matchedReceipt?.paymentMethod || String(req.query.method || '') || null,
+        createdAt: matchedReceipt?.createdAt || null,
+      },
+    });
+  });
 
   app.post('/api/driver/extend', (req, res) => {
     const {

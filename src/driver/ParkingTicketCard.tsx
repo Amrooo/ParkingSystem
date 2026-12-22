@@ -45,14 +45,18 @@ function formatCountdown(targetIso: string, nowMs: number): { label: string; pct
 }
 
 export function buildTicketQrPayload(ticket: ParkingTicketData): string {
-  return JSON.stringify({
-    issuer: 'SAEED_PARKPAY_UAE',
-    ref: ticket.referenceCode,
-    plate: ticket.plate,
-    zone: ticket.zoneId,
-    bay: ticket.bayCode || 'AUTO',
-    validUntil: ticket.validUntil,
-  });
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://parkhub.saaed.ae';
+  const params = new URLSearchParams();
+  if (ticket.referenceCode) params.set('qrTicket', ticket.referenceCode);
+  if (ticket.plate) params.set('plate', ticket.plate);
+  if (ticket.zoneId) params.set('zone', ticket.zoneId);
+  if (ticket.bayCode) params.set('bay', ticket.bayCode);
+  if (ticket.validUntil) params.set('validUntil', ticket.validUntil);
+  if (typeof ticket.amountAed === 'number') params.set('amount', ticket.amountAed.toFixed(2));
+  return `${origin}/customer?${params.toString()}`;
 }
 
 export function ParkingTicketCard({
@@ -80,7 +84,7 @@ export function ParkingTicketCard({
 }) {
   const countdown = formatCountdown(ticket.validUntil, nowMs);
   const coords = getZoneCoords(zone);
-  const yandexDirectionsUrl = `https://yandex.com/maps/?rtext=~${coords.lat}%2C${coords.lng}&rtt=auto`;
+  const googleDirectionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lng}&travelmode=driving`;
   const startsMs = ticket.startsAt ? Date.parse(ticket.startsAt) : NaN;
   const isScheduledFuture = ticket.bookingMode === 'advance' && Number.isFinite(startsMs) && startsMs > nowMs + 60_000;
   const radius = 23;
@@ -285,7 +289,7 @@ export function ParkingTicketCard({
 
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-1">
           <a
-            href={yandexDirectionsUrl}
+            href={googleDirectionsUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="min-h-[44px] px-3.5 rounded-xl bg-[#EAF5EF] dark:bg-emerald-950/50 text-[#3B8B61] dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#4A9F72] hover:text-white transition-colors whitespace-nowrap shrink-0"

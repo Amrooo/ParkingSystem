@@ -323,17 +323,56 @@ function distributeBaysInPolygon(
   return result;
 }
 
-function buildYandexTileUrl(isAr: boolean, mode: 'map' | 'sat' = 'map'): string {
-  if (mode === 'sat') {
-    return 'https://sat01.maps.yandex.net/tiles?l=sat&x={x}&y={y}&z={z}';
-  }
-  const yandexLang = isAr ? 'ar_AE' : 'en_US';
-  return `https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&scale=2&lang=${yandexLang}`;
+function buildGoogleTileUrl(isAr: boolean, mode: 'map' | 'sat' = 'map'): string {
+  const googleLang = isAr ? 'ar' : 'en';
+  const lyrs = mode === 'sat' ? 'y' : 'm';
+  return `https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}&hl=${googleLang}&scale=2`;
 }
 
-function buildYandexLabelsUrl(isAr: boolean): string {
-  const yandexLang = isAr ? 'ar_AE' : 'en_US';
-  return `https://core-renderer-tiles.maps.yandex.net/tiles?l=skl&x={x}&y={y}&z={z}&scale=2&lang=${yandexLang}`;
+function buildParkingSlotRect(
+  lat: number,
+  lng: number,
+  angleDeg = 0,
+  widthM = 2.6,
+  lengthM = 5.2
+): [number, number][] {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  const metersPerDegLat = 111320;
+  const metersPerDegLng = 111320 * Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  const hw = widthM / 2;
+  const hl = lengthM / 2;
+  const corners: [number, number][] = [
+    [-hw, -hl],
+    [hw, -hl],
+    [hw, hl],
+    [-hw, hl],
+  ];
+  return corners.map(([x, y]) => {
+    const rx = x * cosA - y * sinA;
+    const ry = x * sinA + y * cosA;
+    return [lat + ry / metersPerDegLat, lng + rx / metersPerDegLng];
+  });
+}
+
+function deriveZoneEdgeAngleDeg(poly?: LatLngPoint[]): number {
+  if (!poly || poly.length < 2) return 0;
+  let bestLen = 0;
+  let bestAngle = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const cosLat = Math.cos(((a.lat + b.lat) * Math.PI) / 360);
+    const dx = (b.lng - a.lng) * 111320 * cosLat;
+    const dy = (b.lat - a.lat) * 111320;
+    const len = Math.hypot(dx, dy);
+    if (len > bestLen) {
+      bestLen = len;
+      bestAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
+    }
+  }
+  return bestAngle;
 }
 
 function escapeHtml(text: string): string {
@@ -481,7 +520,7 @@ export function ZoneMapPicker({
   const polygonSqm = useMemo(() => computePolygonAreaSqm(pickedPolygon), [pickedPolygon]);
   const perimeterM = useMemo(() => computePolygonPerimeterMeters(pickedPolygon), [pickedPolygon]);
 
-  // Initialize Leaflet Map with Yandex CRS (Unlocked to Zoom 22 for Bay-Level CAD Inspection)
+  // Initialize Leaflet Map with Google Maps Web Mercator CRS (Unlocked to Zoom 22 for Bay-Level CAD Inspection)
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
 
@@ -490,7 +529,7 @@ export function ZoneMapPicker({
       : [24.47, 54.44];
 
     const map = L.map(mapElRef.current, {
-      crs: L.CRS.EPSG3395,
+      crs: L.CRS.EPSG3857,
       center: initialCenter,
       zoom: pickedCenter ? 16 : 12,
       minZoom: 3,
@@ -506,9 +545,10 @@ export function ZoneMapPicker({
       attributionControl: false,
     });
 
-    const tiles = L.tileLayer(buildYandexTileUrl(isAr, 'map'), {
+    const tiles = L.tileLayer(buildGoogleTileUrl(isAr, 'map'), {
+      subdomains: ['0', '1', '2', '3'],
       minZoom: 3,
-      maxNativeZoom: 18,
+      maxNativeZoom: 20,
       maxZoom: 22,
       tileSize: 256,
     }).addTo(map);
@@ -597,25 +637,15 @@ export function ZoneMapPicker({
       labelsTileRef.current = null;
     }
 
-    const baseTiles = L.tileLayer(buildYandexTileUrl(isAr, mapMode), {
+    const baseTiles = L.tileLayer(buildGoogleTileUrl(isAr, mapMode), {
+      subdomains: ['0', '1', '2', '3'],
       minZoom: 3,
-      maxNativeZoom: mapMode === 'sat' ? 19 : 18,
+      maxNativeZoom: 20,
       maxZoom: 22,
       tileSize: 256,
     }).addTo(map);
     baseTiles.bringToBack();
     tileRef.current = baseTiles;
-
-    if (mapMode === 'sat') {
-      const sklTiles = L.tileLayer(buildYandexLabelsUrl(isAr), {
-        minZoom: 3,
-        maxNativeZoom: 18,
-        maxZoom: 22,
-        tileSize: 256,
-        opacity: 0.88,
-      }).addTo(map);
-      labelsTileRef.current = sklTiles;
-    }
   }, [isAr, mapMode]);
 
   // Smoothly pan & fit map when center jumps externally (e.g., GPKG upload or preset jump)
@@ -994,7 +1024,7 @@ export function ZoneMapPicker({
       {/* Interactive Yandex Map Stage */}
       <div className="relative h-[330px] sm:h-[365px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900">
         <div className="isolate z-0 w-full h-full">
-          <div ref={mapElRef} className="w-full h-full cursor-crosshair" />
+          <div key="gmaps-epsg3857-picker" ref={mapElRef} className="w-full h-full cursor-crosshair" />
         </div>
 
         {/* Top-Left Spatial Mode & Boundary Controls */}
@@ -1133,7 +1163,7 @@ export function ZoneMapPicker({
                 ? 'bg-[#0054A6] border-[#0054A6] text-white'
                 : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white'
             }`}
-            title={mapMode === 'sat' ? 'Switch to Yandex Streets' : 'Switch to Yandex Satellite'}
+            title={mapMode === 'sat' ? 'Switch to Google Streets' : 'Switch to Google Satellite'}
           >
             <Satellite className="w-3.5 h-3.5" />
           </button>
@@ -1354,7 +1384,7 @@ export function YandexGeoNetworkMap({
     const initial = computeFocusBoundsRef.current();
 
     const map = L.map(containerRef.current, {
-      crs: L.CRS.EPSG3395,
+      crs: L.CRS.EPSG3857,
       center: initial.center,
       zoom: initial.fallbackZoom,
       minZoom: 3,
@@ -1370,9 +1400,10 @@ export function YandexGeoNetworkMap({
       attributionControl: false,
     });
 
-    const tiles = L.tileLayer(buildYandexTileUrl(isAr, 'map'), {
+    const tiles = L.tileLayer(buildGoogleTileUrl(isAr, 'map'), {
+      subdomains: ['0', '1', '2', '3'],
       minZoom: 3,
-      maxNativeZoom: 18,
+      maxNativeZoom: 20,
       maxZoom: 22,
       tileSize: 256,
     }).addTo(map);
@@ -1455,25 +1486,15 @@ export function YandexGeoNetworkMap({
       labelsTileRef.current = null;
     }
 
-    const baseTiles = L.tileLayer(buildYandexTileUrl(isAr, mapMode), {
+    const baseTiles = L.tileLayer(buildGoogleTileUrl(isAr, mapMode), {
+      subdomains: ['0', '1', '2', '3'],
       minZoom: 3,
-      maxNativeZoom: mapMode === 'sat' ? 19 : 18,
+      maxNativeZoom: 20,
       maxZoom: 22,
       tileSize: 256,
     }).addTo(map);
     baseTiles.bringToBack();
     tileRef.current = baseTiles;
-
-    if (mapMode === 'sat') {
-      const sklTiles = L.tileLayer(buildYandexLabelsUrl(isAr), {
-        minZoom: 3,
-        maxNativeZoom: 18,
-        maxZoom: 22,
-        tileSize: 256,
-        opacity: 0.88,
-      }).addTo(map);
-      labelsTileRef.current = sklTiles;
-    }
   }, [isAr, mapMode]);
 
   useEffect(() => {
@@ -1588,6 +1609,16 @@ export function YandexGeoNetworkMap({
       className: 'saaed-slot-tooltip',
     };
 
+    const zonesWithGpkgSlots = new Set(
+      zones
+        .filter((z) => z.gpkgLayers?.some((l) => l.role === 'slots' && l.features.length > 0))
+        .map((z) => z.id)
+    );
+    const zoneAngleMap = new Map<string, number>();
+    for (const z of zones) {
+      zoneAngleMap.set(z.id, deriveZoneEdgeAngleDeg(z.polygon));
+    }
+
     for (const sp of visibleBays) {
       if (typeof sp.lat !== 'number' || typeof sp.lng !== 'number') continue;
       // Only draw status dots on actual parking slots — never on restricted zones/areas
@@ -1603,6 +1634,35 @@ export function YandexGeoNetworkMap({
                 ? '#F59E0B'
                 : '#0284C7';
       const slotTipHtml = buildSlotTooltipHtml(sp);
+      // Draw crisp oriented 2.6m x 5.2m bay rectangle for zones without GeoPackage slot polygons
+      if (!zonesWithGpkgSlots.has(sp.zoneId)) {
+        const bayAngle =
+          typeof sp.angle === 'number' && sp.angle !== 0
+            ? sp.angle
+            : zoneAngleMap.get(sp.zoneId) || 0;
+        const rectCoords = buildParkingSlotRect(sp.lat, sp.lng, bayAngle, 2.6, 5.2);
+        const bayRect = L.polygon(rectCoords, {
+          pane: 'baySlotsPane',
+          color: dotColor,
+          weight: 2.2,
+          fillColor: dotColor,
+          fillOpacity: 0.24,
+          interactive: true,
+        })
+          .bindTooltip(slotTipHtml, slotTooltipOpts)
+          .addTo(layer);
+        bayRect.on('mouseover', () => {
+          bayRect.setStyle({ weight: 3.2, fillOpacity: 0.44 });
+          bayRect.bringToFront();
+        });
+        bayRect.on('mouseout', () => {
+          bayRect.setStyle({ weight: 2.2, fillOpacity: 0.24 });
+        });
+        bayRect.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          onSelectSpaceRef.current(sp.id);
+        });
+      }
       if (sp.status !== 'free' && sp.vehicleBbox && sp.vehicleBbox.length >= 3) {
         const bLat = sp.vehicleBbox.reduce((sum, p) => sum + p.lat, 0) / sp.vehicleBbox.length;
         const bLng = sp.vehicleBbox.reduce((sum, p) => sum + p.lng, 0) / sp.vehicleBbox.length;
@@ -2262,7 +2322,7 @@ export function YandexGeoNetworkMap({
   return (
     <div className={`relative ${className}`}>
       <div className="isolate z-0 w-full h-full">
-        <div ref={containerRef} className="w-full h-full" />
+        <div key="gmaps-epsg3857-network" ref={containerRef} className="w-full h-full" />
       </div>
 
       {/* GeoPackage / Site-Mapping Layer Inspector Docked Directly Beneath All Zones Bar */}

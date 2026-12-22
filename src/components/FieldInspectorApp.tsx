@@ -303,6 +303,31 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [vehicleCamOpen, setVehicleCamOpen] = useState<boolean>(false);
   const vehicleCamOpenRef = React.useRef<boolean>(false);
   vehicleCamOpenRef.current = vehicleCamOpen;
+  const nativeCameraInputRef = React.useRef<HTMLInputElement | null>(null);
+  const clearObsCamModeRef = React.useRef<boolean>(false);
+
+  const openDeviceCamera = useCallback((forClearObs = false) => {
+    setClearObsCamMode(forClearObs);
+    clearObsCamModeRef.current = forClearObs;
+    const isMobileOrTablet =
+      typeof navigator !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+        (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1));
+    if (isMobileOrTablet && nativeCameraInputRef.current) {
+      vehicleCamOpenRef.current = true;
+      nativeCameraInputRef.current.value = '';
+      nativeCameraInputRef.current.click();
+      const releaseGuard = () => {
+        window.setTimeout(() => {
+          if (!vehicleCamOpen) vehicleCamOpenRef.current = false;
+        }, 600);
+        window.removeEventListener('focus', releaseGuard);
+      };
+      window.addEventListener('focus', releaseGuard, { once: true });
+      return;
+    }
+    setVehicleCamOpen(true);
+  }, [vehicleCamOpen]);
   const [reinspectFollowUpId, setReinspectFollowUpId] = useState<string | null>(null);
   const [reinspectPresence, setReinspectPresence] = useState<'' | 'present' | 'left'>('');
   const [fineNote, setFineNote] = useState('');
@@ -1745,12 +1770,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               disabled={isViewOnlyMode}
               onClick={() => {
                 setTab('check');
-                if (typeof window !== 'undefined' && window.isSecureContext && Boolean(navigator.mediaDevices)) {
-                  setVehicleCamOpen(true);
-                } else {
-                  const el = document.getElementById('inspector-evidence-photo-section');
-                  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
+                openDeviceCamera(false);
               }}
               className="hidden sm:inline-flex min-h-[40px] px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
@@ -3529,7 +3549,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         }}
         onChangeReinspectPresence={setReinspectPresence}
         onChangeFineNote={setFineNote}
-        onTakePhotoInModal={() => setVehicleCamOpen(true)}
+        onTakePhotoInModal={() => openDeviceCamera(false)}
         onUploadPhotoInModal={(file) => {
           if (!file) return;
           void compressImageFileToDataUrl(file, 1024, 0.8).then(async (compressedUrl) => {
@@ -3845,7 +3865,81 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           document.body
         )}
 
-      {/* Smart Live Tablet Camera + Gallery Modal for Stamped Vehicle Evidence */}
+      {/* Direct Native Device Rear Camera Input (opens phone/tablet camera immediately on tap) */}
+      <input
+        ref={nativeCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          vehicleCamOpenRef.current = false;
+          const file = e.target.files?.[0];
+          e.currentTarget.value = '';
+          if (!file) {
+            setClearObsCamMode(false);
+            clearObsCamModeRef.current = false;
+            return;
+          }
+          const isClearObs = clearObsCamModeRef.current || clearObsCamMode;
+          setClearObsCamMode(false);
+          clearObsCamModeRef.current = false;
+          if (isClearObs) {
+            const t = clearObsTarget;
+            void compressImageFileToDataUrl(file, 1024, 0.8).then((compressedUrl) => {
+              if (!compressedUrl) return;
+              void stampEvidencePhoto(compressedUrl, {
+                areaId: selectedAreaId || 'AREA',
+                zoneId: t?.zoneId || checkZoneId || 'ZONE',
+                slotId: t?.spaceId || '—',
+                inspectorId: inspector?.id || user.inspectorId || 'INS',
+                plate: t?.plate || undefined,
+                timestampIso: new Date().toISOString(),
+              })
+                .then((stamped) => setClearObsPhoto(stamped || compressedUrl))
+                .catch(() => setClearObsPhoto(compressedUrl));
+            });
+            return;
+          }
+          if (inquiryModalOpen && (activeReinspectFollowUp || activeFollowUpForCheckedPlate)) {
+            void compressImageFileToDataUrl(file, 1024, 0.8).then(async (compressedUrl) => {
+              if (!compressedUrl) return;
+              setRawFinePhoto(compressedUrl);
+              const capTs = new Date().toISOString();
+              setFinePhotoCapturedAt(capTs);
+              const targetFu = activeReinspectFollowUp || activeFollowUpForCheckedPlate;
+              const isExpiredPostGrace = Boolean(
+                targetFu && new Date(targetFu.dueAt).getTime() <= Date.now()
+              );
+              if (isExpiredPostGrace && reinspectPresence === 'present') {
+                const stamped = await stampEvidencePhoto(compressedUrl, {
+                  areaId: selectedAreaId || 'AREA',
+                  zoneId: checkZoneId || targetFu?.zoneId || 'ZONE',
+                  slotId: checkSpaceId || targetFu?.spaceId || '—',
+                  inspectorId: inspector?.id || user.inspectorId || 'INS',
+                  plate: formattedCheckPlate || targetFu?.plate || undefined,
+                  timestampIso: capTs,
+                }).catch(() => compressedUrl);
+                setFinePhoto(stamped || compressedUrl);
+                showToast(
+                  'ok',
+                  pickLang(lang, {
+                    en: 'Post-grace photo captured — Submitting violation automatically...',
+                    ar: 'تم التقاط صورة ما بعد المهلة — جاري تسجيل المخالفة تلقائياً...',
+                  })
+                );
+                await handleIssueFine(stamped || compressedUrl);
+                return;
+              }
+              void extractPlateFromPhoto(compressedUrl, { preserveCheckResult: true });
+            });
+          } else {
+            handleVehicleEvidenceUpload(file);
+          }
+        }}
+      />
+
+      {/* Smart Live Desktop Camera + Gallery Modal for Stamped Vehicle Evidence */}
       <VehicleCameraModal
         open={vehicleCamOpen}
         lang={lang}
@@ -4100,10 +4194,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          setClearObsCamMode(true);
-                          setVehicleCamOpen(true);
-                        }}
+                        onClick={() => openDeviceCamera(true)}
                         className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                       >
                         <Camera className="w-4 h-4" />
@@ -4324,7 +4415,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setVehicleCamOpen(true)}
+                      onClick={() => openDeviceCamera(false)}
                       className="min-h-[38px] rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Camera className="w-3.5 h-3.5" />
@@ -4350,7 +4441,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setVehicleCamOpen(true)}
+                    onClick={() => openDeviceCamera(false)}
                     className="min-h-[46px] rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Camera className="w-4 h-4" />
@@ -4606,7 +4697,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     <div className="grid grid-cols-2 gap-2 max-w-xs mx-auto">
                       <button
                         type="button"
-                        onClick={() => setVehicleCamOpen(true)}
+                        onClick={() => openDeviceCamera(false)}
                         className="min-h-[38px] rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                       >
                         <Camera className="w-3.5 h-3.5" />
@@ -4635,7 +4726,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setVehicleCamOpen(true)}
+                      onClick={() => openDeviceCamera(false)}
                       className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
                     >
                       <Camera className="w-4 h-4" />
@@ -4881,7 +4972,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     <div className="flex-1 grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setVehicleCamOpen(true)}
+                        onClick={() => openDeviceCamera(false)}
                         className="min-h-[36px] px-2.5 rounded-xl bg-[#0054A6] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Camera className="w-3.5 h-3.5" />
@@ -4903,7 +4994,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setVehicleCamOpen(true)}
+                      onClick={() => openDeviceCamera(false)}
                       className="min-h-[42px] px-3 rounded-xl bg-[#0F2942] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Camera className="w-4 h-4" />

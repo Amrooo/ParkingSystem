@@ -99,9 +99,9 @@ function getZonePolygonCoords(zone: ParkingZone): [number, number][] {
   ];
 }
 
-function buildYandexTileUrl(isAr: boolean): string {
-  const yandexLang = isAr ? 'ar_AE' : 'en_US';
-  return `https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&scale=2&lang=${yandexLang}`;
+function buildGoogleTileUrl(isAr: boolean): string {
+  const googleLang = isAr ? 'ar' : 'en';
+  return `https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=${googleLang}&scale=2`;
 }
 
 function escapeHtml(text: string): string {
@@ -131,7 +131,7 @@ export function YandexMiniZoneMap({
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      crs: L.CRS.EPSG3395,
+      crs: L.CRS.EPSG3857,
       center: [coords.lat, coords.lng],
       zoom: 15,
       maxZoom: 22,
@@ -143,9 +143,10 @@ export function YandexMiniZoneMap({
       touchZoom: false,
     });
 
-    const tiles = L.tileLayer(buildYandexTileUrl(isAr), {
+    const tiles = L.tileLayer(buildGoogleTileUrl(isAr), {
+      subdomains: ['0', '1', '2', '3'],
       minZoom: 2,
-      maxNativeZoom: 19,
+      maxNativeZoom: 20,
       maxZoom: 22,
       tileSize: 256,
     }).addTo(map);
@@ -179,7 +180,7 @@ export function YandexMiniZoneMap({
 
   useEffect(() => {
     if (tileRef.current) {
-      tileRef.current.setUrl(buildYandexTileUrl(isAr));
+      tileRef.current.setUrl(buildGoogleTileUrl(isAr));
     }
   }, [isAr]);
 
@@ -187,13 +188,13 @@ export function YandexMiniZoneMap({
     <div
       className={`relative rounded-[26px] overflow-hidden bg-[#ECEFED] dark:bg-slate-800/80 border border-slate-100 dark:border-slate-800 isolate z-0 ${className}`}
     >
-      <div ref={containerRef} className="w-full h-full" />
+      <div key="gmaps-epsg3857-mini" ref={containerRef} className="w-full h-full" />
       <div className="pointer-events-none absolute bottom-0 inset-x-0 px-3 py-1.5 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent flex items-center justify-between gap-2 z-[450] text-white">
         <span className="text-[11px] font-semibold truncate">
           {zone?.name || 'Abu Dhabi Zone'}
         </span>
         <span className="text-[10px] text-white/80 font-mono shrink-0">
-          Yandex Maps
+          Google Maps
         </span>
       </div>
     </div>
@@ -533,12 +534,12 @@ export function ParkingMapLocator({
   const onSelectRecommendationRef = useRef(onSelectRecommendation);
   onSelectRecommendationRef.current = onSelectRecommendation;
 
-  // Initialize Interactive Yandex Map (EPSG:3395 Elliptical Mercator)
+  // Initialize Interactive Google Map (EPSG:3857 Web Mercator)
   useEffect(() => {
     if (mapMode === 'collapsed' || tileOffline || !mapContainerRef.current || mapRef.current) return;
 
     const map = L.map(mapContainerRef.current, {
-      crs: L.CRS.EPSG3395,
+      crs: L.CRS.EPSG3857,
       center: [ABU_DHABI_CENTER.lat, ABU_DHABI_CENTER.lng],
       zoom: 14,
       maxZoom: 22,
@@ -546,9 +547,10 @@ export function ParkingMapLocator({
       attributionControl: false,
     });
 
-    const tiles = L.tileLayer(buildYandexTileUrl(isArRef.current), {
+    const tiles = L.tileLayer(buildGoogleTileUrl(isArRef.current), {
+      subdomains: ['0', '1', '2', '3'],
       minZoom: 2,
-      maxNativeZoom: 19,
+      maxNativeZoom: 20,
       maxZoom: 22,
       tileSize: 256,
     });
@@ -573,8 +575,8 @@ export function ParkingMapLocator({
           { lat: clicked.lat, lng: clicked.lng },
           'tap',
           isArRef.current
-            ? 'تم تحديث موقعك على خريطة ياندكس واختيار أقرب موقف شاغر.'
-            : 'Pin updated on Yandex Maps — matched nearest open parking zone.'
+            ? 'تم تحديث موقعك على خرائط جوجل واختيار أقرب موقف شاغر.'
+            : 'Pin updated on Google Maps — matched nearest open parking zone.'
         );
       }
     });
@@ -611,10 +613,10 @@ export function ParkingMapLocator({
     }
   }, [showBookingBar]);
 
-  // Update Yandex tile language seamlessly when toggling EN/AR
+  // Update Google Maps tile language seamlessly when toggling EN/AR
   useEffect(() => {
     if (tileLayerRef.current) {
-      tileLayerRef.current.setUrl(buildYandexTileUrl(isAr));
+      tileLayerRef.current.setUrl(buildGoogleTileUrl(isAr));
     }
   }, [isAr]);
 
@@ -721,8 +723,8 @@ export function ParkingMapLocator({
         { lat: 24.4962, lng: 54.3578 },
         'preset',
         isAr
-          ? 'تم تحديد موقعك التقريبي في أبوظبي — انقر على خريطة ياندكس لتعديل الموقع.'
-          : 'Positioned in Abu Dhabi downtown — tap anywhere on Yandex Maps to adjust.'
+          ? 'تم تحديد موقعك التقريبي في أبوظبي — انقر على خرائط جوجل لتعديل الموقع.'
+          : 'Positioned in Abu Dhabi downtown — tap anywhere on Google Maps to adjust.'
       );
       return;
     }
@@ -739,8 +741,8 @@ export function ParkingMapLocator({
             gpsCoord,
             'gps',
             isAr
-              ? 'تم تحديد موقعك الفعلي على خريطة ياندكس واختيار أقرب منطقة وموقف.'
-              : 'Live GPS locked on Yandex Maps — matched nearest open zone.'
+              ? 'تم تحديد موقعك الفعلي على خرائط جوجل واختيار أقرب منطقة وموقف.'
+              : 'Live GPS locked on Google Maps — matched nearest open zone.'
           );
         } else {
           applyNearestFromPin(
@@ -748,7 +750,7 @@ export function ParkingMapLocator({
             'preset',
             isAr
               ? 'تم ضبط الموقع على وسط أبوظبي — انقر على الخريطة لاختيار وجهتك.'
-              : 'Positioned in central Abu Dhabi sector — tap Yandex map to choose destination.'
+              : 'Positioned in central Abu Dhabi sector — tap Google Maps to choose destination.'
           );
         }
       },
@@ -759,7 +761,7 @@ export function ParkingMapLocator({
           'preset',
           isAr
             ? 'انقر مباشرة على الخريطة أو ابحث عن وجهتك أعلاه.'
-            : 'Tap anywhere on the Yandex map or search a destination above.'
+            : 'Tap anywhere on Google Maps or search a destination above.'
         );
       },
       { enableHighAccuracy: true, timeout: 6000 }
@@ -1056,7 +1058,7 @@ export function ParkingMapLocator({
                   : 'h-[300px] sm:h-[345px]'
             }`}
           >
-            <div ref={mapContainerRef} className="w-full h-full z-0" />
+            <div key="gmaps-epsg3857-locator" ref={mapContainerRef} className="w-full h-full z-0" />
 
             {/* Bottom-End Floating Zoom (+/-) & Locate-Me Stack */}
             <div className="absolute bottom-3.5 end-3.5 z-[450] flex flex-col gap-1.5">
