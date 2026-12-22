@@ -5,6 +5,7 @@ import {
   Bot,
   Brain,
   Camera,
+  ChevronRight,
   ClipboardCheck,
   Globe,
   Layers,
@@ -72,7 +73,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
-  const [selectedAreaId, setSelectedAreaId] = useState<string>('PA-04');
+  const [selectedAreaId, setSelectedAreaId] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
@@ -82,6 +83,33 @@ export default function App() {
   const [focusedZoneId, setFocusedZoneId] = useState<string | null>(null);
   const [focusedSpaceId, setFocusedSpaceId] = useState<string | null>(null);
   const [focusedCaseId, setFocusedCaseId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  const showToast = useCallback((tone: 'ok' | 'err', text: string) => {
+    setToast({ tone, text });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPlate360Open((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        if (plate360Open) setPlate360Open(false);
+        else if (walkieTalkieOpen) setWalkieTalkieOpen(false);
+        else if (areaBuilderOpen) setAreaBuilderOpen(false);
+        else if (sidebarOpen) setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [areaBuilderOpen, plate360Open, sidebarOpen, walkieTalkieOpen]);
 
   const t = TRANSLATIONS[lang];
   const isRtl = isRtlLanguage(lang);
@@ -119,34 +147,6 @@ export default function App() {
     root.dir = isRtl ? 'rtl' : 'ltr';
     root.lang = lang;
   }, [isRtl, lang]);
-
-  useEffect(() => {
-    const token = getAuthToken();
-    if (!token) return;
-    let active = true;
-    authFetch('/api/auth/me')
-      .then(async (res) => {
-        if (!active) return;
-        if (res.status === 401) {
-          clearAuthSession();
-          setOperator(null);
-          return;
-        }
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.user) {
-            setAuthSession(token, data.user);
-            setOperator(data.user);
-          }
-        }
-      })
-      .catch(() => {
-        // keep restored session during temporary offline/network hiccups
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -200,7 +200,7 @@ export default function App() {
   useEffect(() => {
     const areas = hubState?.parkingAreas;
     if (!areas || areas.length === 0 || selectedAreaId === 'ALL') return;
-    if (!areas.some((a) => a.id === selectedAreaId)) {
+    if (!selectedAreaId || !areas.some((a) => a.id === selectedAreaId)) {
       const pilotArea = areas.find(
         (a) => a.id === 'PA-04' || /pilot/i.test(a.name) || /pilot/i.test(a.code)
       );
@@ -215,12 +215,28 @@ export default function App() {
     targetSpaceId?: string;
     caseId?: string;
   }) => {
-    await authFetch('/api/hub/dispatch/robot', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    await fetchState();
+    try {
+      const res = await authFetch('/api/hub/dispatch/robot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast('err', data.error || `Robot dispatch failed (HTTP ${res.status})`);
+        return;
+      }
+      showToast(
+        'ok',
+        pickLang(lang, {
+          en: `Robot ${payload.robotId} dispatched (${payload.taskType.replace('_', ' ')})`,
+          ar: `تم إرسال الروبوت ${payload.robotId}`,
+        })
+      );
+      await fetchState();
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Unable to dispatch robot');
+    }
   };
 
   const handleCameraAction = async (payload: {
@@ -229,12 +245,28 @@ export default function App() {
     spaceId?: string;
     plateOverride?: string;
   }) => {
-    await authFetch('/api/hub/dispatch/camera', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    await fetchState();
+    try {
+      const res = await authFetch('/api/hub/dispatch/camera', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast('err', data.error || `Camera command failed (HTTP ${res.status})`);
+        return;
+      }
+      showToast(
+        'ok',
+        pickLang(lang, {
+          en: `Camera ${payload.cameraId}: ${payload.action.replace('_', ' ')} done`,
+          ar: `تم تنفيذ أمر الكاميرا ${payload.cameraId}`,
+        })
+      );
+      await fetchState();
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Camera command failed');
+    }
   };
 
   const handleIngestAnpr = async (payload: {
@@ -247,12 +279,28 @@ export default function App() {
     vehicleType?: string;
     imageUrl?: string;
   }) => {
-    await authFetch('/api/hub/ingest/anpr', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    await fetchState();
+    try {
+      const res = await authFetch('/api/hub/ingest/anpr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast('err', data.error || `ANPR read ingest failed (HTTP ${res.status})`);
+        return;
+      }
+      showToast(
+        'ok',
+        pickLang(lang, {
+          en: `Recorded ANPR read for ${payload.plate}`,
+          ar: `تم تسجيل قراءة اللوحة ${payload.plate}`,
+        })
+      );
+      await fetchState();
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'ANPR ingest failed');
+    }
   };
 
   const handleCaseDecision = async (
@@ -329,10 +377,18 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const data = await res.json();
       if (data.state) setHubState(data.state);
+      showToast(
+        'ok',
+        pickLang(lang, {
+          en: `Saved ${payload.type} for ${payload.plate}`,
+          ar: `تم حفظ التصريح للمركبة ${payload.plate}`,
+        })
+      );
     } else {
+      showToast('err', data.error || `Unable to save permit (HTTP ${res.status})`);
       await fetchState();
     }
   };
@@ -347,10 +403,18 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode: payload.mode, actor: payload.actor }),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const data = await res.json();
       if (data.state) setHubState(data.state);
+      showToast(
+        'ok',
+        pickLang(lang, {
+          en: `Case ${payload.caseId} updated (${payload.mode.replace('_', ' ')})`,
+          ar: `تم تسوية الحالة ${payload.caseId}`,
+        })
+      );
     } else {
+      showToast('err', data.error || `Unable to settle case (HTTP ${res.status})`);
       await fetchState();
     }
   };
@@ -399,10 +463,15 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ entityId, actor: operator?.fullName || 'Amro Ahmed' }),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const data = await res.json();
       if (data.state) setHubState(data.state);
+      showToast(
+        'ok',
+        pickLang(lang, { en: `Zone ${zoneId} entity updated`, ar: `تم تحديث جهة المنطقة ${zoneId}` })
+      );
     } else {
+      showToast('err', data.error || `Failed to assign entity (HTTP ${res.status})`);
       await fetchState();
     }
   };
@@ -411,11 +480,13 @@ export default function App() {
     const res = await authFetch(`/api/hub/zones/${zoneId}`, {
       method: 'DELETE',
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const data = await res.json();
       if (data.state) setHubState(data.state);
       if (focusedZoneId === zoneId) setFocusedZoneId(null);
+      showToast('ok', pickLang(lang, { en: `Zone ${zoneId} removed`, ar: `تم حذف المنطقة ${zoneId}` }));
     } else {
+      showToast('err', data.error || `Unable to delete zone (HTTP ${res.status})`);
       await fetchState();
     }
   };
@@ -439,7 +510,7 @@ export default function App() {
   const scopedHubState = useMemo<ParkingHubState | null>(() => {
     if (!hubState) return null;
     const areas = hubState.parkingAreas || [];
-    if (selectedAreaId === 'ALL' || areas.length === 0) {
+    if (!selectedAreaId || selectedAreaId === 'ALL' || areas.length === 0) {
       return hubState;
     }
 
@@ -656,7 +727,9 @@ export default function App() {
                 (a) => a.id === 'PA-04' || /pilot/i.test(a.name) || /pilot/i.test(a.code)
               );
               if (pilotArea) setSelectedAreaId(pilotArea.id);
-              if (op.role === 'admin' && window.location.pathname.startsWith('/anpr')) {
+              if (op.role === 'owner') {
+                setActiveTab('analytics');
+              } else if (op.role === 'admin' && window.location.pathname.startsWith('/anpr')) {
                 setActiveTab('anpr_workbench');
               } else {
                 setActiveTab('digital_twin');
@@ -735,7 +808,7 @@ export default function App() {
     );
   }
 
-  // Role-based allowed tabs (Admin = all including executive KPI, Tariffs & Billing; Ops = operational only)
+  // Role-based allowed tabs (Admin = all; Owner = executive analytics/GIS/integrations; Ops = operational only)
   const allowedTabSet = new Set<NavTab>(
     operator.role === 'admin'
       ? [
@@ -750,13 +823,21 @@ export default function App() {
           'analytics',
           'configurator',
         ]
-      : ['digital_twin', 'inspection', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'analytics']
+      : operator.role === 'owner'
+        ? ['analytics', 'gis_areas', 'integration']
+        : ['digital_twin', 'inspection', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'analytics']
   );
+
+  const effectiveTab: NavTab = allowedTabSet.has(activeTab)
+    ? activeTab
+    : operator.role === 'owner'
+      ? 'analytics'
+      : 'digital_twin';
 
   const pathForbiddenForOps =
     operator.role === 'ops' && /^\/anpr\/(test|teach)/i.test(window.location.pathname);
 
-  const currentNav = navItems.find((n) => n.id === activeTab) || navItems[0];
+  const currentNav = navItems.find((n) => n.id === effectiveTab) || navItems[0];
 
   return (
     <motion.div
@@ -805,11 +886,11 @@ export default function App() {
         />
       )}
 
-      {/* Floating Left Navigation Menu with Abstract Light Backdrop */}
+      {/* Floating Left Navigation Menu with Deepened Abstract Backdrop */}
       <aside
         className={`fixed inset-y-3 start-3 z-40 w-72 ${
           sidebarCollapsed ? 'lg:w-[88px]' : 'lg:w-72'
-        } p-[1.5px] rounded-[29.5px] bg-gradient-to-b from-sky-200/80 via-slate-200/75 to-teal-200/70 dark:from-sky-500/35 dark:via-slate-700/70 dark:to-emerald-500/30 flex flex-col shrink-0 transition-[width,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] lg:static lg:translate-x-0 shadow-[0_22px_56px_rgba(15,41,66,0.10)] ${
+        } p-[1.5px] rounded-[29.5px] bg-gradient-to-b from-sky-300/80 via-slate-300/75 to-teal-300/70 dark:from-sky-500/40 dark:via-slate-700/80 dark:to-emerald-500/35 flex flex-col shrink-0 transition-[width,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] lg:static lg:translate-x-0 shadow-[0_24px_60px_rgba(15,41,66,0.16)] ${
           sidebarOpen
             ? 'translate-x-0'
             : isRtl
@@ -817,43 +898,43 @@ export default function App() {
               : '-translate-x-[110%] lg:translate-x-0'
         }`}
       >
-        <div className="relative flex-1 min-h-0 bg-gradient-to-b from-[#F8FBFF] via-[#F2F7FD] to-[#EDF4FA] dark:from-[#0C1424] dark:via-[#0F172A] dark:to-[#0A111E] rounded-[28px] flex flex-col overflow-hidden">
-          {/* Calm Abstract Light Geometric & Mesh Background Layer (reduces eye noise while giving the menu distinct visual character) */}
+        <div className="relative flex-1 min-h-0 bg-gradient-to-b from-[#DCE7F4] via-[#C7D8EB] to-[#B9CEE4] dark:from-[#060B15] dark:via-[#091120] dark:to-[#050912] rounded-[28px] flex flex-col overflow-hidden">
+          {/* Deepened Abstract Geometric & Mesh Background Layer behind Navigation Tabs */}
           <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
             <div
-              className="absolute -top-16 -start-14 w-56 h-56 rounded-full opacity-75 dark:opacity-25 blur-2xl"
+              className="absolute -top-16 -start-14 w-60 h-60 rounded-full opacity-80 dark:opacity-30 blur-2xl"
               style={{
-                background: 'radial-gradient(circle, rgba(186,230,253,0.65) 0%, rgba(224,242,254,0.15) 60%, transparent 100%)',
+                background: 'radial-gradient(circle, rgba(14,116,184,0.28) 0%, rgba(125,211,252,0.16) 55%, transparent 100%)',
               }}
             />
             <div
-              className="absolute top-1/2 -end-16 w-52 h-52 rounded-full opacity-65 dark:opacity-20 blur-2xl"
+              className="absolute top-1/2 -end-16 w-56 h-56 rounded-full opacity-75 dark:opacity-25 blur-2xl"
               style={{
-                background: 'radial-gradient(circle, rgba(153,246,228,0.42) 0%, rgba(204,251,241,0.12) 60%, transparent 100%)',
+                background: 'radial-gradient(circle, rgba(13,148,136,0.24) 0%, rgba(94,234,212,0.12) 58%, transparent 100%)',
               }}
             />
             <div
-              className="absolute -bottom-16 -start-10 w-60 h-60 rounded-full opacity-60 dark:opacity-20 blur-2xl"
+              className="absolute -bottom-16 -start-10 w-64 h-64 rounded-full opacity-75 dark:opacity-28 blur-2xl"
               style={{
-                background: 'radial-gradient(circle, rgba(199,210,254,0.38) 0%, rgba(224,231,255,0.10) 65%, transparent 100%)',
+                background: 'radial-gradient(circle, rgba(30,64,124,0.26) 0%, rgba(100,138,194,0.12) 62%, transparent 100%)',
               }}
             />
 
             <svg
               viewBox="0 0 320 900"
               preserveAspectRatio="xMidYMid slice"
-              className="w-full h-full opacity-80 dark:opacity-28"
+              className="w-full h-full opacity-80 dark:opacity-22"
               fill="none"
             >
               <defs>
                 <linearGradient id="sidebarRibbonA" x1="0" y1="0" x2="320" y2="680" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#E0F2FE" stopOpacity="0.85" />
-                  <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.45" />
-                  <stop offset="100%" stopColor="#CCFBF1" stopOpacity="0.6" />
+                  <stop offset="0%" stopColor="#93C5FD" stopOpacity="0.6" />
+                  <stop offset="55%" stopColor="#E0F2FE" stopOpacity="0.32" />
+                  <stop offset="100%" stopColor="#5EEAD4" stopOpacity="0.45" />
                 </linearGradient>
                 <linearGradient id="sidebarRibbonB" x1="320" y1="180" x2="0" y2="900" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#DBEAFE" stopOpacity="0.55" />
-                  <stop offset="100%" stopColor="#F0F9FF" stopOpacity="0.2" />
+                  <stop offset="0%" stopColor="#7DA6CE" stopOpacity="0.46" />
+                  <stop offset="100%" stopColor="#93C5FD" stopOpacity="0.18" />
                 </linearGradient>
               </defs>
 
@@ -870,22 +951,22 @@ export default function App() {
               {/* Subtle Abstract Precision Contours */}
               <path
                 d="M-20 120 Q 150 55 340 165"
-                stroke="#7DD3FC"
-                strokeOpacity="0.35"
+                stroke="#0369A1"
+                strokeOpacity="0.28"
                 strokeWidth="1.2"
               />
               <path
                 d="M-20 148 Q 160 88 340 195"
-                stroke="#94A3B8"
-                strokeOpacity="0.16"
+                stroke="#475569"
+                strokeOpacity="0.2"
                 strokeWidth="1"
               />
               <circle
                 cx="265"
                 cy="390"
                 r="118"
-                stroke="#94A3B8"
-                strokeOpacity="0.14"
+                stroke="#475569"
+                strokeOpacity="0.2"
                 strokeWidth="1"
                 strokeDasharray="4 6"
               />
@@ -893,28 +974,42 @@ export default function App() {
                 cx="265"
                 cy="390"
                 r="76"
-                stroke="#38BDF8"
-                strokeOpacity="0.22"
+                stroke="#0284C7"
+                strokeOpacity="0.28"
                 strokeWidth="1"
               />
               <path
                 d="M-15 690 C 95 620, 210 740, 340 650"
-                stroke="#2DD4BF"
-                strokeOpacity="0.24"
+                stroke="#0F766E"
+                strokeOpacity="0.26"
                 strokeWidth="1.2"
               />
               <path
                 d="M24 840 L 145 790 L 295 855"
-                stroke="#94A3B8"
-                strokeOpacity="0.14"
+                stroke="#475569"
+                strokeOpacity="0.2"
                 strokeWidth="1"
               />
             </svg>
+            <div
+              className="absolute inset-0 dark:hidden"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(15,41,66,0.03) 0%, rgba(15,41,66,0.08) 55%, rgba(15,41,66,0.14) 100%)',
+              }}
+            />
+            <div
+              className="hidden dark:block absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(2,6,23,0.18) 0%, rgba(2,6,23,0.34) 60%, rgba(2,6,23,0.48) 100%)',
+              }}
+            />
           </div>
 
           {/* Official SAAED Brand Header — Centered Logo over Abstract Canvas + Anchored Toggle */}
           <div
-            className={`relative z-10 h-14 lg:h-[60px] border-b border-slate-200/65 dark:border-slate-800/75 bg-white/45 dark:bg-slate-900/40 backdrop-blur-xs flex items-center justify-center ${
+            className={`relative z-10 h-14 lg:h-[60px] border-b border-slate-300/65 dark:border-slate-800/80 bg-white/62 dark:bg-slate-900/50 backdrop-blur-xs flex items-center justify-center ${
               sidebarCollapsed ? 'lg:px-2.5' : 'px-4'
             } shrink-0 transition-all duration-300`}
           >
@@ -1040,7 +1135,7 @@ export default function App() {
           </div>
           )}
 
-          <div className="pt-1.5 border-t border-slate-200/60 dark:border-slate-800/75 space-y-1">
+          <div className="pt-1.5 border-t border-slate-400/25 dark:border-slate-700/75 space-y-1">
             {(
               [
                 {
@@ -1052,10 +1147,8 @@ export default function App() {
                     en: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} pending · Site VMS`,
                     ar: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} بانتظار التفعيل · كاميرات`,
                   }),
-                  activeBorder: 'border-cyan-300/90 dark:border-cyan-500/50 shadow-[0_8px_22px_rgba(8,145,178,0.09)]',
-                  accentBar: 'bg-cyan-600',
-                  accentText: 'text-cyan-600 dark:text-cyan-400',
-                  badgeBg: 'bg-cyan-600 text-white',
+                  activeCardBg: 'bg-gradient-to-r from-[#0E7490] via-[#0891B2] to-[#0284C7] border-cyan-300/40 shadow-[0_8px_22px_rgba(8,145,178,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#0E7490]',
                   icon: Layers,
                 },
                 {
@@ -1067,10 +1160,8 @@ export default function App() {
                     en: 'Admin ONNX Lab · 02:30 Retrain',
                     ar: 'اختبار وتدريب محرك ساعد',
                   }),
-                  activeBorder: 'border-indigo-300/90 dark:border-indigo-500/50 shadow-[0_8px_22px_rgba(79,70,229,0.09)]',
-                  accentBar: 'bg-indigo-600',
-                  accentText: 'text-indigo-600 dark:text-indigo-400',
-                  badgeBg: 'bg-indigo-600 text-white',
+                  activeCardBg: 'bg-gradient-to-r from-[#3730A3] via-[#4F46E5] to-[#6366F1] border-indigo-300/40 shadow-[0_8px_22px_rgba(79,70,229,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#3730A3]',
                   icon: Brain,
                 },
                 {
@@ -1079,10 +1170,8 @@ export default function App() {
                   badgeCode: 'HUB',
                   label: t.navIntegration,
                   sub: 'REST · SSE · Partner v1',
-                  activeBorder: 'border-violet-300/90 dark:border-violet-500/50 shadow-[0_8px_22px_rgba(124,58,237,0.09)]',
-                  accentBar: 'bg-violet-600',
-                  accentText: 'text-violet-600 dark:text-violet-400',
-                  badgeBg: 'bg-violet-600 text-white',
+                  activeCardBg: 'bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#9333EA] border-violet-300/40 shadow-[0_8px_22px_rgba(124,58,237,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#5B21B6]',
                   icon: Network,
                 },
                 {
@@ -1096,10 +1185,8 @@ export default function App() {
                     ur: 'پرمٹس، پاسز اور جرمانے',
                     ru: 'Пропуска и оплата штрафов',
                   }),
-                  activeBorder: 'border-teal-300/90 dark:border-teal-500/50 shadow-[0_8px_22px_rgba(13,148,136,0.09)]',
-                  accentBar: 'bg-teal-600',
-                  accentText: 'text-teal-600 dark:text-teal-400',
-                  badgeBg: 'bg-teal-600 text-white',
+                  activeCardBg: 'bg-gradient-to-r from-[#115E59] via-[#0D9488] to-[#059669] border-teal-300/40 shadow-[0_8px_22px_rgba(13,148,136,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#115E59]',
                   icon: Receipt,
                 },
                 {
@@ -1113,10 +1200,8 @@ export default function App() {
                     ur: 'گاڑیاں، KPIs اور منظرنامے',
                     ru: 'Транспорт, KPI и сценарии',
                   }),
-                  activeBorder: 'border-amber-300/90 dark:border-amber-500/50 shadow-[0_8px_22px_rgba(217,119,6,0.09)]',
-                  accentBar: 'bg-amber-600',
-                  accentText: 'text-amber-600 dark:text-amber-400',
-                  badgeBg: 'bg-amber-600 text-white',
+                  activeCardBg: 'bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#EA580C] border-amber-300/40 shadow-[0_8px_22px_rgba(217,119,6,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#B45309]',
                   icon: Activity,
                 },
                 {
@@ -1130,17 +1215,14 @@ export default function App() {
                     ur: 'ٹیرف، گریس اور جرمانے کے اصول',
                     ru: 'Тарифы, льготы и правила',
                   }),
-                  activeBorder: 'border-emerald-300/90 dark:border-emerald-500/50 shadow-[0_8px_22px_rgba(16,185,129,0.09)]',
-                  accentBar: 'bg-emerald-600',
-                  accentText: 'text-emerald-600 dark:text-emerald-400',
-                  badgeBg: 'bg-emerald-600 text-white',
+                  activeCardBg: 'bg-gradient-to-r from-[#065F46] via-[#059669] to-[#10B981] border-emerald-300/40 shadow-[0_8px_22px_rgba(5,150,105,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#065F46]',
                   icon: SlidersHorizontal,
                 },
               ]
             )
               .filter((item) => allowedTabSet.has(item.id))
               .map((item) => {
-              const Icon = item.icon;
               const active = activeTab === item.id;
               return (
                 <motion.button
@@ -1155,16 +1237,16 @@ export default function App() {
                     setSidebarOpen(false);
                   }}
                   className={`group relative w-full text-start flex items-center ${
-                    sidebarCollapsed ? 'justify-center py-3.5 px-1.5' : 'gap-2.5 px-2.5 py-3.5'
+                    sidebarCollapsed ? 'justify-center py-2.5 px-1.5' : 'gap-2.5 px-2.5 py-2.5'
                   } rounded-xl border transition-all duration-200 cursor-pointer ${
                     active
-                      ? `bg-white dark:bg-slate-900/95 ${item.activeBorder}`
-                      : 'bg-white/60 hover:bg-white/95 dark:bg-slate-900/45 dark:hover:bg-slate-800/80 border-slate-200/55 hover:border-slate-300/80 dark:border-slate-800/70 dark:hover:border-slate-700'
+                      ? `${item.activeCardBg} text-white`
+                      : 'bg-white/75 hover:bg-white/95 dark:bg-slate-900/55 dark:hover:bg-slate-800/85 border-white/60 hover:border-white/90 dark:border-slate-800/75 dark:hover:border-slate-700'
                   }`}
                 >
                   {active && !sidebarCollapsed && (
                     <span
-                      className={`absolute start-0 top-2 bottom-2 w-[3px] rounded-e-full ${item.accentBar}`}
+                      className="absolute start-0 top-2 bottom-2 w-[3.5px] rounded-e-full bg-white/90 shadow-[0_0_8px_rgba(255,255,255,0.65)]"
                       aria-hidden="true"
                     />
                   )}
@@ -1172,8 +1254,8 @@ export default function App() {
                   <div
                     className={`relative w-8 h-8 rounded-lg shrink-0 flex items-center justify-center border transition-all duration-200 ${
                       active
-                        ? 'bg-slate-50/90 dark:bg-slate-800/90 border-slate-200/90 dark:border-slate-700 shadow-2xs'
-                        : 'bg-slate-100/75 group-hover:bg-white dark:bg-slate-800/65 dark:group-hover:bg-slate-800 border-slate-200/60 dark:border-slate-700/60 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
+                        ? 'bg-white border-white/80 shadow-sm'
+                        : 'bg-slate-100/80 group-hover:bg-white dark:bg-slate-800/70 dark:group-hover:bg-slate-800 border-slate-200/70 dark:border-slate-700/60 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
                     }`}
                   >
                     <div className="relative z-10 scale-[0.8]">
@@ -1182,8 +1264,8 @@ export default function App() {
                     <span
                       className={`absolute -bottom-1 -end-1 z-20 px-1 py-0.2 rounded font-mono text-[7px] font-extrabold tracking-tight leading-tight transition-colors ${
                         active
-                          ? `${item.badgeBg} shadow-2xs`
-                          : 'bg-white/90 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                          ? `${item.badgeTextOnWhite} shadow-xs ring-1 ring-black/5`
+                          : 'bg-white/95 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {item.badgeCode || item.code}
@@ -1191,33 +1273,39 @@ export default function App() {
                   </div>
 
                   {!sidebarCollapsed && (
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <span
-                          className={`text-[11.5px] font-bold truncate leading-tight transition-colors duration-200 ${
+                    <>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className={`text-[11.5px] font-bold truncate leading-tight transition-colors duration-200 ${
+                              active
+                                ? 'text-white'
+                                : 'text-slate-800 dark:text-slate-200 group-hover:text-slate-950 dark:group-hover:text-white'
+                            }`}
+                          >
+                            {item.label}
+                          </span>
+                        </div>
+                        <div
+                          className={`text-[9.5px] font-mono font-medium truncate leading-tight mt-0.5 transition-colors duration-200 ${
                             active
-                              ? 'text-slate-950 dark:text-white'
-                              : 'text-slate-700 dark:text-slate-300 group-hover:text-slate-950 dark:group-hover:text-white'
+                              ? 'text-white/85'
+                              : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-300'
                           }`}
                         >
-                          {item.label}
-                        </span>
-                        <Icon
-                          className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                          {item.sub}
+                        </div>
+                      </div>
+                      <div className="w-5 shrink-0 self-center flex items-center justify-center">
+                        <ChevronRight
+                          className={`w-3.5 h-3.5 transition-all duration-200 rtl:rotate-180 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 ${
                             active
-                              ? item.accentText
-                              : 'text-slate-300 dark:text-slate-600 group-hover:text-slate-600 dark:group-hover:text-sky-400'
+                              ? 'text-white'
+                              : 'text-slate-400/90 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-sky-400'
                           }`}
                         />
                       </div>
-                      <div
-                        className={`text-[9.5px] font-mono font-medium truncate leading-tight mt-0.5 ${
-                          active ? item.accentText : 'text-slate-400 dark:text-slate-500'
-                        }`}
-                      >
-                        {item.sub}
-                      </div>
-                    </div>
+                    </>
                   )}
                 </motion.button>
               );
@@ -1226,7 +1314,7 @@ export default function App() {
         </div>
 
         {/* Bottom Operator Profile, Theme Switch & Sign Out */}
-        <div className="relative z-10 p-2 border-t border-slate-200/60 dark:border-slate-800/75 space-y-1.5 bg-white/45 dark:bg-slate-900/40 backdrop-blur-xs shrink-0">
+        <div className="relative z-10 p-2 border-t border-slate-300/65 dark:border-slate-800/80 space-y-1.5 bg-white/58 dark:bg-slate-900/50 backdrop-blur-xs shrink-0">
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-1.5">
               <LanguageDropdown
@@ -1372,24 +1460,27 @@ export default function App() {
               whileTap={{ scale: 0.96 }}
               onClick={() => setPlate360Open((prev) => !prev)}
               aria-label={pickLang(lang, {
-                en: 'Search Vehicles & Plates',
-                ar: 'بحث عن المركبات واللوحات',
+                en: 'Search Vehicles & Plates (Ctrl+K)',
+                ar: 'بحث عن المركبات واللوحات (Ctrl+K)',
                 ur: 'گاڑیاں اور پلیٹس تلاش کریں',
                 ru: 'Поиск транспорта и номеров',
               })}
               title={pickLang(lang, {
-                en: 'Search Vehicles & Plates',
-                ar: 'بحث عن المركبات واللوحات',
+                en: 'Search Vehicles & Plates (Ctrl+K)',
+                ar: 'بحث عن المركبات واللوحات (Ctrl+K)',
                 ur: 'گاڑیاں اور پلیٹس تلاش کریں',
                 ru: 'Поиск транспорта и номеров',
               })}
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border transition-colors shrink-0 cursor-pointer whitespace-nowrap ${
                 plate360Open
                   ? 'bg-[#0054A6] border-[#0054A6] text-white shadow-sm shadow-[#0054A6]/25'
                   : 'bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
               }`}
             >
               <Search className="w-4 h-4 shrink-0" />
+              <kbd className="hidden xl:inline-flex items-center font-mono text-[10px] font-medium opacity-70">
+                ⌘K
+              </kbd>
             </motion.button>
 
             <button
@@ -1399,9 +1490,9 @@ export default function App() {
                 en: 'Operations Room Walkie-Talkie & Inspector Radio',
                 ar: 'جهاز اللاسلكي والنداء الصوتي مع المفتشين',
               })}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl bg-[#0054A6]/10 hover:bg-[#0054A6]/18 border border-[#0054A6]/25 text-[#0054A6] dark:text-sky-300 text-xs font-extrabold transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl bg-[#0054A6]/10 hover:bg-[#0054A6]/18 border border-[#0054A6]/25 text-[#0054A6] dark:text-sky-300 text-xs font-extrabold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <Radio className="w-4 h-4 text-emerald-600 dark:text-emerald-400 animate-pulse shrink-0" />
+              <Radio className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span className="hidden xl:inline">{pickLang(lang, { en: 'Radio PTT', ar: 'لاسلكي' })}</span>
             </button>
 
@@ -1437,8 +1528,6 @@ export default function App() {
 
             <a
               href="/customer"
-              target="_blank"
-              rel="noopener noreferrer"
               aria-label={pickLang(lang, {
                 en: 'Open SAAED Customer App',
                 ar: 'فتح تطبيق المتعاملين (ساعد)',
@@ -1473,9 +1562,9 @@ export default function App() {
                         const res = await authFetch(`/api/hub/areas/${encodeURIComponent(area.id)}`, {
                           method: 'DELETE',
                         });
-                        const data = await res.json();
+                        const data = await res.json().catch(() => ({}));
                         if (!res.ok) {
-                          alert(data.error || 'Unable to delete parking area');
+                          showToast('err', data.error || 'Unable to delete parking area');
                           return;
                         }
                         if (data.state) {
@@ -1488,6 +1577,13 @@ export default function App() {
                         } else {
                           await fetchState();
                         }
+                        showToast(
+                          'ok',
+                          pickLang(lang, {
+                            en: `Deleted area ${area.name}`,
+                            ar: `تم حذف المنطقة ${area.nameAr || area.name}`,
+                          })
+                        );
                       }
                     : undefined
                 }
@@ -1499,7 +1595,7 @@ export default function App() {
         {/* Locked Viewport Workspace */}
         <main
           className={`flex-1 min-h-0 ${
-            activeTab === 'inspection' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'
+            effectiveTab === 'inspection' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'
           } p-2.5 sm:p-4 pb-20 md:pb-4 max-w-[1640px] w-full mx-auto`}
         >
           {loading && !hubState ? (
@@ -1524,15 +1620,15 @@ export default function App() {
           ) : scopedHubState ? (
             <AnimatePresence mode="wait">
               <motion.div
-                key={`${activeTab}-${selectedAreaId}`}
+                key={`${effectiveTab}-${selectedAreaId}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className={
-                  activeTab === 'digital_twin'
+                  effectiveTab === 'digital_twin'
                     ? 'h-full'
-                    : activeTab === 'inspection'
+                    : effectiveTab === 'inspection'
                       ? 'h-full flex-1 min-h-0 flex flex-col overflow-hidden'
                       : 'min-h-full pb-4'
                 }
@@ -1548,7 +1644,7 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                {activeTab === 'digital_twin' && allowedTabSet.has('digital_twin') && (
+                {effectiveTab === 'digital_twin' && allowedTabSet.has('digital_twin') && (
                   <DigitalTwinView
                     state={scopedHubState}
                     lang={lang}
@@ -1564,7 +1660,7 @@ export default function App() {
                     initialFocusCaseId={focusedCaseId}
                   />
                 )}
-                {activeTab === 'inspection' && allowedTabSet.has('inspection') && (
+                {effectiveTab === 'inspection' && allowedTabSet.has('inspection') && (
                   <InspectionCasesView
                     state={hubState || scopedHubState}
                     lang={lang}
@@ -1577,14 +1673,14 @@ export default function App() {
                     onLocateSpace={handleLocateSpace}
                   />
                 )}
-                {activeTab === 'robots' && allowedTabSet.has('robots') && (
+                {effectiveTab === 'robots' && allowedTabSet.has('robots') && (
                   <RobotsRmsView
                     state={scopedHubState}
                     lang={lang}
                     onDispatchRobot={handleDispatchRobot}
                   />
                 )}
-                {activeTab === 'cameras_anpr' && allowedTabSet.has('cameras_anpr') && (
+                {effectiveTab === 'cameras_anpr' && allowedTabSet.has('cameras_anpr') && (
                   <CamerasAnprView
                     state={scopedHubState}
                     lang={lang}
@@ -1593,7 +1689,7 @@ export default function App() {
                     onRefreshState={fetchState}
                   />
                 )}
-                {activeTab === 'gis_areas' && allowedTabSet.has('gis_areas') && (
+                {effectiveTab === 'gis_areas' && allowedTabSet.has('gis_areas') && (
                   <EntityGisAreasView
                     state={hubState || scopedHubState}
                     lang={lang}
@@ -1604,14 +1700,14 @@ export default function App() {
                     }}
                   />
                 )}
-                {activeTab === 'anpr_workbench' && operator.role === 'admin' && (
+                {effectiveTab === 'anpr_workbench' && operator.role === 'admin' && (
                   <AnprWorkbenchView
                     state={hubState || scopedHubState}
                     lang={lang}
                     onRefreshState={fetchState}
                   />
                 )}
-                {activeTab === 'integration' && allowedTabSet.has('integration') && (
+                {effectiveTab === 'integration' && allowedTabSet.has('integration') && (
                   <IntegrationHubView
                     state={scopedHubState}
                     lang={lang}
@@ -1620,7 +1716,7 @@ export default function App() {
                     onRefreshState={fetchState}
                   />
                 )}
-                {activeTab === 'permits_billing' && allowedTabSet.has('permits_billing') && (
+                {effectiveTab === 'permits_billing' && allowedTabSet.has('permits_billing') && (
                   <PermitsBillingView
                     state={scopedHubState}
                     lang={lang}
@@ -1632,21 +1728,23 @@ export default function App() {
                     onRefreshState={fetchState}
                   />
                 )}
-                {activeTab === 'analytics' && allowedTabSet.has('analytics') && (
+                {effectiveTab === 'analytics' && allowedTabSet.has('analytics') && (
                   <AnalyticsScenariosView
                     state={scopedHubState}
+                    fullState={hubState || scopedHubState}
                     lang={lang}
                     userRole={operator.role}
                     onOpenCreateArea={() => setAreaBuilderOpen(true)}
                     onAssignZoneEntity={handleAssignZoneEntity}
                     onDeleteZone={handleDeleteZone}
+                    onRefreshState={fetchState}
                     onFocusZoneInTwin={(zId) => {
                       setFocusedZoneId(zId);
                       setActiveTab('digital_twin');
                     }}
                   />
                 )}
-                {activeTab === 'configurator' && allowedTabSet.has('configurator') && (
+                {effectiveTab === 'configurator' && allowedTabSet.has('configurator') && (
                   <ConfiguratorView
                     state={scopedHubState}
                     lang={lang}
@@ -1661,46 +1759,68 @@ export default function App() {
           ) : null}
         </main>
 
-        {/* Adaptive Mobile Bottom Dock Navigation (Phones < 768px) */}
-        <nav
-          aria-label="Mobile quick navigation"
-          className="md:hidden fixed inset-x-3 bottom-3 z-30 p-[1.5px] rounded-2xl bg-gradient-to-r from-sky-400/70 via-white/90 to-emerald-400/70 dark:from-sky-500/45 dark:via-slate-700 dark:to-emerald-500/45 shadow-[0_12px_32px_rgba(15,23,42,0.22)]"
-        >
-          <div className="grid grid-cols-5 gap-1 p-1 rounded-[14.5px] bg-white/92 dark:bg-[#0F172A]/95 backdrop-blur-2xl">
-            {(
-              [
-                { id: 'digital_twin' as const, icon: MapPin, label: pickLang(lang, { en: 'Twin', ar: 'الخريطة', ur: 'نقشہ', ru: 'Карта' }) },
-                { id: 'inspection' as const, icon: ClipboardCheck, label: pickLang(lang, { en: 'Cases', ar: 'الحالات', ur: 'کیسز', ru: 'Дела' }), badge: sidebarStats.openCases },
-                { id: 'permits_billing' as const, icon: Receipt, label: pickLang(lang, { en: 'Billing', ar: 'الفوترة', ur: 'بلنگ', ru: 'Счета' }) },
-                { id: 'robots' as const, icon: Bot, label: 'RMS' },
-                { id: 'analytics' as const, icon: Activity, label: pickLang(lang, { en: 'KPI', ar: 'المؤشرات', ur: 'KPI', ru: 'KPI' }) },
-              ]
-            ).map((btn) => {
-              const Icon = btn.icon;
-              const active = activeTab === btn.id;
-              return (
-                <button
-                  key={btn.id}
-                  type="button"
-                  onClick={() => setActiveTab(btn.id)}
-                  className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
-                    active
-                      ? 'bg-gradient-to-br from-[#0F2942] to-[#0054A6] text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span className="mt-0.5 truncate max-w-full px-0.5">{btn.label}</span>
-                  {typeof btn.badge === 'number' && btn.badge > 0 && (
-                    <span className="absolute top-0.5 end-2 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-600 text-white font-mono text-[8.5px] font-extrabold flex items-center justify-center">
-                      {btn.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* Adaptive Mobile Bottom Dock Navigation (Phones < 768px, filtered strictly by role permissions) */}
+        {(() => {
+          const mobileItems: Array<{
+            id: NavTab;
+            icon: React.ComponentType<{ className?: string }>;
+            label: string;
+            badge?: number;
+          }> = (
+            [
+              { id: 'digital_twin' as const, icon: MapPin, label: pickLang(lang, { en: 'Twin', ar: 'الخريطة', ur: 'نقشہ', ru: 'Карта' }) },
+              { id: 'inspection' as const, icon: ClipboardCheck, label: pickLang(lang, { en: 'Cases', ar: 'الحالات', ur: 'کیسز', ru: 'Дела' }), badge: sidebarStats.openCases },
+              { id: 'permits_billing' as const, icon: Receipt, label: pickLang(lang, { en: 'Billing', ar: 'الفوترة', ur: 'بلنگ', ru: 'Счета' }) },
+              { id: 'robots' as const, icon: Bot, label: 'RMS' },
+              { id: 'gis_areas' as const, icon: Layers, label: 'GIS' },
+              { id: 'integration' as const, icon: Network, label: 'HUB' },
+              { id: 'analytics' as const, icon: Activity, label: pickLang(lang, { en: 'KPI', ar: 'المؤشرات', ur: 'KPI', ru: 'KPI' }) },
+            ]
+          )
+            .filter((item) => allowedTabSet.has(item.id))
+            .slice(0, 5);
+
+          const gridColClass =
+            mobileItems.length === 3
+              ? 'grid-cols-3'
+              : mobileItems.length === 4
+                ? 'grid-cols-4'
+                : 'grid-cols-5';
+
+          return (
+            <nav
+              aria-label="Mobile quick navigation"
+              className="md:hidden fixed inset-x-3 bottom-3 z-30 p-[1.5px] rounded-2xl bg-gradient-to-r from-sky-400/70 via-white/90 to-emerald-400/70 dark:from-sky-500/45 dark:via-slate-700 dark:to-emerald-500/45 shadow-[0_12px_32px_rgba(15,23,42,0.22)]"
+            >
+              <div className={`grid ${gridColClass} gap-1 p-1 rounded-[14.5px] bg-white/92 dark:bg-[#0F172A]/95 backdrop-blur-2xl`}>
+                {mobileItems.map((btn) => {
+                  const Icon = btn.icon;
+                  const active = effectiveTab === btn.id;
+                  return (
+                    <button
+                      key={btn.id}
+                      type="button"
+                      onClick={() => setActiveTab(btn.id)}
+                      className={`relative flex flex-col items-center justify-center py-1.5 min-h-[44px] rounded-xl text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-gradient-to-br from-[#0F2942] to-[#0054A6] text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span className="mt-0.5 truncate max-w-full px-0.5">{btn.label}</span>
+                      {typeof btn.badge === 'number' && btn.badge > 0 && (
+                        <span className="absolute top-0.5 end-2 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-600 text-white font-mono text-[8.5px] font-extrabold tabular-nums flex items-center justify-center">
+                          {btn.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+          );
+        })()}
         </div>
       </div>
 
@@ -1749,6 +1869,35 @@ export default function App() {
         lang={lang}
         inspectors={hubState?.fieldInspectors || []}
       />
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key="hub-toast"
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className={`fixed bottom-20 md:bottom-5 end-4 z-50 max-w-sm flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-lg text-xs font-semibold backdrop-blur-xl ${
+              toast.tone === 'ok'
+                ? 'bg-emerald-950/92 text-emerald-50 border-emerald-500/40'
+                : 'bg-rose-950/92 text-rose-50 border-rose-500/40'
+            }`}
+          >
+            <span className="leading-snug">{toast.text}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss notification"
+              className="p-0.5 rounded-md hover:bg-white/15 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

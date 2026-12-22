@@ -12,6 +12,7 @@ import {
 import type { ParkingHubState, PlateStatusResult } from '../types/parkingHub';
 import { UaeLicensePlate } from './UaePlateAndDossier';
 import { pickLang, type Language } from '../i18n/translations';
+import { authFetch } from '../utils/authClient';
 
 interface PaidPlatesRegisterTabProps {
   state: ParkingHubState;
@@ -31,14 +32,14 @@ export function PaidPlatesRegisterTab({
 
   // Unified PlateStatus Live Check
   const [checkPlate, setCheckPlate] = useState('');
-  const [checkZone, setCheckZone] = useState(state.zones[0]?.id || 'PZ_K11');
+  const [checkZone, setCheckZone] = useState(state.zones[0]?.id || 'PZ_A1');
   const [checkSpaceType, setCheckSpaceType] = useState<'Standard' | 'POD' | 'EV' | 'Restricted'>('Standard');
   const [checking, setChecking] = useState(false);
   const [verdict, setVerdict] = useState<PlateStatusResult | null>(null);
 
   // Quick Manual Entry
   const [newPlate, setNewPlate] = useState('');
-  const [newZone, setNewZone] = useState(state.zones[0]?.id || 'PZ_K11');
+  const [newZone, setNewZone] = useState(state.zones[0]?.id || 'PZ_A1');
   const [newHours, setNewHours] = useState('2');
   const [newProvider, setNewProvider] = useState('Mawaqif / SMS');
   const [newAmount, setNewAmount] = useState('6');
@@ -84,7 +85,7 @@ export function PaidPlatesRegisterTab({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/hub/paid-plates', {
+      const res = await authFetch('/api/hub/paid-plates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -112,7 +113,7 @@ export function PaidPlatesRegisterTab({
     setErrorMsg(null);
     setCsvStatus(null);
     try {
-      const res = await fetch('/api/hub/paid-plates/csv', {
+      const res = await authFetch('/api/hub/paid-plates/csv', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -144,9 +145,16 @@ export function PaidPlatesRegisterTab({
 
   const handleCancel = async (reference: string) => {
     setBusyRef(reference);
+    setErrorMsg(null);
     try {
-      await fetch(`/api/hub/paid-plates/${encodeURIComponent(reference)}`, { method: 'DELETE' });
+      const res = await authFetch(`/api/hub/paid-plates/${encodeURIComponent(reference)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Failed to cancel record (HTTP ${res.status})`);
+      }
       await onRefreshState?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to cancel record');
     } finally {
       setBusyRef(null);
     }

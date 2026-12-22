@@ -56,6 +56,7 @@ import type {
   ParkingSpace,
   ParkingSystemConfig,
   ParkingZone,
+  PatrolUnit,
   PaymentPermitRecord,
   PortalNotification,
   PortalNotificationCategory,
@@ -1344,6 +1345,51 @@ const robots: RobotUnit[] = [
     targetSpaceId: 'Y105',
     feedImage: IMG_ROBOT_FEED,
     lastHeartbeat: nowIso(),
+  },
+];
+
+const patrolUnits: PatrolUnit[] = [
+  {
+    id: 'PATROL-AUH-01',
+    name: 'Smart ANPR Patrol 01',
+    plate: 'AUH 48210',
+    vehicleModel: 'Toyota Land Cruiser Prado · 360° ANPR',
+    driverName: 'Tariq Al Mansoori',
+    status: 'patrolling',
+    zoneId: 'PZ_A1',
+    areaId: 'PA-01',
+    batteryOrFuelPct: 86,
+    anprCameras: 4,
+    scansToday: 142,
+    lastPingAt: nowIso(),
+  },
+  {
+    id: 'PATROL-AUH-02',
+    name: 'Smart ANPR Patrol 02',
+    plate: 'AUH 51904',
+    vehicleModel: 'Nissan Patrol EV Hybrid · Dual ANPR',
+    driverName: 'Omar Al Dhaheri',
+    status: 'standby',
+    zoneId: 'PZ_B2',
+    areaId: 'PA-02',
+    batteryOrFuelPct: 94,
+    anprCameras: 4,
+    scansToday: 98,
+    lastPingAt: nowIso(),
+  },
+  {
+    id: 'PATROL-AUH-03',
+    name: 'Smart ANPR Patrol 03',
+    plate: 'AUH 60327',
+    vehicleModel: 'SAAED Rapid Response SUV · 360° ANPR',
+    driverName: 'Khalid Al Kaabi',
+    status: 'dispatched',
+    zoneId: 'PZ_A1',
+    areaId: 'PA-01',
+    batteryOrFuelPct: 71,
+    anprCameras: 6,
+    scansToday: 185,
+    lastPingAt: nowIso(),
   },
 ];
 
@@ -2820,6 +2866,7 @@ function computeState(): ParkingHubState {
       const isLoggedIn = Boolean(hb && Date.now() - hb <= 20 * 60_000);
       return { ...ins, isLoggedIn };
     }),
+    patrolUnits,
     opsIncidents: opsIncidents.slice(0, 80),
     observedVehicles: buildUnifiedObservedVehicles(),
     incomingGisAreas: incomingGisAreas.slice(0, 50),
@@ -3329,6 +3376,32 @@ function isZeroGraceViolationType(vType: InspectionCase['violationType']): boole
     vType === 'Double parking' ||
     vType === 'EV non-charging'
   );
+}
+
+function getActiveGraceRemainingSec(
+  c: InspectionCase,
+  space?: ParkingSpace,
+  plateOverride?: string
+): number {
+  if (isZeroGraceViolationType(c.violationType) || space?.type === 'Restricted') {
+    return 0;
+  }
+  const targetPlate = plateOverride || c.plate;
+  const activeGraceFu = fieldFollowUps.find(
+    (fu) =>
+      fu.status === 'open' &&
+      plateFingerprint(fu.plate) === plateFingerprint(targetPlate) &&
+      fu.zoneId === c.zoneId &&
+      new Date(fu.dueAt).getTime() > Date.now()
+  );
+  const remainingFromFu = activeGraceFu
+    ? Math.max(0, Math.ceil((new Date(activeGraceFu.dueAt).getTime() - Date.now()) / 1000))
+    : 0;
+  const remainingFromCase =
+    ['initial_capture', 'system_recheck_5m'].includes(c.stage) && (c.graceRemainingSec || 0) > 0
+      ? c.graceRemainingSec
+      : 0;
+  return Math.max(remainingFromFu, remainingFromCase);
 }
 
 /**
@@ -3891,6 +3964,30 @@ function computeDriverState(requestedDriverId?: string): DriverBootstrapPayload 
     .slice(0, 20);
   const unreadNoticeCount = driverScopedNotices.filter((n) => !n.readAt).length;
 
+  // Strip heavy base64 images from mobile bootstrap payload so /api/driver/state loads fast on cellular networks.
+  // Owned/searched case photos load on demand via GET /api/driver/cases/:id/photo.
+  const lightweightSpaces = spaces.map(({ photoUrl, ...rest }) =>
+    photoUrl && photoUrl.startsWith('data:') ? rest : { ...rest, photoUrl }
+  );
+  const lightweightCases = driverVisibleCases.map((c) => {
+    const isOwned = ownedPlateSet.has(plateFingerprint(c.plate));
+    const initUrl = c.initialObservation?.imageUrl;
+    const repUrl = c.repeatObservation?.imageUrl;
+    const needsInitProxy = !isOwned && typeof initUrl === 'string' && initUrl.startsWith('data:');
+    const needsRepProxy = !isOwned && typeof repUrl === 'string' && repUrl.startsWith('data:');
+    if (!needsInitProxy && !needsRepProxy) return c;
+    return {
+      ...c,
+      initialObservation: needsInitProxy
+        ? { ...c.initialObservation, imageUrl: `/api/driver/cases/${encodeURIComponent(c.id)}/photo?kind=initial` }
+        : c.initialObservation,
+      repeatObservation:
+        needsRepProxy && c.repeatObservation
+          ? { ...c.repeatObservation, imageUrl: `/api/driver/cases/${encodeURIComponent(c.id)}/photo?kind=repeat` }
+          : c.repeatObservation,
+    };
+  });
+
   return {
     updatedAt: nowIso(),
     driver: { ...owner },
@@ -3901,8 +3998,8 @@ function computeDriverState(requestedDriverId?: string): DriverBootstrapPayload 
     unreadNoticeCount,
     parkingAreas,
     zones,
-    spaces,
-    cases: driverVisibleCases,
+    spaces: lightweightSpaces,
+    cases: lightweightCases,
     unreadFineCount,
     paymentsPermits,
     activeConfig: getActiveConfig(),
@@ -3911,11 +4008,20 @@ function computeDriverState(requestedDriverId?: string): DriverBootstrapPayload 
 
 // SSE clients
 const sseClients = new Set<express.Response>();
+const driverSseClients = new Set<express.Response>();
 
 function broadcastState() {
-  const payload = JSON.stringify(computeState());
-  for (const res of sseClients) {
-    res.write(`data: ${payload}\n\n`);
+  if (sseClients.size > 0) {
+    const payload = JSON.stringify(computeState());
+    for (const res of sseClients) {
+      res.write(`data: ${payload}\n\n`);
+    }
+  }
+  if (driverSseClients.size > 0) {
+    const ping = JSON.stringify({ updatedAt: nowIso() });
+    for (const res of driverSseClients) {
+      res.write(`data: ${ping}\n\n`);
+    }
   }
 }
 
@@ -4191,6 +4297,9 @@ interface PersistedWorkspaceSnapshot {
   rmsDeliveryJournal?: Array<Record<string, any>>;
   fieldFollowUps?: FieldFollowUp[];
   fieldInspectors?: FieldInspectorUnit[];
+  deletedInspectorIds?: string[];
+  robots?: RobotUnit[];
+  patrolUnits?: PatrolUnit[];
   opsIncidents?: OpsIncident[];
   rmsInspectionRequests?: RmsInspectionRequest[];
   driverNotices?: DriverNotice[];
@@ -4214,6 +4323,7 @@ interface PersistedWorkspaceSnapshot {
 
 const processedRmsMessageIds = new Set<string>();
 const deletedAreaIds = new Set<string>();
+const deletedInspectorIds = new Set<string>();
 const incomingGisAreas: IncomingGisArea[] = [];
 const rmsDeliveryJournal: Array<{
   journalId: number;
@@ -4304,7 +4414,10 @@ function savePersistedWorkspaceState() {
       processedRmsMessageIds: Array.from(processedRmsMessageIds).slice(-500),
       rmsDeliveryJournal: rmsDeliveryJournal.slice(0, 50),
       fieldFollowUps: fieldFollowUps.slice(0, 200),
-      fieldInspectors: fieldInspectors.slice(0, 40),
+      fieldInspectors: fieldInspectors.slice(0, 80),
+      deletedInspectorIds: Array.from(deletedInspectorIds),
+      robots: robots.slice(0, 60),
+      patrolUnits: patrolUnits.slice(0, 60),
       opsIncidents: opsIncidents.slice(0, 80),
       rmsInspectionRequests: rmsInspectionRequests.slice(0, 100),
       driverNotices: driverNotices.slice(0, 100),
@@ -4488,11 +4601,30 @@ function loadPersistedWorkspaceState() {
       fieldFollowUps.splice(0, fieldFollowUps.length, ...snap.fieldFollowUps.slice(0, 60));
     }
 
+    if (Array.isArray(snap.deletedInspectorIds)) {
+      for (const id of snap.deletedInspectorIds) {
+        if (typeof id === 'string' && id) deletedInspectorIds.add(id);
+      }
+      for (let i = fieldInspectors.length - 1; i >= 0; i--) {
+        if (deletedInspectorIds.has(fieldInspectors[i].id)) fieldInspectors.splice(i, 1);
+      }
+    }
+
     if (Array.isArray(snap.fieldInspectors) && snap.fieldInspectors.length > 0) {
       for (const saved of snap.fieldInspectors) {
+        if (!saved?.id || deletedInspectorIds.has(saved.id)) continue;
         const idx = fieldInspectors.findIndex((i) => i.id === saved.id);
         if (idx >= 0) fieldInspectors[idx] = saved;
+        else fieldInspectors.push(saved);
       }
+    }
+
+    if (Array.isArray(snap.robots) && snap.robots.length > 0) {
+      robots.splice(0, robots.length, ...snap.robots.slice(0, 60));
+    }
+
+    if (Array.isArray(snap.patrolUnits) && snap.patrolUnits.length > 0) {
+      patrolUnits.splice(0, patrolUnits.length, ...snap.patrolUnits.slice(0, 60));
     }
 
     if (Array.isArray(snap.opsIncidents) && snap.opsIncidents.length > 0) {
@@ -8089,6 +8221,28 @@ async function startServer() {
     if (!inc) return res.status(404).json({ error: 'Incident not found' });
     if (inc.status === 'closed') return res.status(409).json({ error: 'Incident is already closed' });
 
+    if (inc.plate) {
+      const linkedCase = cases.find(
+        (c) =>
+          c.zoneId === inc.zoneId &&
+          plateFingerprint(c.plate) === plateFingerprint(inc.plate!) &&
+          !['confirmed', 'rejected'].includes(c.stage)
+      );
+      if (linkedCase) {
+        const linkedSpace = spaces.find(
+          (s) => s.id === linkedCase.spaceId || s.code === linkedCase.spaceId || s.rmsSlotId === linkedCase.spaceId
+        );
+        const graceRem = getActiveGraceRemainingSec(linkedCase, linkedSpace);
+        if (graceRem > 0) {
+          return res.status(409).json({
+            error: `Vehicle is still in active grace period (${Math.ceil(graceRem / 60)}m ${graceRem % 60}s remaining). No dispatch action needed until grace expires.`,
+            code: 'GRACE_PERIOD_ACTIVE',
+            remainingSec: graceRem,
+          });
+        }
+      }
+    }
+
     const preferredId = typeof req.body?.inspectorId === 'string' ? req.body.inspectorId : undefined;
     const match = findNearestAvailableInspector(fieldInspectors, inc.lat, inc.lng, preferredId);
     if (!match) {
@@ -8159,6 +8313,14 @@ async function startServer() {
     const space = spaces.find(
       (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
     );
+    const graceRem = getActiveGraceRemainingSec(c, space);
+    if (graceRem > 0) {
+      return res.status(409).json({
+        error: `Vehicle is still in active grace period (${Math.ceil(graceRem / 60)}m ${graceRem % 60}s remaining). No dispatch action needed until grace expires.`,
+        code: 'GRACE_PERIOD_ACTIVE',
+        remainingSec: graceRem,
+      });
+    }
     const chosenInspector =
       (inspectorId ? fieldInspectors.find((i) => i.id === inspectorId) : undefined) ||
       fieldInspectors.find((i) => i.status === 'available') ||
@@ -8272,6 +8434,14 @@ async function startServer() {
     const space = spaces.find(
       (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
     );
+    const graceRem = getActiveGraceRemainingSec(c, space);
+    if (graceRem > 0) {
+      return res.status(409).json({
+        error: `Vehicle is still in active grace period (${Math.ceil(graceRem / 60)}m ${graceRem % 60}s remaining). No patrol dispatch needed until grace expires.`,
+        code: 'GRACE_PERIOD_ACTIVE',
+        remainingSec: graceRem,
+      });
+    }
     const resolvedPatrolId = patrolId || `PATROL-${zone?.code || c.zoneId}`;
     const actor = authUser?.fullName || 'Operations Control';
     const ts = nowIso();
@@ -10175,37 +10345,17 @@ async function startServer() {
     const plateWasCorrected = plateFingerprint(nextPlate) !== plateFingerprint(c.plate);
 
     // 1. Validate BEFORE mutating case state or recording learning samples
+    // Block all enforcement actions (confirm, reject, defer) while vehicle is in active grace period
+    const activeGraceSec = getActiveGraceRemainingSec(c, space, nextPlate);
+    if (activeGraceSec > 0) {
+      return res.status(409).json({
+        error: `Vehicle is still in active grace period (${Math.ceil(activeGraceSec / 60)}m ${activeGraceSec % 60}s remaining). No action is required until grace expires.`,
+        code: 'GRACE_PERIOD_ACTIVE',
+        remainingSec: activeGraceSec,
+      });
+    }
+
     if (decision === 'confirm') {
-      const isZeroGraceRule =
-        c.violationType === 'Restricted zone' ||
-        c.violationType === 'POD misuse' ||
-        c.violationType === 'Double parking' ||
-        c.violationType === 'EV non-charging' ||
-        space?.type === 'Restricted';
-      if (!isZeroGraceRule) {
-        const activeGraceFu = fieldFollowUps.find(
-          (fu) =>
-            fu.status === 'open' &&
-            plateFingerprint(fu.plate) === plateFingerprint(nextPlate) &&
-            fu.zoneId === c.zoneId &&
-            new Date(fu.dueAt).getTime() > Date.now()
-        );
-        const remainingFromFu = activeGraceFu
-          ? Math.max(0, Math.ceil((new Date(activeGraceFu.dueAt).getTime() - Date.now()) / 1000))
-          : 0;
-        const remainingFromCase =
-          ['initial_capture', 'system_recheck_5m'].includes(c.stage) && (c.graceRemainingSec || 0) > 0
-            ? c.graceRemainingSec
-            : 0;
-        const remainingSec = Math.max(remainingFromFu, remainingFromCase);
-        if (remainingSec > 0) {
-          return res.status(409).json({
-            error: `Cannot issue violation while grace period is still active (${Math.ceil(remainingSec / 60)}m ${remainingSec % 60}s remaining). Wait until grace expires.`,
-            code: 'GRACE_PERIOD_ACTIVE',
-            remainingSec,
-          });
-        }
-      }
 
       const duplicate = !forceDuplicate ? hasRecentDuplicateFine(nextPlate, c.zoneId, c.id, c.violationType) : undefined;
       if (duplicate) {
@@ -10468,6 +10618,17 @@ async function startServer() {
   app.post('/api/hub/cases/:id/return', (req, res) => {
     const c = cases.find((item) => item.id === req.params.id);
     if (!c) return res.status(404).json({ error: 'Case not found' });
+    const space = spaces.find(
+      (s) => s.id === c.spaceId || s.code === c.spaceId || s.rmsSlotId === c.spaceId
+    );
+    const graceRem = getActiveGraceRemainingSec(c, space);
+    if (graceRem > 0) {
+      return res.status(409).json({
+        error: `Vehicle is still in active grace period (${Math.ceil(graceRem / 60)}m ${graceRem % 60}s remaining). No action is required until grace expires.`,
+        code: 'GRACE_PERIOD_ACTIVE',
+        remainingSec: graceRem,
+      });
+    }
     const reason = String(req.body?.reason || '').trim();
     if (reason.length < 3) {
       return res.status(400).json({ error: 'A return reason (at least 3 characters) is required' });
@@ -13156,12 +13317,339 @@ async function startServer() {
   });
 
   // =========================================================================
+  // ADMIN FLEET & FIELD RESOURCES MANAGEMENT (Robots · Inspectors · Patrols)
+  // =========================================================================
+  const VALID_ROBOT_STATUSES: RobotUnit['status'][] = ['patrolling', 'reinspecting', 'standby', 'charging', 'offline'];
+  const VALID_INSPECTOR_STATUSES: FieldInspectorUnit['status'][] = ['available', 'busy', 'break', 'off_duty'];
+  const VALID_PATROL_STATUSES: PatrolUnit['status'][] = ['patrolling', 'dispatched', 'standby', 'maintenance', 'offline'];
+
+  app.post('/api/hub/resources/robots', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const body = (req.body || {}) as Partial<RobotUnit>;
+    const name = String(body.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Robot name is required.' });
+    const targetZone = zones.find((z) => z.id === body.zoneId) || zones[0];
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'robot';
+    const newId = `rbt-${slug}-${String(Date.now()).slice(-4)}`;
+    const status = VALID_ROBOT_STATUSES.includes(body.status as RobotUnit['status'])
+      ? (body.status as RobotUnit['status'])
+      : 'standby';
+    const unit: RobotUnit = {
+      id: newId,
+      name,
+      model: String(body.model || 'Lynx M20 Quadruped').trim() || 'Lynx M20 Quadruped',
+      status,
+      zoneId: targetZone?.id || 'PZ_A1',
+      x: 240,
+      y: 140,
+      headingDeg: 0,
+      battery1: Math.max(5, Math.min(100, Number(body.battery1 ?? 95) || 95)),
+      battery2: Math.max(5, Math.min(100, Number(body.battery2 ?? 92) || 92)),
+      speedMps: status === 'patrolling' || status === 'reinspecting' ? 1.4 : 0,
+      lidarModel: String(body.lidarModel || 'Hesai XT32M2X').trim() || 'Hesai XT32M2X',
+      gpsFix: 'RTK-Fixed',
+      computeModule: String(body.computeModule || 'NVIDIA Jetson Orin NX').trim() || 'NVIDIA Jetson Orin NX',
+      lteSignalDbm: -61,
+      currentTask: String(body.currentTask || `Assigned to ${targetZone?.name || targetZone?.code || 'fleet pool'}`).trim(),
+      targetSpaceId: null,
+      feedImage: IMG_ROBOT_FEED,
+      lastHeartbeat: nowIso(),
+    };
+    robots.unshift(unit);
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `ADDED ROBOT ${unit.name} (${unit.zoneId})`,
+      caseId: unit.id,
+      timestamp: nowIso(),
+    });
+    pushEvent({
+      source: 'PMS Hub',
+      direction: 'internal',
+      eventType: 'resource.robot.created',
+      summary: `Added robot ${unit.name} assigned to ${targetZone?.code || unit.zoneId}.`,
+      payload: { robotId: unit.id, zoneId: unit.zoneId },
+      severity: 'info',
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, robot: unit, state: computeState() });
+  });
+
+  app.patch('/api/hub/resources/robots/:id', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const unit = robots.find((r) => r.id === req.params.id);
+    if (!unit) return res.status(404).json({ error: 'Robot unit not found.' });
+    const body = (req.body || {}) as Partial<RobotUnit>;
+    if (typeof body.name === 'string' && body.name.trim()) unit.name = body.name.trim();
+    if (typeof body.model === 'string' && body.model.trim()) unit.model = body.model.trim();
+    if (typeof body.currentTask === 'string' && body.currentTask.trim()) unit.currentTask = body.currentTask.trim();
+    if (typeof body.zoneId === 'string' && zones.some((z) => z.id === body.zoneId)) {
+      unit.zoneId = body.zoneId;
+      const z = zones.find((zz) => zz.id === body.zoneId);
+      if (!body.currentTask && z) unit.currentTask = `Assigned to ${z.name} (${z.code})`;
+    }
+    if (body.status && VALID_ROBOT_STATUSES.includes(body.status)) {
+      unit.status = body.status;
+      unit.speedMps = body.status === 'patrolling' || body.status === 'reinspecting' ? 1.4 : 0;
+    }
+    unit.lastHeartbeat = nowIso();
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `UPDATED ROBOT ${unit.name} (${unit.status} · ${unit.zoneId})`,
+      caseId: unit.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, robot: unit, state: computeState() });
+  });
+
+  app.delete('/api/hub/resources/robots/:id', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const idx = robots.findIndex((r) => r.id === req.params.id);
+    if (idx < 0) return res.status(404).json({ error: 'Robot unit not found.' });
+    const [removed] = robots.splice(idx, 1);
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `REMOVED ROBOT ${removed.name}`,
+      caseId: removed.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, deletedId: removed.id, state: computeState() });
+  });
+
+  app.post('/api/hub/resources/inspectors', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const body = (req.body || {}) as Partial<FieldInspectorUnit>;
+    const name = String(body.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Inspector name is required.' });
+    const targetZone = zones.find((z) => z.id === body.zoneId) || zones[0];
+    const num = fieldInspectors.length + 1;
+    const newId = `INS-${String(Date.now()).slice(-4)}`;
+    const status = VALID_INSPECTOR_STATUSES.includes(body.status as FieldInspectorUnit['status'])
+      ? (body.status as FieldInspectorUnit['status'])
+      : 'available';
+    const emailSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '') || `inspector${num}`;
+    const unit: FieldInspectorUnit = {
+      id: newId,
+      email: String(body.email || `${emailSlug}@saaed.ae`).trim().toLowerCase(),
+      name,
+      nameAr: String(body.nameAr || name).trim() || name,
+      status,
+      areaId: body.areaId || targetZone?.areaId || undefined,
+      zoneId: targetZone?.id || undefined,
+      lat: targetZone?.lat ?? 24.4945,
+      lng: targetZone?.lng ?? 54.3695,
+      activeIncidentId: null,
+      completedToday: 0,
+      lastGpsAt: nowIso(),
+      lastUpdatedAt: nowIso(),
+      isLoggedIn: false,
+    };
+    fieldInspectors.unshift(unit);
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `ADDED INSPECTOR ${unit.name} (${unit.zoneId || 'Unassigned'})`,
+      caseId: unit.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, inspector: unit, state: computeState() });
+  });
+
+  app.patch('/api/hub/resources/inspectors/:id', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const unit = fieldInspectors.find((i) => i.id === req.params.id);
+    if (!unit) return res.status(404).json({ error: 'Field inspector not found.' });
+    const body = (req.body || {}) as Partial<FieldInspectorUnit>;
+    if (typeof body.name === 'string' && body.name.trim()) unit.name = body.name.trim();
+    if (typeof body.nameAr === 'string' && body.nameAr.trim()) unit.nameAr = body.nameAr.trim();
+    if (typeof body.email === 'string' && body.email.trim()) unit.email = body.email.trim().toLowerCase();
+    if (body.status && VALID_INSPECTOR_STATUSES.includes(body.status)) unit.status = body.status;
+    if (typeof body.zoneId === 'string' && zones.some((z) => z.id === body.zoneId)) {
+      const z = zones.find((zz) => zz.id === body.zoneId);
+      unit.zoneId = body.zoneId;
+      unit.areaId = body.areaId || z?.areaId || unit.areaId;
+      if (z?.lat && z?.lng) {
+        unit.lat = z.lat;
+        unit.lng = z.lng;
+      }
+    } else if (typeof body.areaId === 'string') {
+      unit.areaId = body.areaId || undefined;
+    }
+    unit.lastUpdatedAt = nowIso();
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `UPDATED INSPECTOR ${unit.name} (${unit.status} · ${unit.zoneId || 'Unassigned'})`,
+      caseId: unit.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, inspector: unit, state: computeState() });
+  });
+
+  app.delete('/api/hub/resources/inspectors/:id', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const idx = fieldInspectors.findIndex((i) => i.id === req.params.id);
+    if (idx < 0) return res.status(404).json({ error: 'Field inspector not found.' });
+    const [removed] = fieldInspectors.splice(idx, 1);
+    deletedInspectorIds.add(removed.id);
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `REMOVED INSPECTOR ${removed.name}`,
+      caseId: removed.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, deletedId: removed.id, state: computeState() });
+  });
+
+  app.post('/api/hub/resources/patrols', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const body = (req.body || {}) as Partial<PatrolUnit>;
+    const name = String(body.name || '').trim();
+    const plate = String(body.plate || '').trim().toUpperCase();
+    if (!name || !plate) return res.status(400).json({ error: 'Patrol name and plate number are required.' });
+    const targetZone = zones.find((z) => z.id === body.zoneId) || zones[0];
+    const newId = `PATROL-${String(Date.now()).slice(-4)}`;
+    const status = VALID_PATROL_STATUSES.includes(body.status as PatrolUnit['status'])
+      ? (body.status as PatrolUnit['status'])
+      : 'standby';
+    const unit: PatrolUnit = {
+      id: newId,
+      name,
+      plate,
+      vehicleModel: String(body.vehicleModel || 'SAAED Smart Patrol SUV · 360° ANPR').trim(),
+      driverName: String(body.driverName || '').trim() || undefined,
+      status,
+      zoneId: targetZone?.id || 'PZ_A1',
+      areaId: body.areaId || targetZone?.areaId || undefined,
+      batteryOrFuelPct: Math.max(5, Math.min(100, Number(body.batteryOrFuelPct ?? 90) || 90)),
+      anprCameras: Math.max(1, Math.min(8, Number(body.anprCameras ?? 4) || 4)),
+      scansToday: 0,
+      lastPingAt: nowIso(),
+    };
+    patrolUnits.unshift(unit);
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `ADDED PATROL ${unit.name} (${unit.plate} · ${unit.zoneId})`,
+      caseId: unit.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.status(201).json({ ok: true, patrol: unit, state: computeState() });
+  });
+
+  app.patch('/api/hub/resources/patrols/:id', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const unit = patrolUnits.find((p) => p.id === req.params.id);
+    if (!unit) return res.status(404).json({ error: 'Patrol unit not found.' });
+    const body = (req.body || {}) as Partial<PatrolUnit>;
+    if (typeof body.name === 'string' && body.name.trim()) unit.name = body.name.trim();
+    if (typeof body.plate === 'string' && body.plate.trim()) unit.plate = body.plate.trim().toUpperCase();
+    if (typeof body.vehicleModel === 'string' && body.vehicleModel.trim()) unit.vehicleModel = body.vehicleModel.trim();
+    if (typeof body.driverName === 'string') unit.driverName = body.driverName.trim() || undefined;
+    if (body.status && VALID_PATROL_STATUSES.includes(body.status)) unit.status = body.status;
+    if (typeof body.zoneId === 'string' && zones.some((z) => z.id === body.zoneId)) {
+      const z = zones.find((zz) => zz.id === body.zoneId);
+      unit.zoneId = body.zoneId;
+      unit.areaId = body.areaId || z?.areaId || unit.areaId;
+    }
+    if (typeof body.batteryOrFuelPct === 'number' && Number.isFinite(body.batteryOrFuelPct)) {
+      unit.batteryOrFuelPct = Math.max(0, Math.min(100, Math.round(body.batteryOrFuelPct)));
+    }
+    unit.lastPingAt = nowIso();
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `UPDATED PATROL ${unit.name} (${unit.status} · ${unit.zoneId})`,
+      caseId: unit.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, patrol: unit, state: computeState() });
+  });
+
+  app.delete('/api/hub/resources/patrols/:id', requireRoles('admin', 'ops'), (req, res) => {
+    const authUser = (req as any).authUser as AuthSessionUser | undefined;
+    const idx = patrolUnits.findIndex((p) => p.id === req.params.id);
+    if (idx < 0) return res.status(404).json({ error: 'Patrol unit not found.' });
+    const [removed] = patrolUnits.splice(idx, 1);
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator: authUser?.fullName || 'Admin',
+      action: `REMOVED PATROL ${removed.name} (${removed.plate})`,
+      caseId: removed.id,
+      timestamp: nowIso(),
+    });
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, deletedId: removed.id, state: computeState() });
+  });
+
+  // =========================================================================
   // DRIVER MOBILE APP APIs (ParkPay UAE — Linked Live with Portal State)
   // =========================================================================
 
   app.get('/api/driver/state', (req, res) => {
     const driverId = typeof req.query.driverId === 'string' ? req.query.driverId : undefined;
     res.json(computeDriverState(driverId));
+  });
+
+  // Lightweight SSE notification channel for the Customer Mobile App (~40 bytes per ping instead of 16MB admin state)
+  app.get('/api/driver/stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+    driverSseClients.add(res);
+    const keepalive = setInterval(() => {
+      res.write(': keepalive\n\n');
+    }, 25_000);
+    req.on('close', () => {
+      clearInterval(keepalive);
+      driverSseClients.delete(res);
+    });
+  });
+
+  // On-demand evidence photo endpoint for driver-visible cases
+  app.get('/api/driver/cases/:id/photo', (req, res) => {
+    const c = cases.find(
+      (item) =>
+        item.id === req.params.id &&
+        (item.stage === 'confirmed' ||
+          item.stage === 'disputed' ||
+          (item.settlementStatus && item.settlementStatus !== 'unpaid'))
+    );
+    if (!c) return res.status(404).end();
+    const kind = req.query.kind === 'repeat' ? 'repeat' : 'initial';
+    const rawUrl =
+      kind === 'repeat'
+        ? c.repeatObservation?.imageUrl || c.initialObservation?.imageUrl
+        : c.initialObservation?.imageUrl || c.repeatObservation?.imageUrl;
+    if (!rawUrl) return res.status(404).end();
+    const dataMatch = /^data:([^;]+);base64,(.+)$/.exec(rawUrl);
+    if (dataMatch) {
+      const buf = Buffer.from(dataMatch[2], 'base64');
+      res.setHeader('Content-Type', dataMatch[1]);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.end(buf);
+    }
+    return res.redirect(rawUrl);
   });
 
   // In-memory Customer SMS OTP store (5-minute TTL)
@@ -14512,10 +15000,33 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
         allowedHosts: true,
         watch: null,
       },
       appType: 'spa',
+    });
+
+    app.get('/manifest.webmanifest', (_req, res) => {
+      res.setHeader('Content-Type', 'application/manifest+json');
+      res.json({
+        id: '/driver',
+        name: 'ParkPay UAE — Smart Parking & Fines',
+        short_name: 'ParkPay UAE',
+        description:
+          'Book UAE parking bays, extend live parking sessions, manage vehicles, and pay municipal fines instantly.',
+        theme_color: '#0054A6',
+        background_color: '#F6F9FC',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: '/driver',
+        scope: '/',
+        icons: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      });
     });
 
     app.get(['/customer', '/customer/*', '/driver', '/driver/*'], async (req, res, next) => {
@@ -14527,6 +15038,28 @@ async function startServer() {
           .status(200)
           .set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-store, no-cache, must-revalidate' })
           .end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) return next();
+        const patched = result.code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR/WS disabled in this environment */'
+          )
+          .replace(
+            'setupForwardConsoleHandler(transport, forwardConsole);',
+            '/* console forwarding disabled with HMR */'
+          );
+        res
+          .status(200)
+          .set({ 'Content-Type': 'application/javascript', 'Cache-Control': 'no-store, no-cache, must-revalidate' })
+          .end(patched);
       } catch (err) {
         next(err);
       }

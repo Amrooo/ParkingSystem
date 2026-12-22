@@ -97,6 +97,19 @@ function isViolationAlert(item: InspectionCase): boolean {
   );
 }
 
+function isCaseInActiveGrace(item: InspectionCase): boolean {
+  const isZeroGrace =
+    item.violationType === 'Restricted zone' ||
+    item.violationType === 'POD misuse' ||
+    item.violationType === 'Double parking' ||
+    item.violationType === 'EV non-charging';
+  if (isZeroGrace) return false;
+  return (
+    ['initial_capture', 'system_recheck_5m'].includes(item.stage) &&
+    (item.graceRemainingSec || 0) > 0
+  );
+}
+
 function formatSec(sec: number): string {
   const s = Math.max(0, Math.round(sec));
   const mm = Math.floor(s / 60);
@@ -328,8 +341,9 @@ export function InspectionCasesView({
     const grace = state.cases.filter((c) =>
       ['initial_capture', 'system_recheck_5m', 'robot_reinspect_10m'].includes(c.stage)
     ).length;
+    const graceWaiting = state.cases.filter((c) => isCaseInActiveGrace(c)).length;
     const resolved = state.cases.filter((c) => ['confirmed', 'rejected'].includes(c.stage)).length;
-    return { total, violations, grace, resolved };
+    return { total, violations, grace, graceWaiting, resolved };
   }, [state.cases]);
 
   const violationTypeCounts = useMemo(() => {
@@ -434,7 +448,7 @@ export function InspectionCasesView({
     setAuditActionBusy(true);
     setAuditNotice(null);
     try {
-      const res = await fetch(`/api/hub/cases/${encodeURIComponent(selectedCase.id)}/return`, {
+      const res = await authFetch(`/api/hub/cases/${encodeURIComponent(selectedCase.id)}/return`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason }),
@@ -455,7 +469,7 @@ export function InspectionCasesView({
     setAuditActionBusy(true);
     setAuditNotice(null);
     try {
-      const res = await fetch(`/api/hub/cases/${encodeURIComponent(selectedCase.id)}/resubmit`, {
+      const res = await authFetch(`/api/hub/cases/${encodeURIComponent(selectedCase.id)}/resubmit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note: notesInput.trim() || 'Updated evidence verified' }),
@@ -475,7 +489,7 @@ export function InspectionCasesView({
     setAuditActionBusy(true);
     setAuditNotice(null);
     try {
-      const res = await fetch('/api/hub/cases/approve-clear', {
+      const res = await authFetch('/api/hub/cases/approve-clear', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
@@ -957,12 +971,16 @@ export function InspectionCasesView({
             };
 
     try {
-      const res = await fetch('/api/hub/ingest/rms-message', {
+      const res = await authFetch('/api/hub/ingest/rms-message', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRmsReplayNotice(data.error || `RMS replay failed (HTTP ${res.status})`);
+        return;
+      }
       if (onRefreshState) await onRefreshState();
       setStageFilter('all');
       setZoneFilter('ALL');
@@ -983,6 +1001,8 @@ export function InspectionCasesView({
             ? `RMS POD Violation: ${data.plate || 'RAK M 88041'} at ${data.slotId || 'PU_12'} → ${data.caseId || 'opened'}`
             : `RMS Arrival: ${data.plate || 'RAK M 88041'} at ${data.slotId || 'PU_16'} → ${data.caseId || 'updated'}`
       );
+    } catch (err) {
+      setRmsReplayNotice(err instanceof Error ? err.message : 'RMS replay request failed');
     } finally {
       setRmsReplayBusy(null);
     }
@@ -1616,30 +1636,28 @@ export function InspectionCasesView({
           </div>
         )}
         {(() => {
-          const isZeroGrace =
-            selectedCase.violationType === 'Restricted zone' ||
-            selectedCase.violationType === 'POD misuse' ||
-            selectedCase.violationType === 'Double parking' ||
-            selectedCase.violationType === 'EV non-charging';
-          const isGraceActiveLock =
-            !isZeroGrace &&
-            ['initial_capture', 'system_recheck_5m'].includes(selectedCase.stage) &&
-            (selectedCase.graceRemainingSec || 0) > 0;
+          const isGraceActiveLock = isCaseInActiveGrace(selectedCase);
           if (!isGraceActiveLock) return null;
           return (
             <div className="mb-2.5 px-3 py-2 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center gap-2">
               <Clock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>
-                {isAr
-                  ? `مهلة السماح لا تزال سارية (${Math.ceil((selectedCase.graceRemainingSec || 0) / 60)} د متبقية) — لا يمكن إصدار مخالفة حتى انتهاء المهلة.`
-                  : `Grace period is still active (${Math.ceil((selectedCase.graceRemainingSec || 0) / 60)}m remaining) — Violation action is locked until grace expires.`}
+                {pickLang(lang, {
+                  en: `In grace period (${Math.ceil((selectedCase.graceRemainingSec || 0) / 60)}m remaining) — No admin or operations action required until the timer expires.`,
+                  ar: `مهلة السماح لا تزال سارية (${Math.ceil((selectedCase.graceRemainingSec || 0) / 60)} د متبقية) — لا يلزم أي إجراء من الإدارة أو العمليات حتى انتهاء المهلة.`,
+                })}
               </span>
             </div>
           );
         })()}
         <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[260px]">
-          {selectedCase.stage === 'disputed' && selectedCase.disputeReason
+          {isCaseInActiveGrace(selectedCase)
+            ? pickLang(lang, {
+                en: 'Monitoring automatically — waiting for grace timer',
+                ar: 'مراقبة تلقائية — بانتظار انتهاء المهلة',
+              })
+            : selectedCase.stage === 'disputed' && selectedCase.disputeReason
             ? `${isAr ? 'سبب الاعتراض:' : 'Driver Appeal:'} ${selectedCase.disputeReason}`
             : selectedCase.stage === 'returned' && selectedCase.returnReason
             ? `${isAr ? 'سبب الإعادة:' : 'Returned:'} ${selectedCase.returnReason}`
@@ -1665,6 +1683,16 @@ export function InspectionCasesView({
                 {isAr
                   ? 'تم اعتماد المخالفة وإصدارها'
                   : 'Violation Confirmed & Issued'}
+              </span>
+            </span>
+          ) : isCaseInActiveGrace(selectedCase) ? (
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-mono tabular-nums">
+                {pickLang(lang, {
+                  en: `Grace Active · ${formatSec(selectedCase.graceRemainingSec || 0)} · No Action Needed`,
+                  ar: `مهلة نشطة · ${formatSec(selectedCase.graceRemainingSec || 0)} · لا يلزم إجراء`,
+                })}
               </span>
             </span>
           ) : (
@@ -1720,32 +1748,7 @@ export function InspectionCasesView({
               <button
                 type="button"
                 onClick={() => handleDecision('confirm')}
-                disabled={
-                  submitting ||
-                  auditActionBusy ||
-                  (!(
-                    selectedCase.violationType === 'Restricted zone' ||
-                    selectedCase.violationType === 'POD misuse' ||
-                    selectedCase.violationType === 'Double parking' ||
-                    selectedCase.violationType === 'EV non-charging'
-                  ) &&
-                    ['initial_capture', 'system_recheck_5m'].includes(selectedCase.stage) &&
-                    (selectedCase.graceRemainingSec || 0) > 0)
-                }
-                title={
-                  !(
-                    selectedCase.violationType === 'Restricted zone' ||
-                    selectedCase.violationType === 'POD misuse' ||
-                    selectedCase.violationType === 'Double parking' ||
-                    selectedCase.violationType === 'EV non-charging'
-                  ) &&
-                  ['initial_capture', 'system_recheck_5m'].includes(selectedCase.stage) &&
-                  (selectedCase.graceRemainingSec || 0) > 0
-                    ? isAr
-                      ? 'لا يمكن إصدار مخالفة أثناء مهلة السماح'
-                      : 'Cannot issue violation while grace period is active'
-                    : undefined
-                }
+                disabled={submitting || auditActionBusy}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#9F1239] hover:from-[#F43F5E] hover:to-[#E11D48] text-white shadow-sm shadow-rose-500/25 transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:from-[#E11D48] disabled:hover:to-[#9F1239]"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -1821,8 +1824,18 @@ export function InspectionCasesView({
             <span>{isAr ? 'فترة المهلة والمراقبة' : 'Grace & Monitoring'}</span>
             <Clock className="w-4 h-4" />
           </div>
-          <div className="mt-0.5 text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-            {alertCounts.grace}
+          <div className="mt-0.5 flex items-baseline justify-between gap-2">
+            <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+              {alertCounts.grace}
+            </span>
+            {alertCounts.graceWaiting > 0 && (
+              <span className="text-[10px] font-bold text-amber-700/80 dark:text-amber-300/80">
+                {pickLang(lang, {
+                  en: `${alertCounts.graceWaiting} waiting`,
+                  ar: `${alertCounts.graceWaiting} بانتظار المهلة`,
+                })}
+              </span>
+            )}
           </div>
         </button>
 
@@ -2092,7 +2105,12 @@ export function InspectionCasesView({
                                     : 'text-amber-600 dark:text-amber-400'
                             }`}
                           >
-                            {stageLabels[item.stage]}
+                            {isCaseInActiveGrace(item)
+                              ? pickLang(lang, {
+                                  en: `Grace · ${Math.ceil((item.graceRemainingSec || 0) / 60)}m`,
+                                  ar: `مهلة · ${Math.ceil((item.graceRemainingSec || 0) / 60)} د`,
+                                })
+                              : stageLabels[item.stage]}
                           </span>
                         </div>
 
@@ -2122,10 +2140,19 @@ export function InspectionCasesView({
                                 {item.communications!.length}
                               </span>
                             )}
-                            {item.stage !== 'rejected' && typeof item.fineAed === 'number' && item.fineAed > 0 && (
-                              <span className="font-mono text-[10px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
-                                AED {item.fineAed}
+                            {isCaseInActiveGrace(item) ? (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                <Clock className="w-2.5 h-2.5" />
+                                {pickLang(lang, { en: 'No action', ar: 'بانتظار المهلة' })}
                               </span>
+                            ) : (
+                              item.stage !== 'rejected' &&
+                              typeof item.fineAed === 'number' &&
+                              item.fineAed > 0 && (
+                                <span className="font-mono text-[10px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                                  AED {item.fineAed}
+                                </span>
+                              )
                             )}
                           </div>
                         </div>

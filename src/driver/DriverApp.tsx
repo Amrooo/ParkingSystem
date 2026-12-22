@@ -119,6 +119,15 @@ import {
   type SavedCarPin,
 } from './CustomerSmartEcosystem';
 import { SaaedCinematicIntro } from './SaaedCinematicIntro';
+import { WalkthroughScene } from './WalkthroughScene';
+import {
+  Icon3DNavAccount,
+  Icon3DNavBookings,
+  Icon3DNavHome,
+  Icon3DNavPark,
+  Icon3DNavVehicles,
+  Icon3DWallet,
+} from './Customer3DIcons';
 import {
   aerialPlazaMap,
   anprCameraFeedA,
@@ -455,6 +464,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
   // Booking Flow State
   const [selectedAreaId, setSelectedAreaId] = useState<string>('ALL');
+  const [homeZoneSelected, setHomeZoneSelected] = useState(false);
   const [selectedPlate, setSelectedPlate] = useState('AD 5 12345');
   const [customPlateMode, setCustomPlateMode] = useState(false);
   const [customPlateInput, setCustomPlateInput] = useState('');
@@ -553,8 +563,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   }, [toast]);
 
   const loadDriverData = useCallback(
-    async (overrideDriverId?: string) => {
-      setLoading(true);
+    async (overrideDriverId?: string, opts?: { silent?: boolean }) => {
+      if (!opts?.silent) setLoading(true);
       try {
         const targetId = overrideDriverId || activeDriverId;
         const payload = await fetchDriverState(targetId);
@@ -567,19 +577,27 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to reach ParkHub API');
       } finally {
-        setLoading(false);
+        if (!opts?.silent) setLoading(false);
       }
     },
     [activeDriverId]
   );
 
   useEffect(() => {
-    loadDriverData(activeDriverId);
-    const es = new EventSource(driverApiUrl('/api/hub/stream'));
+    void loadDriverData(activeDriverId);
+    const es = new EventSource(driverApiUrl('/api/driver/stream'));
+    let refreshTimer: number | null = null;
     es.onmessage = () => {
-      loadDriverData(activeDriverId);
+      if (refreshTimer !== null) return;
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        void loadDriverData(activeDriverId, { silent: true });
+      }, 400);
     };
-    return () => es.close();
+    return () => {
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      es.close();
+    };
   }, [loadDriverData, activeDriverId]);
 
   const myPlatesSet = useMemo(() => {
@@ -1289,6 +1307,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         isDaylightBg: false,
         carLabelEn: 'Family Smart SUV',
         carLabelAr: 'مركبة عائلية ذكية',
+        kickerEn: 'Wallet · Permits',
+        kickerAr: 'المحفظة · التصاريح',
       },
       {
         titleLine1En: '24/7 Roadside Care &',
@@ -1304,6 +1324,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         isDaylightBg: false,
         carLabelEn: 'Grand Tourer Coupe',
         carLabelAr: 'كوبيه كهربائية حديثة',
+        kickerEn: 'Pin · Roadside Care',
+        kickerAr: 'الموقع · مساعدة الطريق',
       },
     ];
 
@@ -1396,27 +1418,60 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       walkthroughStep < 3 ? walkthroughSlides[walkthroughStep].isDaylightBg : true;
 
     const renderAdminHeroBackdrop = () => (
-      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-[#07111F]">
-        <AnimatePresence mode="sync">
-          <motion.img
-            key={activeBgSrc}
-            src={activeBgSrc}
-            alt="UAE Smart Street Parking Skyline"
-            initial={{ opacity: 0, scale: 1.06 }}
-            animate={{ opacity: 1, scale: 1.01 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.75, ease: 'easeOut' }}
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-        </AnimatePresence>
-        {/* Adaptive Vignette: Crisp Coastal Daylight Gradient on Login Hero BG, Cinematic Evening Vignette on Night/Twilight Skyline BGs */}
+      <div
+        className={`fixed inset-0 z-0 pointer-events-none select-none overflow-hidden transition-colors duration-700 ${
+          darkMode ? 'bg-[#07111F]' : 'bg-[#ECF2F9]'
+        }`}
+      >
+        {/* Subtle ambient architectural radial wash behind the faded skyline */}
         <div
+          aria-hidden="true"
+          className="absolute inset-0 transition-opacity duration-700"
+          style={{
+            background: darkMode
+              ? 'radial-gradient(circle at 22% 18%, rgba(2,132,199,0.22) 0%, transparent 48%), radial-gradient(circle at 80% 78%, rgba(16,185,129,0.12) 0%, transparent 50%)'
+              : 'radial-gradient(circle at 20% 18%, rgba(2,132,199,0.16) 0%, transparent 50%), radial-gradient(circle at 82% 82%, rgba(0,84,166,0.12) 0%, transparent 52%)',
+          }}
+        />
+
+        {/* Main Smart Parking Spot background photograph kept clearly visible with gentle edge fading */}
+        <div
+          className="absolute inset-0"
+          style={{
+            WebkitMaskImage:
+              'linear-gradient(to bottom, rgba(0,0,0,0.45) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.4) 100%), linear-gradient(to right, rgba(0,0,0,0.5) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,1) 90%, rgba(0,0,0,0.5) 100%)',
+            WebkitMaskComposite: 'source-in',
+            maskImage:
+              'linear-gradient(to bottom, rgba(0,0,0,0.45) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.4) 100%), linear-gradient(to right, rgba(0,0,0,0.5) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,1) 90%, rgba(0,0,0,0.5) 100%)',
+            maskComposite: 'intersect',
+          }}
+        >
+          <AnimatePresence mode="sync">
+            <motion.img
+              key={activeBgSrc}
+              src={activeBgSrc}
+              alt="UAE Smart Street Parking Bay"
+              referrerPolicy="no-referrer"
+              initial={{ opacity: 0, scale: 1.06 }}
+              animate={{
+                opacity: darkMode ? 0.5 : isDaylightHeroBg ? 0.68 : 0.56,
+                scale: 1.01,
+              }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+          </AnimatePresence>
+        </div>
+
+        {/* Light vertical veil for crisp text readability while keeping the main parking spot visible */}
+        <div
+          aria-hidden="true"
           className="absolute inset-0 transition-all duration-700"
           style={{
-            background:
-              isDaylightHeroBg && !darkMode
-                ? 'linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(240,247,255,0.18) 44%, rgba(6,15,28,0.62) 100%)'
-                : 'linear-gradient(180deg, rgba(6,15,28,0.52) 0%, rgba(10,25,47,0.24) 44%, rgba(6,15,28,0.74) 100%)',
+            background: darkMode
+              ? 'linear-gradient(180deg, rgba(7,17,31,0.52) 0%, rgba(7,17,31,0.16) 46%, rgba(7,17,31,0.68) 100%)'
+              : 'linear-gradient(180deg, rgba(236,242,249,0.52) 0%, rgba(236,242,249,0.12) 48%, rgba(236,242,249,0.62) 100%)',
           }}
         />
       </div>
@@ -1424,7 +1479,19 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
     if (walkthroughStep < 3) {
       const slide = walkthroughSlides[walkthroughStep];
-      const slideOffset = (isAr ? -1 : 1) * walkthroughDir * 240;
+      const slideOffset = (isAr ? -1 : 1) * walkthroughDir * 72;
+      const slideKicker =
+        walkthroughStep === 0
+          ? isAr
+            ? 'اكتشاف مباشر · إرشاد ذكي'
+            : 'Live Discovery · Smart Guidance'
+          : walkthroughStep === 1
+            ? isAr
+              ? 'المحفظة الرقمية · التصاريح'
+              : 'ParkPay Wallet · Digital Permits'
+            : isAr
+              ? 'الموقع المحفوظ · مساعدة الطريق'
+              : 'Location Pin · Roadside Care';
 
       return (
         <div
@@ -1437,168 +1504,167 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         >
           {renderAdminHeroBackdrop()}
 
-          {/* Minimal Top Floating Controls (No Logo Box in Corner) */}
-          <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-1 flex items-center justify-end gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              className="h-9 w-9 rounded-xl bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl border border-white/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shadow-2xs transition-transform active:scale-95"
-              aria-label="Toggle theme"
-            >
-              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
-              className="h-9 px-3 rounded-xl bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl border border-white/80 dark:border-slate-700/80 text-xs font-extrabold text-slate-800 dark:text-slate-100 cursor-pointer shadow-2xs transition-transform active:scale-95"
-            >
-              {isAr ? 'EN' : 'العربية'}
-            </button>
-            <button
-              type="button"
-              onClick={() => goToSlide(3)}
-              className="h-9 px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold cursor-pointer shadow-sm transition-transform active:scale-95"
-            >
-              {isAr ? 'تخطي' : 'Skip'}
-            </button>
+          {/* Minimal Top Bar: SAAED Lockup + Theme / Language / Skip */}
+          <header className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3 shrink-0">
+            <img
+              src={
+                darkMode
+                  ? '/assets/saaed-parking-slogan-dark.webp?v=1'
+                  : '/assets/saaed-parking-slogan.webp?v=1'
+              }
+              alt="SAAED Parking"
+              className="h-10 sm:h-11 w-auto object-contain select-none pointer-events-none"
+              draggable={false}
+            />
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className="min-w-[40px] min-h-[40px] rounded-xl bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                aria-label="Toggle theme"
+              >
+                {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang((l) => (l === 'en' ? 'ar' : 'en'))}
+                className="min-h-[40px] px-3 rounded-xl bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/80 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer transition-transform active:scale-95 whitespace-nowrap"
+              >
+                {isAr ? 'EN' : 'العربية'}
+              </button>
+              <button
+                type="button"
+                onClick={() => goToSlide(3)}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold cursor-pointer transition-transform active:scale-95 whitespace-nowrap"
+              >
+                {isAr ? 'تخطي' : 'Skip'}
+              </button>
+            </div>
           </header>
 
-          {/* Full-Screen Center Stage: Centered SAAED Parking Logo & Slogan (No White BG) Above Sliding Neutral Real Vehicles */}
-          <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-8 min-h-0">
-            {/* Centered Transparent SAAED Smart Parking Logo & Slogan Directly Above Vehicle */}
-            <motion.div
-              initial={{ opacity: 0, y: -14, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-              className="mb-1.5 sm:mb-3 flex flex-col items-center"
-            >
-              <motion.img
-                src={
-                  isDaylightHeroBg && !darkMode
-                    ? '/assets/saaed-parking-slogan.webp?v=1'
-                    : '/assets/saaed-parking-slogan-dark.webp?v=1'
-                }
-                alt="SAAED PARKING · ساعد للمواقف الذكية"
-                animate={{ y: [0, -2.5, 0] }}
-                transition={{ duration: 4.6, repeat: Infinity, ease: 'easeInOut' }}
-                className={`h-[120px] sm:h-[150px] w-auto object-contain select-none pointer-events-none ${isDaylightHeroBg && !darkMode
-                  ? 'drop-shadow-[0_8px_22px_rgba(255,255,255,0.65)]'
-                  : 'drop-shadow-[0_10px_26px_rgba(0,0,0,0.45)]'
-                  }`}
-                draggable={false}
-              />
-            </motion.div>
-
-            {/* Sliding Neutral Real Car Stage with Smart Natural Ground Shadow */}
-            <div className="relative w-full max-w-2xl h-[168px] sm:h-[225px] flex items-center justify-center">
-              {/* Smart Natural Soft Ambient Ground Contact Shadow (Zero White Halo in Light or Dark Mode) */}
-              <motion.div
-                aria-hidden="true"
-                animate={{ scaleX: [1, 1.03, 1], opacity: [0.34, 0.42, 0.34] }}
-                transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-                className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 w-[72%] max-w-[440px] h-5 rounded-full bg-black/45 dark:bg-black/75 blur-xl"
-              />
-
+          {/* Main Responsive Editorial Stage: Balanced 2-column on desktop, thumb-friendly stack on mobile */}
+          <main className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-2 flex flex-col lg:grid lg:grid-cols-12 lg:items-center lg:gap-10 justify-center min-h-0">
+            {/* Architectural Smart Parking Visual Scene */}
+            <div className="lg:col-span-6 lg:order-2 flex flex-col items-center justify-center">
               <AnimatePresence mode="wait" custom={slideOffset}>
                 <motion.div
-                  key={`real-car-${walkthroughStep}`}
-                  initial={{ opacity: 0, x: slideOffset, scale: 0.92 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: -slideOffset, scale: 0.93 }}
-                  transition={{ type: 'spring', stiffness: 200, damping: 24, mass: 0.9 }}
-                  className="relative z-10 w-full h-full flex items-center justify-center px-2"
+                  key={`scene-${walkthroughStep}`}
+                  custom={slideOffset}
+                  initial={{ opacity: 0, x: slideOffset, scale: 0.94, filter: 'blur(4px)' }}
+                  animate={{ opacity: 1, x: 0, scale: 1, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, x: -slideOffset, scale: 0.95, filter: 'blur(4px)' }}
+                  transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                  className="w-full"
                 >
-                  <motion.img
-                    src={slide.carImg}
-                    alt={isAr ? slide.carLabelAr : slide.carLabelEn}
-                    animate={{ y: [0, -3.5, 0] }}
-                    transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-                    className="max-h-full max-w-[92%] sm:max-w-[520px] w-auto h-auto object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.28)] select-none pointer-events-none"
-                    draggable={false}
-                  />
+                  <WalkthroughScene step={walkthroughStep} isAr={isAr} darkMode={darkMode} />
                 </motion.div>
               </AnimatePresence>
             </div>
 
-            {/* Slide Progress Indicators */}
-            <div className="flex items-center justify-center gap-2 mt-2">
-              {walkthroughSlides.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => goToSlide(idx)}
-                  aria-label={`Slide ${idx + 1}`}
-                  className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${walkthroughStep === idx
-                    ? 'w-9 bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.65)]'
-                    : 'w-2.5 bg-white/40 hover:bg-white/65'
-                    }`}
-                />
-              ))}
+            {/* Editorial Copy + Progress Controls (Integrated cleanly into desktop column; anchored below on mobile) */}
+            <div className="lg:col-span-6 lg:order-1 mt-2 lg:mt-0 w-full max-w-lg mx-auto lg:mx-0">
+              <div className="rounded-[28px] bg-white/84 dark:bg-slate-900/82 backdrop-blur-2xl border border-white/90 dark:border-slate-700/75 shadow-[0_20px_50px_rgba(11,34,57,0.12)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.4)] p-5 sm:p-7 space-y-5 text-center lg:text-start">
+                {/* Clean Unboxed Step Index + Animated Segmented Progress Bar */}
+                <div className="flex items-center gap-3">
+                  <div className="flex-1 flex items-center gap-1.5" role="tablist" aria-label="Intro steps">
+                    {walkthroughSlides.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        role="tab"
+                        aria-selected={walkthroughStep === idx}
+                        onClick={() => goToSlide(idx)}
+                        aria-label={`Slide ${idx + 1}`}
+                        className="relative h-1.5 flex-1 rounded-full bg-slate-200/90 dark:bg-slate-700/80 overflow-hidden cursor-pointer"
+                      >
+                        <motion.span
+                          initial={false}
+                          animate={{
+                            scaleX: idx < walkthroughStep ? 1 : idx === walkthroughStep ? 1 : 0,
+                            opacity: idx <= walkthroughStep ? 1 : 0,
+                          }}
+                          transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
+                          style={{ transformOrigin: isAr ? 'right center' : 'left center' }}
+                          className="absolute inset-0 bg-gradient-to-r from-[#0054A6] to-[#0284C7] dark:from-sky-400 dark:to-sky-300 rounded-full"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <span className="font-mono text-[11px] font-bold tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                    0{walkthroughStep + 1} / 03
+                  </span>
+                </div>
+
+                <AnimatePresence mode="wait" custom={slideOffset}>
+                  <motion.div
+                    key={`text-${walkthroughStep}`}
+                    initial={{ opacity: 0, x: slideOffset * 0.4, y: 6 }}
+                    animate={{ opacity: 1, x: 0, y: 0 }}
+                    exit={{ opacity: 0, x: -slideOffset * 0.35, y: -6 }}
+                    transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+                    className="space-y-2.5"
+                  >
+                    <p className="text-[11.5px] font-semibold text-[#0054A6] dark:text-sky-300 tracking-wide">
+                      {slideKicker}
+                    </p>
+                    <h1 className="text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold tracking-tight text-[#0F2942] dark:text-white leading-[1.18] [text-wrap:balance]">
+                      <span className="block">{isAr ? slide.titleLine1Ar : slide.titleLine1En}</span>
+                      <span className="block bg-gradient-to-r from-[#0054A6] to-[#0284C7] dark:from-sky-300 dark:to-sky-400 bg-clip-text text-transparent">
+                        {isAr ? slide.titleLine2Ar : slide.titleLine2En}
+                      </span>
+                    </h1>
+                    <p className="text-[13px] sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto lg:mx-0">
+                      {isAr ? slide.descAr : slide.descEn}
+                    </p>
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Primary Thumb-Zone Navigation Controls */}
+                <div className="flex items-center gap-2.5 pt-1">
+                  {walkthroughStep > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => goToSlide(Math.max(0, walkthroughStep - 1))}
+                      aria-label={isAr ? 'السابق' : 'Previous'}
+                      className="min-w-[50px] min-h-[50px] rounded-2xl bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    >
+                      <ChevronLeft className={`w-5 h-5 ${isAr ? 'rotate-180' : ''}`} />
+                    </button>
+                  )}
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                      if (walkthroughStep < 2) {
+                        goToSlide(walkthroughStep + 1);
+                      } else {
+                        goToSlide(3);
+                      }
+                    }}
+                    className="flex-1 min-h-[50px] px-5 rounded-2xl bg-[#0054A6] hover:bg-[#004488] dark:bg-sky-500 dark:hover:bg-sky-400 text-white font-bold text-sm cursor-pointer ring-1 ring-inset ring-white/15 shadow-[0_10px_24px_-8px_rgba(0,84,166,0.45)] flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+                  >
+                    <span>
+                      {walkthroughStep < 2
+                        ? isAr
+                          ? 'التالي'
+                          : 'Next'
+                        : isAr
+                          ? 'ابدأ وتسجيل الدخول'
+                          : 'Get Started & Sign In'}
+                    </span>
+                    <ChevronRight className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
+                  </motion.button>
+                </div>
+              </div>
             </div>
           </main>
 
-          {/* Bottom Animated Frosted Glass Story & Navigation Sheet */}
-          <footer className="relative z-10 w-full max-w-xl mx-auto px-4 pb-5 sm:pb-7 pt-2 shrink-0">
-            <div className="rounded-[28px] bg-white/86 dark:bg-slate-900/86 backdrop-blur-2xl border border-white/95 dark:border-slate-700/80 shadow-[0_20px_50px_rgba(11,34,57,0.18)] p-5 sm:p-6 space-y-4 text-center">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={`text-${walkthroughStep}`}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                  className="space-y-2"
-                >
-                  <h1 className="text-xl sm:text-[25px] font-extrabold tracking-tight text-[#0F2942] dark:text-white leading-[1.22]">
-                    <span className="block">{isAr ? slide.titleLine1Ar : slide.titleLine1En}</span>
-                    <span className="block bg-gradient-to-r from-[#0054A6] to-[#0284C7] dark:from-sky-300 dark:to-sky-400 bg-clip-text text-transparent">
-                      {isAr ? slide.titleLine2Ar : slide.titleLine2En}
-                    </span>
-                  </h1>
-                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto">
-                    {isAr ? slide.descAr : slide.descEn}
-                  </p>
-                </motion.div>
-              </AnimatePresence>
-
-              <div className="flex items-center gap-2.5 pt-0.5">
-                {walkthroughStep > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => goToSlide(Math.max(0, walkthroughStep - 1))}
-                    aria-label={isAr ? 'السابق' : 'Previous'}
-                    className="min-w-[50px] min-h-[50px] rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-                  >
-                    <ChevronLeft className={`w-5 h-5 ${isAr ? 'rotate-180' : ''}`} />
-                  </button>
-                )}
-
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => {
-                    if (walkthroughStep < 2) {
-                      goToSlide(walkthroughStep + 1);
-                    } else {
-                      goToSlide(3);
-                    }
-                  }}
-                  className="flex-1 min-h-[50px] rounded-2xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white font-extrabold text-sm cursor-pointer shadow-lg shadow-[#0054A6]/25 flex items-center justify-center gap-2"
-                >
-                  <span>
-                    {walkthroughStep < 2
-                      ? isAr
-                        ? 'التالي'
-                        : 'Next'
-                      : isAr
-                        ? 'ابدأ وتسجيل الدخول'
-                        : 'Get Started & Sign In'}
-                  </span>
-                  <ChevronRight className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
-                </motion.button>
-              </div>
-            </div>
+          <footer className="relative z-10 w-full max-w-5xl mx-auto px-4 pb-4 sm:pb-6 pt-1 text-center text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
+            {isAr
+              ? 'اسحب للتنقل · منظومة ساعد للمواقف الذكية'
+              : 'Swipe to explore · SAAED Smart Parking Ecosystem'}
           </footer>
 
           <OfflineIndicator lang={lang} />
@@ -1711,10 +1777,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
               </div>
             </div>
 
-            {/* 1. Official UAE PASS Button (Follows Official UAE PASS Design Guidelines: White Outline + Tricolor Biometric Fingerprint Mark) */}
+            {/* 1. Official Emerald UAE PASS Button (Proportioned Lockup & 12px Standard Radius) */}
             <motion.button
               type="button"
-              whileHover={{ scale: 1.01 }}
+              whileHover={{ scale: 1.006 }}
               whileTap={{ scale: 0.985 }}
               disabled={otpBusy}
               onClick={async () => {
@@ -1723,56 +1789,28 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 setSignedIn(true);
                 loadDriverData(activeDriverId);
               }}
-              className="w-full min-h-[52px] px-5 rounded-full bg-white hover:bg-neutral-50 text-black border-[1.5px] border-black shadow-sm flex items-center justify-center gap-3 cursor-pointer transition-all disabled:opacity-50"
+              aria-label={isAr ? 'تسجيل الدخول بالهوية الرقمية' : 'Sign in with UAE PASS'}
+              className="relative w-full h-[48px] rounded-[12px] overflow-hidden bg-[#00A86B] ring-1 ring-inset ring-white/15 shadow-[0_6px_18px_-8px_rgba(0,168,107,0.45)] hover:brightness-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A86B]/70 focus-visible:ring-offset-2 cursor-pointer transition-all disabled:opacity-50"
             >
-              {/* Authentic Official UAE PASS Multi-Color Fingerprint Emblem SVG (Black + UAE Green #00843D + UAE Red #EF3340) */}
-              <svg viewBox="0 0 32 32" fill="none" className="w-6 h-6 shrink-0" aria-hidden="true">
-                <path
-                  d="M7.5 14.5C7.5 9.8 11.3 6 16 6C18.5 6 20.8 7.1 22.3 8.8"
-                  stroke="#00843D"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M23.8 11.4C24.3 12.6 24.5 13.9 24.5 15.3V21.5"
-                  stroke="#000000"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M10.7 15.2C10.7 12.3 13.1 9.9 16 9.9C18.9 9.9 21.3 12.3 21.3 15.2V23.5"
-                  stroke="#000000"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M7.5 18.2V22.2"
-                  stroke="#000000"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M13.9 15.6C13.9 14.4 14.8 13.5 16 13.5C17.2 13.5 18.1 14.4 18.1 15.6V25.5"
-                  stroke="#EF3340"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M10.7 19.2V24.8"
-                  stroke="#00843D"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M16 17.5V26.2"
-                  stroke="#000000"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="text-[15px] font-bold tracking-tight text-black">
-                {isAr ? 'تسجيل الدخول بالهوية الرقمية' : 'Sign in with UAE PASS'}
-              </span>
+              {/* Pure-green background edge sampled directly from the attachment so ICC/Display-P3 color matches seamlessly */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-no-repeat"
+                style={{
+                  backgroundImage:
+                    'url(/assets/aistudio/Screenshot_2026-12-21_at_11.39.58_PM_2bd9290b.png)',
+                  backgroundSize: '100% 600%',
+                  backgroundPosition: 'top center',
+                }}
+              />
+              {/* Properly proportioned UAE PASS / الهوية الرقمية lockup (~24px mark height inside 48px button) */}
+              <img
+                src="/assets/aistudio/Screenshot_2026-12-21_at_11.39.58_PM_2bd9290b.png"
+                alt={isAr ? 'الهوية الرقمية UAE PASS' : 'UAE PASS Digital Identity'}
+                draggable={false}
+                className="pointer-events-none select-none absolute left-1/2 top-1/2 h-[56px] w-auto max-w-none"
+                style={{ transform: 'translate(-46.7%, -58.9%)' }}
+              />
             </motion.button>
 
             {/* Clean OR Divider */}
@@ -1820,7 +1858,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   type="submit"
                   whileTap={{ scale: 0.98 }}
                   disabled={otpBusy}
-                  className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-[#0054A6]/20 disabled:opacity-50"
+                  className="w-full min-h-[48px] rounded-[14px] bg-[#0B2239] hover:bg-[#103152] dark:bg-white dark:hover:bg-slate-100 text-white dark:text-[#0B2239] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer ring-1 ring-inset ring-white/10 shadow-[0_8px_20px_-8px_rgba(11,34,57,0.4)] transition-colors disabled:opacity-50"
                 >
                   <Smartphone className="w-4 h-4" />
                   <span>
@@ -1901,7 +1939,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   type="submit"
                   whileTap={{ scale: 0.98 }}
                   disabled={otpBusy || loginOtp.length < 4}
-                  className="w-full min-h-[50px] rounded-2xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-[#0054A6]/25 disabled:opacity-50"
+                  className="w-full min-h-[50px] rounded-[14px] bg-[#0054A6] hover:bg-[#004488] dark:bg-sky-500 dark:hover:bg-sky-400 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer ring-1 ring-inset ring-white/15 shadow-[0_10px_24px_-8px_rgba(0,84,166,0.45)] transition-colors disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
@@ -1932,19 +1970,19 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   const navTabs: Array<{
     id: DriverTab;
     label: string;
-    icon: React.ComponentType<{ active?: boolean; className?: string }>;
+    icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-      { id: 'home', label: isAr ? 'الرئيسية' : 'Home', icon: Home },
-      { id: 'book', label: isAr ? 'حجز' : 'Park', icon: ParkingSquare },
+      { id: 'home', label: isAr ? 'الرئيسية' : 'Home', icon: Icon3DNavHome },
+      { id: 'book', label: isAr ? 'حجز' : 'Park', icon: Icon3DNavPark },
       {
         id: 'activity',
         label: isAr ? 'حجوزاتي' : 'Bookings',
-        icon: Ticket,
+        icon: Icon3DNavBookings,
         badge: myUnpaidCases.length > 0 ? myUnpaidCases.length : undefined,
       },
-      { id: 'vehicles', label: isAr ? 'مركباتي' : 'Vehicles', icon: Car },
-      { id: 'account', label: isAr ? 'الحساب' : 'Account', icon: User },
+      { id: 'vehicles', label: isAr ? 'مركباتي' : 'Vehicles', icon: Icon3DNavVehicles },
+      { id: 'account', label: isAr ? 'الحساب' : 'Account', icon: Icon3DNavAccount },
     ];
 
   const headerTitle = (() => {
@@ -1964,18 +2002,75 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
   return (
     <div
-      className={`relative min-h-[100dvh] bg-[#F4F7FB] dark:bg-[#080E1B] text-slate-900 dark:text-slate-100 overflow-x-hidden ${activeTab === 'book' ? 'pb-44 lg:pb-24' : 'pb-28 lg:pb-10'
+      className={`relative min-h-[100dvh] bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 overflow-x-clip ${activeTab === 'book' ? 'pb-44 lg:pb-24' : 'pb-28 lg:pb-10'
         }`}
     >
-      {/* Subtle Modern Abstract Ambient Background Gradient (Barely Noticeable, Refined Depth) */}
-      <div className="pointer-events-none fixed inset-0 -z-0 overflow-hidden" aria-hidden="true">
-        <div className="absolute -top-28 -start-24 w-[420px] h-[420px] rounded-full bg-sky-300/20 dark:bg-sky-500/10 blur-[110px]" />
-        <div className="absolute top-[38%] -end-28 w-[380px] h-[380px] rounded-full bg-[#0054A6]/12 dark:bg-[#0054A6]/15 blur-[120px]" />
-        <div className="absolute -bottom-32 left-[22%] w-[440px] h-[300px] rounded-full bg-blue-200/22 dark:bg-indigo-900/15 blur-[110px]" />
+      {/* Subtle Architectural Abstract Background Layer Behind Components */}
+      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+        {/* Soft Atmospheric Mesh Washes */}
+        <div className="absolute -top-32 -start-24 w-[480px] h-[480px] rounded-full bg-sky-300/28 dark:bg-sky-500/14 blur-[110px]" />
+        <div className="absolute top-[28%] -end-32 w-[460px] h-[460px] rounded-full bg-[#0054A6]/15 dark:bg-[#0054A6]/22 blur-[125px]" />
+        <div className="absolute bottom-[-120px] start-[14%] w-[520px] h-[340px] rounded-full bg-blue-300/24 dark:bg-indigo-800/18 blur-[120px]" />
+
+        {/* Flowing Abstract Geometric Ribbons */}
+        <svg
+          viewBox="0 0 1440 900"
+          preserveAspectRatio="xMidYMid slice"
+          className="absolute inset-0 w-full h-full opacity-[0.65] dark:opacity-[0.38]"
+        >
+          <defs>
+            <linearGradient id="cust-bg-ribbon-a" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#0054A6" stopOpacity="0.11" />
+              <stop offset="50%" stopColor="#38BDF8" stopOpacity="0.06" />
+              <stop offset="100%" stopColor="#0054A6" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="cust-bg-ribbon-b" x1="1" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.10" />
+              <stop offset="55%" stopColor="#0B2239" stopOpacity="0.05" />
+              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M-120,180 C240,60 480,320 820,210 C1120,115 1300,240 1560,150 L1560,0 L-120,0 Z"
+            fill="url(#cust-bg-ribbon-a)"
+          />
+          <path
+            d="M-100,620 C220,480 510,720 860,590 C1160,480 1320,610 1560,520 L1560,920 L-100,920 Z"
+            fill="url(#cust-bg-ribbon-b)"
+          />
+          <path
+            d="M-80,410 C320,290 610,510 1010,370 C1230,295 1380,350 1540,290"
+            fill="none"
+            stroke="#0054A6"
+            strokeOpacity="0.08"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M-80,434 C340,318 630,536 1020,398 C1240,324 1390,378 1540,318"
+            fill="none"
+            stroke="#0EA5E9"
+            strokeOpacity="0.09"
+            strokeWidth="1.2"
+          />
+          <circle cx="1180" cy="180" r="170" fill="none" stroke="#0054A6" strokeOpacity="0.06" strokeWidth="1.2" />
+          <circle cx="1180" cy="180" r="245" fill="none" stroke="#38BDF8" strokeOpacity="0.06" strokeWidth="1" />
+          <circle cx="190" cy="740" r="150" fill="none" stroke="#0054A6" strokeOpacity="0.055" strokeWidth="1.2" />
+        </svg>
+
+        {/* Fine Radial-Masked Architectural Dot Grid */}
+        <div
+          className="absolute inset-0 opacity-[0.34] dark:opacity-[0.16]"
+          style={{
+            backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(0,84,166,0.22) 1px, transparent 0)',
+            backgroundSize: '26px 26px',
+            maskImage: 'radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%)',
+          }}
+        />
       </div>
 
-      {/* Modern Centered Glass Top App Bar (SAAED Logo Strictly Centered — Language Moved to Left Drawer) */}
-      <header className="sticky top-0 z-30 h-16 bg-white/88 dark:bg-[#0A1324]/88 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 px-3 sm:px-5 shadow-[0_2px_14px_rgba(11,34,57,0.03)]">
+      {/* Fixed Glass Top App Bar with Crisp Downward Shadow & Elevated Logo Depth */}
+      <header className="fixed top-0 inset-x-0 z-40 h-[68px] bg-white/95 dark:bg-[#0A1324]/92 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 px-3 sm:px-5 shadow-[0_10px_28px_-8px_rgba(11,34,57,0.14),0_2px_8px_-2px_rgba(0,84,166,0.07)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.55)]">
         <div className="max-w-6xl mx-auto h-full grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           {/* Left: Clean Modern Menu / Back Controls */}
           <div className="flex items-center gap-1.5 justify-start min-w-0">
@@ -2002,14 +2097,18 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             )}
           </div>
 
-          {/* Center: SAAED Logo Strictly Centered */}
+          {/* Center: Larger SAAED Logo with Subtle Light-Grey Transparent Shadow & Smart Parking Slogan */}
           <div className="flex flex-col items-center justify-center min-w-0">
-            <SaaedLogo className="h-6 sm:h-7" />
-            {activeTab !== 'home' && (
-              <span className="text-[10px] font-extrabold text-[#0054A6] dark:text-sky-300 leading-none mt-0.5 tracking-wide">
-                {headerTitle}
-              </span>
-            )}
+            <div className="relative flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-x-5 -inset-y-1.5 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(100,116,139,0.10)_0%,rgba(148,163,184,0.04)_52%,transparent_76%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(203,213,225,0.10)_0%,rgba(148,163,184,0.04)_52%,transparent_76%)] blur-[4px]"
+              />
+              <SaaedLogo className="relative z-10 h-7 sm:h-8 drop-shadow-[0_3px_7px_rgba(100,116,139,0.18)] dark:drop-shadow-[0_3px_8px_rgba(0,0,0,0.32)]" />
+            </div>
+            <span className="relative z-10 text-[9.5px] sm:text-[10px] font-semibold tracking-[0.14em] uppercase text-slate-500 dark:text-slate-400 leading-none mt-1 whitespace-nowrap">
+              {isAr ? 'مواقف ذكية' : 'Smart Parking'}
+            </span>
           </div>
 
           {/* Right: Clean Compact Notification + Theme Controls */}
@@ -2050,7 +2149,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="fixed top-16 inset-x-4 sm:inset-x-auto sm:end-6 z-50 sm:max-w-sm"
+            className="fixed top-[76px] inset-x-4 sm:inset-x-auto sm:end-6 z-50 sm:max-w-sm"
           >
             <div
               className={`rounded-2xl px-4 py-3 shadow-lg text-xs font-semibold flex items-center gap-2.5 ${toast.kind === 'success'
@@ -2069,10 +2168,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         )}
       </AnimatePresence>
 
-      {/* Main Responsive App Container */}
-      <main className="max-w-6xl mx-auto px-4 pt-4 sm:pt-6 lg:grid lg:grid-cols-[240px_1fr] lg:gap-6 items-start">
+      {/* Main Responsive App Container (Offset Below Fixed Header) */}
+      <main className="relative z-10 max-w-6xl mx-auto px-4 pt-[84px] sm:pt-[92px] lg:grid lg:grid-cols-[240px_1fr] lg:gap-6 items-start">
         {/* Desktop Navigation Rail */}
-        <aside className="hidden lg:flex flex-col gap-1.5 sticky top-20 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-3">
+        <aside className="hidden lg:flex flex-col gap-1.5 sticky top-[92px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-3xl p-3 shadow-[0_12px_30px_-14px_rgba(11,34,57,0.12)]">
           <div className="px-3 py-3 border-b border-slate-100 dark:border-slate-800 mb-1 flex items-center gap-3">
             <img
               src={DRIVER_AVATAR_URL}
@@ -2097,27 +2196,26 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative min-h-[44px] px-3.5 py-2.5 rounded-2xl text-sm font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${active
-                  ? 'text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
+                className={`relative min-h-[46px] px-3 py-2 rounded-2xl text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${active
+                  ? 'text-[#0054A6] dark:text-sky-300 font-extrabold'
+                  : 'text-slate-600 dark:text-slate-300 font-semibold hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
                   }`}
               >
                 {active && (
                   <motion.span
                     layoutId="customer-desktop-nav-pill"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] shadow-md shadow-[#0054A6]/25"
+                    className="absolute inset-0 rounded-2xl bg-[#EBF4FF] dark:bg-sky-500/18 ring-1 ring-[#0054A6]/20 dark:ring-sky-400/25 shadow-2xs"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-2.5">
-                  <Icon active={active} className="w-4 h-4 shrink-0" />
+                  <Icon
+                    className={`w-7 h-7 shrink-0 transition-transform ${active ? 'scale-105' : 'opacity-85'}`}
+                  />
                   <span className="whitespace-nowrap">{tab.label}</span>
                 </span>
                 {tab.badge && (
-                  <span
-                    className={`relative z-10 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono font-bold flex items-center justify-center ${active ? 'bg-white text-[#0054A6]' : 'bg-rose-600 text-white'
-                      }`}
-                  >
+                  <span className="relative z-10 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono font-bold flex items-center justify-center bg-rose-600 text-white">
                     {tab.badge}
                   </span>
                 )}
@@ -2179,436 +2277,433 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 transition={{ duration: 0.18 }}
                 className="space-y-4 relative z-10"
               >
-                {/* 1. FIRST SECTION: Compact Interactive Parking Map (Blue "P" Signs Only · Tap Pin -> Press Parking) */}
-                <ParkingMapLocator
-                  compact
-                  zones={filteredZones}
-                  spaces={data.spaces}
-                  selectedZoneId={selectedZoneId}
-                  selectedBayId={selectedBayId}
-                  activeVehicle={activeSelectedVehicle}
-                  isAr={isAr}
-                  onSelectRecommendation={(zId, bId) => {
-                    setSelectedZoneId(zId);
-                    setSelectedBayId(bId);
-                  }}
-                  onConfirmToBook={(zId, bId) => {
-                    if (!data.vehicles || data.vehicles.length === 0) {
-                      setToast({
-                        kind: 'error',
-                        text: isAr
-                          ? 'يرجى إضافة مركبة واحدة على الأقل في ملفك أولاً'
-                          : 'Please add at least one vehicle to your profile first.',
-                      });
-                      setActiveTab('vehicles');
-                      return;
-                    }
-                    setSelectedZoneId(zId);
-                    setSelectedBayId(bId);
-                    setActiveTab('book');
-                  }}
-                />
-
-                {/* 2. SAAED Customer ParkPay Platinum Wallet Card */}
-                <motion.section
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                  className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#081A2E] via-[#003E7E] to-[#0284C7] text-white p-5 shadow-[0_14px_34px_rgba(0,84,166,0.28)] border border-sky-300/20"
-                >
-                  {/* Subtle metallic card sheen */}
-                  <div className="pointer-events-none absolute -top-16 -end-16 w-48 h-48 rounded-full bg-sky-300/20 blur-2xl" />
-                  <div className="pointer-events-none absolute -bottom-20 -start-12 w-52 h-52 rounded-full bg-indigo-400/15 blur-2xl" />
-
-                  <div className="relative space-y-4">
-                    {/* Top Row: Bank Brand + Contactless + EMV Chip */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        {/* Gold EMV Chip */}
-                        <div className="w-9 h-7 rounded-md bg-gradient-to-br from-amber-200 via-amber-400 to-yellow-600 border border-amber-200/70 shadow-inner relative overflow-hidden shrink-0">
-                          <div className="absolute inset-x-0 top-1/2 h-px bg-amber-900/30" />
-                          <div className="absolute inset-y-0 left-1/3 w-px bg-amber-900/30" />
-                          <div className="absolute inset-y-0 right-1/3 w-px bg-amber-900/30" />
-                        </div>
-                        <div className="leading-tight">
-                          <div className="text-[10px] uppercase tracking-[0.18em] text-sky-200 font-extrabold">
-                            {isAr ? 'محفظة ساعد الرقمية' : 'SAAED PARKPAY CARD'}
-                          </div>
-                          <div className="text-[11px] font-mono text-white/80 tracking-widest">
-                            •••• •••• •••• {String(data.driver.id || '8841').slice(-4)}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-[10px] font-extrabold tracking-wider text-white backdrop-blur-xs">
-                        {isAr ? 'بلاتينيوم' : 'PLATINUM'}
-                      </span>
-                    </div>
-
-                    {/* Middle Row: Balance + Status Counters */}
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div className="space-y-0.5">
-                        <div className="text-[10px] uppercase tracking-wider text-sky-200/80 font-semibold">
-                          {isAr ? 'الرصيد المتاح' : 'Available Balance'}
-                        </div>
-                        <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-white">
-                          {data.driver.walletBalanceAed.toFixed(2)}{' '}
-                          <span className="text-xs font-bold text-sky-200">AED</span>
-                        </div>
-                      </div>
-                      <div className="text-end text-[11px] text-white/85 font-medium tabular-nums">
-                        <div className="font-mono text-white font-extrabold">{selectedPlate}</div>
-                        <div className="text-[10.5px] text-sky-100/85">
-                          {activeParkingSessions.length} {isAr ? 'نشط' : 'active'} ·{' '}
-                          {myActivePermits.length} {isAr ? 'تصاريح' : 'permits'} ·{' '}
-                          <span className={myUnpaidCases.length > 0 ? 'text-rose-300 font-bold' : 'text-emerald-300'}>
-                            {myUnpaidCases.length} {isAr ? 'مخالفات' : 'fines'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Bottom Row: Cardholder + Expiry + Action Buttons */}
-                    <div className="pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-4 min-w-0">
-                        <div className="min-w-0">
-                          <div className="text-[9px] uppercase tracking-wider text-white/60">
-                            {isAr ? 'حامل البطاقة' : 'Card Holder'}
-                          </div>
-                          <div className="text-xs font-bold tracking-wide text-white truncate max-w-[140px]">
-                            {(isAr ? data.driver.fullNameAr : data.driver.fullName).toUpperCase()}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[9px] uppercase tracking-wider text-white/60">
-                            {isAr ? 'صالحة حتى' : 'Valid Thru'}
-                          </div>
-                          <div className="text-xs font-mono font-bold text-white/95">12/29</div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.94 }}
-                          disabled={busy}
-                          onClick={() => handleWalletTopUp(50)}
-                          className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 backdrop-blur-xs cursor-pointer disabled:opacity-50"
-                        >
-                          <Wallet className="w-3.5 h-3.5 text-sky-200" />
-                          <span className="tabular-nums">{isAr ? '+50 د.إ' : '+50 AED'}</span>
-                        </motion.button>
-
-                        {myUnpaidCases.length > 0 ? (
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.94 }}
-                            onClick={() => {
-                              setActivitySubTab('fines');
-                              setActiveTab('activity');
-                            }}
-                            className="min-h-[38px] px-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-                          >
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            <span>
-                              {isAr
-                                ? `سداد المخالفات (${myUnpaidCases.length})`
-                                : `Pay Fines (${myUnpaidCases.length})`}
-                            </span>
-                          </motion.button>
-                        ) : (
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.94 }}
-                            onClick={() => setActiveTab('book')}
-                            className="min-h-[38px] px-3.5 rounded-xl bg-white hover:bg-sky-50 text-[#0B2239] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-                          >
-                            <Clock className="w-3.5 h-3.5 text-[#0054A6]" />
-                            <span>{isAr ? 'احجز موقف الآن' : 'Quick Park'}</span>
-                          </motion.button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </motion.section>
-
-                {/* SAAED Smart Customer Ecosystem Quick-Action Dock (Find My Car · My Family · Roadside · Smart Permits · Cases · AI) */}
-                <CustomerSmartDock
-                  isAr={isAr}
-                  savedCar={savedCarPin}
-                  activePermitsCount={myActivePermits.length}
-                  activeRoadside={activeRoadsideReq}
-                  onOpenSheet={(sheet) => setActiveCustomerSheet(sheet)}
-                  onOpenAi={() => setShowAiAgent(true)}
-                />
-
-                {/* Perforated QR Parking Ticket Card (Active & Expired Tickets) */}
-                {displayedParkingSessions.map((session) => {
-                  const zone = data.zones.find((z) => z.id === session.zoneId);
-                  const parkedBay = data.spaces.find(
-                    (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
-                  );
-                  const matchedReceipt = data.receipts.find(
-                    (r) =>
-                      (r.kind === 'parking_booking' || r.kind === 'parking_extension') &&
-                      r.plate?.toUpperCase() === session.plate.toUpperCase()
-                  );
-                  const ticketData: ParkingTicketData = {
-                    referenceCode:
-                      matchedReceipt?.referenceCode || `TCK-${session.plate.replace(/\s+/g, '')}`,
-                    plate: session.plate,
-                    zoneId: session.zoneId,
-                    zoneName: zone?.name,
-                    zoneAddress: zone?.address,
-                    bayCode: parkedBay?.code,
-                    validUntil: session.validUntil,
-                    startsAt: matchedReceipt?.startsAt,
-                    bookingMode: matchedReceipt?.bookingMode,
-                    amountAed:
-                      typeof session.totalPaidAed === 'number'
-                        ? session.totalPaidAed
-                        : matchedReceipt?.totalAed,
-                  };
-
-                  return (
-                    <ParkingTicketCard
-                      key={session.plate}
-                      ticket={ticketData}
-                      zone={zone}
-                      nowMs={nowMs}
-                      isAr={isAr}
-                      busy={busy}
-                      notchBgClass="bg-[#F3F6FA] dark:bg-[#0B1120]"
-                      onExtend30m={() => handleExtendSession(session.plate, 30)}
-                      onExtend60m={() => handleExtendSession(session.plate, 60)}
-                      onCheckout={() => handleStopSession(session.plate)}
-                      onOpenQrModal={setActiveQrTicket}
-                    />
-                  );
-                })}
-
-                {/* Expiring Soon Smart Alert (< 15 min) */}
-                {expiringSoonSessions.map((expSession) => {
-                  const remMin = Math.max(
-                    1,
-                    Math.ceil((new Date(expSession.validUntil).getTime() - nowMs) / 60_000)
-                  );
-                  return (
-                    <div
-                      key={`exp-${expSession.plate}`}
-                      className="bg-amber-50 dark:bg-amber-950/40 rounded-2xl border border-amber-300 dark:border-amber-800/70 p-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {isAr
-                              ? `تنتهي تذكرة ${expSession.plate} خلال ${remMin} د`
-                              : `${expSession.plate} expires in ${remMin} min`}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-amber-700 dark:text-amber-300 truncate">
-                          {isAr
-                            ? 'جدّد التذكرة الآن لتجنب مخالفة انتهاء الوقت.'
-                            : 'Renew now to prevent an overstay citation.'}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleExtendSession(expSession.plate, 30)}
-                        className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                      >
-                        {isAr ? 'تمديد +30د' : 'Renew +30m'}
-                      </button>
-                    </div>
-                  );
-                })}
-
-                {/* Compact Unpaid Citation Alert */}
-                {myUnpaidCases.length > 0 && (
-                  <div className="bg-rose-50 dark:bg-rose-950/40 rounded-2xl border border-rose-200 dark:border-rose-900/60 p-3.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        {isAr
-                          ? `${myUnpaidCases.length} مخالفة غير مسددة`
-                          : `${myUnpaidCases.length} Active Parking Citation`}
-                      </div>
-                      <div className="text-[11px] text-rose-700 dark:text-rose-300 truncate">
-                        {myUnpaidCases[0].plate} · {myUnpaidCases[0].violationType}
-                        {earlyDiscountPct > 0 ? ` · ${earlyDiscountPct}% early discount` : ''}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFinePlateQuery(myUnpaidCases[0].plate);
-                        setActivitySubTab('fines');
-                        setActiveTab('activity');
-                      }}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                    >
-                      {isAr ? 'سداد' : 'Pay Fine'}
-                    </button>
-                  </div>
-                )}
-
-                {/* Parking Area District Switcher */}
-                {parkingAreas.length > 1 && (
-                  <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAreaId('ALL')}
-                      className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${selectedAreaId === 'ALL'
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                        }`}
-                    >
-                      <ParkingPrecinctIcon className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'كل المناطق' : 'All Areas'}</span>
-                    </button>
-                    {parkingAreas.map((area) => {
-                      const active = selectedAreaId === area.id;
-                      return (
-                        <button
-                          key={area.id}
-                          type="button"
-                          onClick={() => setSelectedAreaId(area.id)}
-                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${active
-                            ? 'bg-[#0054A6] text-white shadow-xs'
-                            : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                            }`}
-                        >
-                          {isAr && area.nameAr ? area.nameAr : area.name}
-                        </button>
+                {/* Priority Actionable Alerts (shown only when driver action is needed — zero duplicates) */}
+                {(expiringSoonSessions.length > 0 || myUnpaidCases.length > 0) && (
+                  <div className="space-y-2.5">
+                    {expiringSoonSessions.map((expSession) => {
+                      const remMin = Math.max(
+                        1,
+                        Math.ceil((new Date(expSession.validUntil).getTime() - nowMs) / 60_000)
                       );
-                    })}
-                  </div>
-                )}
-
-                {/* Grace period alerts are strictly internal to Operations, Admin & Field Inspector */}
-
-                {/* Smart Services (AI 2x2 Grid) & Manage (Permits, Subscriptions, Toll Exemptions) */}
-                <SmartServicesAndManageSection
-                  data={data}
-                  isAr={isAr}
-                  onFindAvailableParking={() => {
-                    const bestZone =
-                      filteredZones.find((z) =>
-                        data.spaces.some((s) => s.zoneId === z.id && s.status === 'free' && s.type !== 'Restricted')
-                      ) || filteredZones[0];
-                    if (bestZone) {
-                      setSelectedZoneId(bestZone.id);
-                      setSelectedBayId('AUTO');
-                    }
-                    setActiveTab('book');
-                  }}
-                  onOpenAiAssistant={() => setShowAiAgent(true)}
-                  onOpenPermitsModal={() => setShowPermitsModal(true)}
-                  onRefreshState={(next) => {
-                    if (next) setData(next);
-                    else loadDriverData(activeDriverId);
-                  }}
-                  onToast={setToast}
-                />
-
-                {/* Concept Horizontal Carousel: "Parking Spot" + "See All" */}
-                <div className="space-y-3 pt-1">
-                  <div className="flex items-center justify-between px-0.5">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      {isAr ? 'المناطق القريبة' : 'Parking Spot'}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('book')}
-                      className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0054A6] flex items-center gap-0.5 cursor-pointer"
-                    >
-                      <span>{isAr ? 'عرض الكل' : 'See All'}</span>
-                      <ChevronRight className={`w-3.5 h-3.5 ${isAr ? 'rotate-180' : ''}`} />
-                    </button>
-                  </div>
-
-                  <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory no-scrollbar">
-                    {filteredZones.map((zone) => {
-                      const zSpaces = data.spaces.filter((s) => s.zoneId === zone.id);
-                      const freeCount = zSpaces.filter((s) => s.status === 'free' && s.type !== 'Restricted').length;
-                      const thumb = ZONE_THUMBNAILS[zone.id] || ZONE_THUMBNAILS.PZ_A1;
-                      const distM = haversineMeters({ lat: 24.4948, lng: 54.3602 }, getZoneCoords(zone));
-                      const etaMin = Math.max(2, Math.round(distM / 420));
-                      const distLabel = formatDistance(distM, isAr);
-                      const isFav = favoriteZones.includes(zone.id);
                       return (
                         <div
-                          key={zone.id}
-                          onClick={() => {
-                            setSelectedZoneId(zone.id);
-                            setSelectedBayId('AUTO');
-                            setActiveTab('book');
-                          }}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSelectedZoneId(zone.id);
-                              setSelectedBayId('AUTO');
-                              setActiveTab('book');
-                            }
-                          }}
-                          className="snap-start shrink-0 w-[228px] bg-white dark:bg-slate-900 rounded-[24px] border border-slate-100 dark:border-slate-800 hover:border-[#0054A6] p-2.5 text-start shadow-xs transition-all cursor-pointer group"
+                          key={`exp-${expSession.plate}`}
+                          className="bg-amber-50 dark:bg-amber-950/40 rounded-2xl border border-amber-300/80 dark:border-amber-800/70 px-4 py-3 flex items-center justify-between gap-3"
                         >
-                          <div className="relative h-28 w-full rounded-2xl bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                            <img
-                              src={thumb}
-                              alt={zone.name}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              referrerPolicy="no-referrer"
-                            />
-                            <div className="absolute top-2 start-2 px-2 py-0.5 rounded-full bg-white/95 text-slate-900 text-[10px] font-bold shadow-xs inline-flex items-center gap-1 font-mono tabular-nums">
-                              <MapPin className="w-2.5 h-2.5 text-[#0054A6]" />
-                              <span>{distLabel}</span>
+                          <div className="min-w-0 flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                              <Clock className="w-4 h-4" />
                             </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setFavoriteZones((prev) =>
-                                  prev.includes(zone.id) ? prev.filter((id) => id !== zone.id) : [...prev, zone.id]
-                                );
-                              }}
-                              aria-label="Favorite zone"
-                              className="absolute top-2 end-2 w-7 h-7 rounded-full bg-white/95 text-slate-600 flex items-center justify-center shadow-xs cursor-pointer"
-                            >
-                              <Heart
-                                className={`w-3.5 h-3.5 ${isFav ? 'fill-rose-500 text-rose-500' : 'text-slate-400'
-                                  }`}
-                              />
-                            </button>
-                          </div>
-
-                          <div className="px-1 pt-2.5 pb-1 space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">
-                                {zone.name}
-                              </span>
-                              <span className="text-xs font-mono font-bold text-slate-900 dark:text-white shrink-0 tabular-nums">
-                                {zone.tariffPeakAed} AED/h
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                              <span className="flex items-center gap-1 tabular-nums">
-                                <Clock className="w-3 h-3 text-slate-400" />
-                                <span>{etaMin} {isAr ? 'د' : 'min'}</span>
-                              </span>
-                              <span className="flex items-center gap-1 font-semibold text-[#004488] dark:text-emerald-400">
-                                <NavVehicleIcon className="w-3.5 h-3.5" />
-                                <span className="tabular-nums">{freeCount}/{zSpaces.length} {isAr ? 'متاح' : 'free'}</span>
-                              </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-amber-950 dark:text-amber-100 tabular-nums">
+                                {isAr
+                                  ? `تنتهي تذكرة ${expSession.plate} خلال ${remMin} د`
+                                  : `${expSession.plate} expires in ${remMin} min`}
+                              </div>
+                              <div className="text-[11px] text-amber-800/85 dark:text-amber-300/90 truncate">
+                                {isAr
+                                  ? 'جدّد التذكرة لتجنب مخالفة انتهاء الوقت.'
+                                  : 'Extend now to avoid an overstay citation.'}
+                              </div>
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleExtendSession(expSession.plate, 30)}
+                            className="min-h-[38px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                          >
+                            {isAr ? 'تمديد +30د' : 'Extend +30m'}
+                          </button>
                         </div>
                       );
                     })}
+
+                    {myUnpaidCases.length > 0 && (
+                      <div className="bg-rose-50 dark:bg-rose-950/40 rounded-2xl border border-rose-200 dark:border-rose-900/60 px-4 py-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+                            <AlertTriangle className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                              {isAr
+                                ? `${myUnpaidCases.length} مخالفة غير مسددة`
+                                : `${myUnpaidCases.length} Unpaid ${myUnpaidCases.length === 1 ? 'Citation' : 'Citations'}`}
+                            </div>
+                            <div className="text-[11px] text-rose-700 dark:text-rose-300 truncate">
+                              {myUnpaidCases[0].plate} · {myUnpaidCases[0].violationType}
+                              {earlyDiscountPct > 0
+                                ? isAr
+                                  ? ` · خصم ${earlyDiscountPct}%`
+                                  : ` · ${earlyDiscountPct}% early discount`
+                                : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFinePlateQuery(myUnpaidCases[0].plate);
+                            setActivitySubTab('fines');
+                            setActiveTab('activity');
+                          }}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          {isAr ? 'سداد الآن' : 'Pay Now'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Balanced 2-Column Desktop / Natural Mobile Flow */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+                  {/* Primary Column: Active Ticket · District Filter · Map · Nearby Spots */}
+                  <div className="lg:col-span-7 xl:col-span-8 space-y-4 min-w-0">
+                    {/* Active & Expired Perforated QR Parking Tickets (surfaces immediately when running) */}
+                    {displayedParkingSessions.map((session) => {
+                      const zone = data.zones.find((z) => z.id === session.zoneId);
+                      const parkedBay = data.spaces.find(
+                        (s) => s.plate && s.plate.toUpperCase() === session.plate.toUpperCase()
+                      );
+                      const matchedReceipt = data.receipts.find(
+                        (r) =>
+                          (r.kind === 'parking_booking' || r.kind === 'parking_extension') &&
+                          r.plate?.toUpperCase() === session.plate.toUpperCase()
+                      );
+                      const ticketData: ParkingTicketData = {
+                        referenceCode:
+                          matchedReceipt?.referenceCode || `TCK-${session.plate.replace(/\s+/g, '')}`,
+                        plate: session.plate,
+                        zoneId: session.zoneId,
+                        zoneName: zone?.name,
+                        zoneAddress: zone?.address,
+                        bayCode: parkedBay?.code,
+                        validUntil: session.validUntil,
+                        startsAt: matchedReceipt?.startsAt,
+                        bookingMode: matchedReceipt?.bookingMode,
+                        amountAed:
+                          typeof session.totalPaidAed === 'number'
+                            ? session.totalPaidAed
+                            : matchedReceipt?.totalAed,
+                      };
+
+                      return (
+                        <ParkingTicketCard
+                          key={session.plate}
+                          ticket={ticketData}
+                          zone={zone}
+                          nowMs={nowMs}
+                          isAr={isAr}
+                          busy={busy}
+                          notchBgClass="bg-[#F3F6FA] dark:bg-[#0B1120]"
+                          onExtend30m={() => handleExtendSession(session.plate, 30)}
+                          onExtend60m={() => handleExtendSession(session.plate, 60)}
+                          onCheckout={() => handleStopSession(session.plate)}
+                          onOpenQrModal={setActiveQrTicket}
+                        />
+                      );
+                    })}
+
+                    {/* District Switcher positioned right above the map and nearby spots it filters */}
+                    {parkingAreas.length > 1 && (
+                      <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAreaId('ALL');
+                            setHomeZoneSelected(false);
+                          }}
+                          className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            selectedAreaId === 'ALL'
+                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#0054A6]/40'
+                          }`}
+                        >
+                          <ParkingPrecinctIcon className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'كل المناطق' : 'All Areas'}</span>
+                        </button>
+                        {parkingAreas.map((area) => {
+                          const active = selectedAreaId === area.id;
+                          return (
+                            <button
+                              key={area.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedAreaId(area.id);
+                                const areaZones = (data?.zones || []).filter(
+                                  (z) => (z.areaId || 'PA-01') === area.id
+                                );
+                                if (areaZones.length > 0) {
+                                  setSelectedZoneId(areaZones[0].id);
+                                  setSelectedBayId('AUTO');
+                                  setHomeZoneSelected(true);
+                                }
+                              }}
+                              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-[#0054A6] text-white shadow-xs'
+                                  : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#0054A6]/40'
+                              }`}
+                            >
+                              {isAr && area.nameAr ? area.nameAr : area.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Expandable & Collapsible Interactive Parking Map */}
+                    <ParkingMapLocator
+                      compact
+                      collapsible
+                      showBookingBar={homeZoneSelected}
+                      onClearSelection={() => setHomeZoneSelected(false)}
+                      zones={filteredZones}
+                      spaces={data.spaces}
+                      selectedZoneId={selectedZoneId}
+                      selectedBayId={selectedBayId}
+                      activeVehicle={activeSelectedVehicle}
+                      isAr={isAr}
+                      onSelectRecommendation={(zId, bId) => {
+                        setSelectedZoneId(zId);
+                        setSelectedBayId(bId);
+                        setHomeZoneSelected(true);
+                      }}
+                      onConfirmToBook={(zId, bId) => {
+                        if (!data.vehicles || data.vehicles.length === 0) {
+                          setToast({
+                            kind: 'error',
+                            text: isAr
+                              ? 'يرجى إضافة مركبة واحدة على الأقل في ملفك أولاً'
+                              : 'Please add at least one vehicle to your profile first.',
+                          });
+                          setActiveTab('vehicles');
+                          return;
+                        }
+                        setSelectedZoneId(zId);
+                        setSelectedBayId(bId);
+                        setActiveTab('book');
+                      }}
+                    />
+
+                    {/* Streamlined Nearby Parking Spots Carousel */}
+                    <section className="space-y-2.5 pt-0.5">
+                      <div className="flex items-center justify-between px-0.5">
+                        <h2 className="text-[14px] font-bold text-slate-900 dark:text-white tracking-tight">
+                          {isAr ? 'المناطق القريبة' : 'Nearby Parking'}
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('book')}
+                          className="text-xs font-semibold text-[#0054A6] dark:text-sky-400 hover:underline flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <span>{isAr ? 'عرض الكل' : 'See All'}</span>
+                          <ChevronRight className={`w-3.5 h-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                        </button>
+                      </div>
+
+                      <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x snap-mandatory no-scrollbar">
+                        {filteredZones.map((zone) => {
+                          const zSpaces = data.spaces.filter((s) => s.zoneId === zone.id);
+                          const freeCount = zSpaces.filter(
+                            (s) => s.status === 'free' && s.type !== 'Restricted'
+                          ).length;
+                          const thumb = ZONE_THUMBNAILS[zone.id] || ZONE_THUMBNAILS.PZ_A1;
+                          const distM = haversineMeters({ lat: 24.4948, lng: 54.3602 }, getZoneCoords(zone));
+                          const etaMin = Math.max(2, Math.round(distM / 420));
+                          const distLabel = formatDistance(distM, isAr);
+                          const isFav = favoriteZones.includes(zone.id);
+                          return (
+                            <div
+                              key={zone.id}
+                              onClick={() => {
+                                setSelectedZoneId(zone.id);
+                                setSelectedBayId('AUTO');
+                                setActiveTab('book');
+                              }}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedZoneId(zone.id);
+                                  setSelectedBayId('AUTO');
+                                  setActiveTab('book');
+                                }
+                              }}
+                              className="snap-start shrink-0 w-[220px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-[#0054A6]/50 p-2 text-start transition-colors cursor-pointer group"
+                            >
+                              <div className="relative h-26 w-full rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <img
+                                  src={thumb}
+                                  alt={zone.name}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  referrerPolicy="no-referrer"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setFavoriteZones((prev) =>
+                                      prev.includes(zone.id)
+                                        ? prev.filter((id) => id !== zone.id)
+                                        : [...prev, zone.id]
+                                    );
+                                  }}
+                                  aria-label={isAr ? 'إضافة للمفضلة' : 'Favorite zone'}
+                                  className="absolute top-2 end-2 w-7 h-7 rounded-full bg-white/92 dark:bg-slate-900/90 text-slate-600 flex items-center justify-center shadow-xs cursor-pointer"
+                                >
+                                  <Heart
+                                    className={`w-3.5 h-3.5 ${
+                                      isFav ? 'fill-rose-500 text-rose-500' : 'text-slate-400'
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+
+                              <div className="px-1 pt-2.5 pb-1 space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[12px] font-bold text-slate-900 dark:text-white truncate">
+                                    {zone.name}
+                                  </span>
+                                  <span className="text-[11.5px] font-mono font-bold text-[#0054A6] dark:text-sky-400 shrink-0 tabular-nums">
+                                    {zone.tariffPeakAed} AED/h
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                  <span className="flex items-center gap-1 truncate">
+                                    <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                    <span>
+                                      {distLabel} · {etaMin} {isAr ? 'د' : 'min'}
+                                    </span>
+                                  </span>
+                                  <span className="flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                                    <NavVehicleIcon className="w-3.5 h-3.5" />
+                                    <span>
+                                      {freeCount}/{zSpaces.length}
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  </div>
+
+                  {/* Secondary Column: Compact Wallet Summary · Quick Actions · Services & Manage */}
+                  <div className="lg:col-span-5 xl:col-span-4 space-y-4 min-w-0 lg:sticky lg:top-20">
+                    {/* Compact Smart Wallet Card (replaces oversized faux card) */}
+                    <section className="relative overflow-hidden rounded-[22px] bg-[#0B2239] dark:bg-[#0F1F35] text-white p-4 ring-1 ring-inset ring-white/10 shadow-[0_14px_30px_-10px_rgba(11,34,57,0.34)]">
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-14 -end-14 w-36 h-36 rounded-full bg-sky-400/12 blur-2xl"
+                      />
+
+                      <div className="relative space-y-3.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon3DWallet className="w-11 h-11 shrink-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.22)]" />
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-medium text-sky-100/85">
+                                {isAr ? 'رصيد محفظة بارك باي' : 'ParkPay Balance'}
+                              </div>
+                              <div className="text-xl font-extrabold font-mono tabular-nums tracking-tight leading-tight mt-0.5">
+                                {data.driver.walletBalanceAed.toFixed(2)}{' '}
+                                <span className="text-xs font-bold text-sky-200">AED</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-end leading-tight shrink-0">
+                            <div className="text-[10.5px] font-medium text-sky-100/80">
+                              {isAr ? 'المركبة الحالية' : 'Active Plate'}
+                            </div>
+                            <div className="text-xs font-mono font-extrabold text-white mt-0.5">
+                              {selectedPlate}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-white/15 flex items-center justify-between gap-2">
+                          <div className="text-[11px] text-sky-100/90 font-medium tabular-nums truncate">
+                            {activeParkingSessions.length} {isAr ? 'نشط' : 'active'} ·{' '}
+                            {myActivePermits.length} {isAr ? 'تصاريح' : 'permits'}
+                            {myUnpaidCases.length > 0 && (
+                              <>
+                                {' '}
+                                ·{' '}
+                                <span className="text-rose-200 font-bold">
+                                  {myUnpaidCases.length} {isAr ? 'مخالفات' : 'fines'}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.95 }}
+                              disabled={busy}
+                              onClick={() => handleWalletTopUp(50)}
+                              className="min-h-[36px] px-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Wallet className="w-3.5 h-3.5 text-sky-200" />
+                              <span className="tabular-nums">{isAr ? '+50' : '+50 AED'}</span>
+                            </motion.button>
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.95 }}
+                              onClick={() => setActiveTab('book')}
+                              className="min-h-[36px] px-3 rounded-xl bg-white hover:bg-sky-50 text-[#0B2239] text-[11.5px] font-extrabold inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                            >
+                              <Clock className="w-3.5 h-3.5 text-[#0054A6]" />
+                              <span>{isAr ? 'احجز' : 'Quick Park'}</span>
+                            </motion.button>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Compact Quick Actions Hub (Find My Car · Family · Roadside · Permits · Cases · Hamad AI) */}
+                    <CustomerSmartDock
+                      isAr={isAr}
+                      savedCar={savedCarPin}
+                      activePermitsCount={myActivePermits.length}
+                      activeRoadside={activeRoadsideReq}
+                      onOpenSheet={(sheet) => setActiveCustomerSheet(sheet)}
+                      onOpenAi={() => setShowAiAgent(true)}
+                    />
+
+                    {/* Deduplicated Services & Manage Grouped List */}
+                    <SmartServicesAndManageSection
+                      compact
+                      data={data}
+                      isAr={isAr}
+                      onFindAvailableParking={() => {
+                        const bestZone =
+                          filteredZones.find((z) =>
+                            data.spaces.some(
+                              (s) => s.zoneId === z.id && s.status === 'free' && s.type !== 'Restricted'
+                            )
+                          ) || filteredZones[0];
+                        if (bestZone) {
+                          setSelectedZoneId(bestZone.id);
+                          setSelectedBayId('AUTO');
+                        }
+                        setActiveTab('book');
+                      }}
+                      onOpenAiAssistant={() => setShowAiAgent(true)}
+                      onOpenPermitsModal={() => setShowPermitsModal(true)}
+                      onRefreshState={(next) => {
+                        if (next) setData(next);
+                        else loadDriverData(activeDriverId);
+                      }}
+                      onToast={setToast}
+                    />
                   </div>
                 </div>
               </motion.div>
@@ -3835,36 +3930,23 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 </div>
 
-                {/* Bank-Style ParkPay Digital Wallet Card */}
-                <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#0A2520] via-[#0F3D31] to-[#0B1829] text-white p-5 shadow-lg border border-emerald-400/20 space-y-4">
-                  <div className="pointer-events-none absolute -top-14 -end-14 w-44 h-44 rounded-full bg-emerald-400/15 blur-2xl" />
-                  <div className="relative flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-7 rounded-md bg-gradient-to-br from-amber-200 via-amber-400 to-yellow-600 border border-amber-200/70 shadow-inner relative overflow-hidden shrink-0">
-                        <div className="absolute inset-x-0 top-1/2 h-px bg-amber-900/30" />
-                        <div className="absolute inset-y-0 left-1/3 w-px bg-amber-900/30" />
-                        <div className="absolute inset-y-0 right-1/3 w-px bg-amber-900/30" />
-                      </div>
+                {/* Sleek ParkPay Digital Wallet Summary (replaces oversized faux EMV card) */}
+                <div className="relative overflow-hidden rounded-[24px] bg-[#0B2239] dark:bg-[#0F1F35] text-white p-5 ring-1 ring-inset ring-white/10 shadow-[0_14px_30px_-10px_rgba(11,34,57,0.34)] space-y-4">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-16 -end-16 w-44 h-44 rounded-full bg-sky-400/12 blur-2xl"
+                  />
+                  <div className="relative flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Icon3DWallet className="w-12 h-12 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.24)]" />
                       <div>
-                        <div className="text-[10px] uppercase tracking-[0.18em] text-emerald-300 font-bold">
-                          {isAr ? 'محفظة بارك باي البنكية' : 'PARKPAY UAE WALLET'}
+                        <div className="text-[11px] font-medium text-sky-100/85">
+                          {isAr ? 'رصيد محفظة بارك باي' : 'ParkPay Wallet Balance'}
                         </div>
-                        <div className="font-mono text-xs tracking-widest text-white/80">
-                          •••• •••• •••• {String(data.driver.id || '8841').slice(-4)}
+                        <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-white mt-0.5 leading-tight">
+                          {data.driver.walletBalanceAed.toFixed(2)}{' '}
+                          <span className="text-xs font-bold text-sky-200">AED</span>
                         </div>
-                      </div>
-                    </div>
-                    <CreditCard className="w-5 h-5 text-emerald-300/90" />
-                  </div>
-
-                  <div className="relative flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                      <div className="text-[10px] uppercase tracking-wider text-emerald-200/75">
-                        {isAr ? 'الرصيد المتاح' : 'Available Balance'}
-                      </div>
-                      <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-white mt-0.5">
-                        {data.driver.walletBalanceAed.toFixed(2)}{' '}
-                        <span className="text-xs font-bold text-emerald-300">AED</span>
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -3874,28 +3956,11 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           type="button"
                           disabled={busy}
                           onClick={() => handleWalletTopUp(amt)}
-                          className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-emerald-500 hover:text-slate-950 border border-white/20 text-white text-xs font-mono font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                          className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-white hover:text-[#0B2239] border border-white/25 text-white text-xs font-mono font-bold cursor-pointer disabled:opacity-50 transition-colors"
                         >
                           +{amt}
                         </button>
                       ))}
-                    </div>
-                  </div>
-
-                  <div className="relative pt-3 border-t border-white/12 flex items-center justify-between text-[11px]">
-                    <div>
-                      <div className="text-[9px] uppercase tracking-wider text-white/55">
-                        {isAr ? 'حامل البطاقة' : 'Card Holder'}
-                      </div>
-                      <div className="font-bold tracking-wide text-white">
-                        {(isAr ? data.driver.fullNameAr : data.driver.fullName).toUpperCase()}
-                      </div>
-                    </div>
-                    <div className="text-end">
-                      <div className="text-[9px] uppercase tracking-wider text-white/55">
-                        {isAr ? 'صالحة حتى' : 'Valid Thru'}
-                      </div>
-                      <div className="font-mono font-bold text-white/90">12/29</div>
                     </div>
                   </div>
                 </div>
@@ -4123,7 +4188,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
-            className="fixed bottom-16 lg:bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 px-4 py-2 shadow-lg"
+            className="fixed bottom-[88px] lg:bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 px-4 py-2 shadow-lg"
           >
             <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -4156,10 +4221,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         )}
       </AnimatePresence>
 
-      {/* Native Floating Glass Bottom Footer with 3D Icons & Spring Active Pill */}
+      {/* Native Floating Glass Bottom Navigation with Vibrant 3D Icons (Fixed) */}
       <nav
         aria-label="Customer App Navigation"
-        className="lg:hidden fixed bottom-3 inset-x-3 z-40 h-[68px] rounded-[24px] bg-white/94 dark:bg-[#0D1628]/94 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/70 shadow-[0_12px_36px_rgba(11,34,57,0.16)] grid grid-cols-5 items-center px-1.5"
+        className="lg:hidden fixed bottom-3 inset-x-3 z-40 h-[72px] rounded-[24px] bg-white/95 dark:bg-[#0D1628]/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/70 shadow-[0_12px_36px_rgba(11,34,57,0.16)] grid grid-cols-5 items-center px-1.5"
       >
         {navTabs.map((tab) => {
           const Icon = tab.icon;
@@ -4168,31 +4233,33 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
             <motion.button
               key={tab.id}
               type="button"
-              whileTap={{ scale: 0.9 }}
+              whileTap={{ scale: 0.92 }}
               onClick={() => setActiveTab(tab.id)}
-              className={`relative h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${active ? 'text-white' : 'text-slate-500 dark:text-slate-400'
+              className={`relative h-[58px] rounded-2xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${active
+                ? 'text-[#0054A6] dark:text-sky-300'
+                : 'text-slate-500 dark:text-slate-400'
                 }`}
             >
               {active && (
                 <motion.span
                   layoutId="customer-bottom-nav-pill"
                   transition={{ type: 'spring', stiffness: 440, damping: 32 }}
-                  className="absolute inset-0 rounded-2xl bg-gradient-to-br from-[#0B2239] via-[#0054A6] to-[#0284C7] shadow-md shadow-[#0054A6]/30"
+                  className="absolute inset-0 rounded-2xl bg-[#EBF4FF] dark:bg-sky-500/18 ring-1 ring-[#0054A6]/20 dark:ring-sky-400/25 shadow-2xs"
                 />
               )}
               <motion.div
-                animate={{ scale: active ? 1.06 : 1 }}
+                animate={{ scale: active ? 1.1 : 0.96, y: active ? -1 : 0 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 24 }}
                 className="relative z-10"
               >
-                <Icon className={`w-5 h-5 ${active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} />
+                <Icon className={`w-7 h-7 ${active ? 'drop-shadow-[0_4px_8px_rgba(0,84,166,0.28)]' : 'opacity-80'}`} />
                 {tab.badge && (
-                  <span className="absolute -top-1.5 -end-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[9px] font-bold flex items-center justify-center ring-2 ring-white dark:ring-[#0D1628]">
+                  <span className="absolute -top-1 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[9px] font-bold flex items-center justify-center ring-2 ring-white dark:ring-[#0D1628]">
                     {tab.badge}
                   </span>
                 )}
               </motion.div>
-              <span className={`relative z-10 text-[10px] tracking-tight whitespace-nowrap ${active ? 'font-extrabold' : 'font-semibold'}`}>
+              <span className={`relative z-10 text-[10px] leading-none tracking-tight whitespace-nowrap ${active ? 'font-extrabold' : 'font-semibold'}`}>
                 {tab.label}
               </span>
             </motion.button>
@@ -4576,7 +4643,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </button>
                 </div>
 
-                {/* Quick Navigation inside Drawer */}
+                {/* Drawer Navigation with 3D Icons */}
                 <div className="space-y-1">
                   {navTabs.map((t) => {
                     const Icon = t.icon;
@@ -4589,13 +4656,13 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           setShowLeftDrawer(false);
                           setActiveTab(t.id);
                         }}
-                        className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-start flex items-center justify-between cursor-pointer ${active
-                          ? 'bg-[#E8F2FC] dark:bg-emerald-950/40 text-[#0054A6]'
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-start flex items-center justify-between cursor-pointer transition-colors ${active
+                          ? 'bg-[#EBF4FF] dark:bg-sky-500/18 text-[#0054A6] dark:text-sky-300 ring-1 ring-[#0054A6]/18'
                           : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                       >
-                        <span className="flex items-center gap-3">
-                          <Icon active={active} className="w-4 h-4" />
+                        <span className="flex items-center gap-2.5">
+                          <Icon className="w-6.5 h-6.5 shrink-0" />
                           <span>{t.label}</span>
                         </span>
                         {t.badge && (
@@ -4608,29 +4675,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   })}
                 </div>
 
-                {/* Language Switch & Replay Intro inside Left Menu Drawer */}
-                <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <div className="text-xs font-bold text-slate-500">
-                    {isAr ? 'اللغة والتجربة' : 'Language & Intro'}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F3F6FA] dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700">
-                    <button
-                      type="button"
-                      onClick={() => setLang('en')}
-                      className={`py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${!isAr ? 'bg-[#0054A6] text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                    >
-                      English
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLang('ar')}
-                      className={`py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${isAr ? 'bg-[#0054A6] text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                    >
-                      العربية
-                    </button>
-                  </div>
+                {/* Replay Intro Walkthrough inside Left Menu Drawer (duplicate language toggle removed) */}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => {
@@ -5083,10 +5129,9 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
           onClick={() => setShowAiAgent(true)}
           aria-label={isAr ? 'افتح المساعد الذكي' : 'Open Smart AI Assistant'}
           title={isAr ? 'المساعد الذكي للمواقف' : 'Smart Parking AI Assistant'}
-          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-gradient-to-r from-[#0B3C6D] via-[#0054A6] to-[#0EA5E9] hover:brightness-105 text-white border border-white/35 shadow-[0_14px_34px_rgba(0,84,166,0.34)] transition-all cursor-pointer"
+          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-[#0B2239]/95 hover:bg-[#0054A6] dark:bg-white dark:hover:bg-slate-100 text-white dark:text-[#0B2239] backdrop-blur-md ring-1 ring-inset ring-white/15 dark:ring-slate-900/10 shadow-[0_14px_30px_-8px_rgba(11,34,57,0.4)] transition-colors cursor-pointer"
         >
           <span className="relative flex items-center justify-center">
-            <span className="absolute inset-0 rounded-full bg-sky-300/40 animate-ping" />
             <Icon3DAiSparkOrb className="relative w-10 h-10 drop-shadow-md" />
           </span>
           <span className="flex flex-col items-start text-start leading-tight">

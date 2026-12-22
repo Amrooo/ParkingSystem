@@ -23,6 +23,12 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  Icon3DCaseCenter,
+  Icon3DReportAlert,
+  Icon3DTicketPass,
+  Icon3DTollShield,
+} from './Customer3DIcons';
 import type {
   DriverBootstrapPayload,
   DriverReceipt,
@@ -107,6 +113,7 @@ export function MiniUaePlateBadge({ plate }: { plate: string | null | undefined 
 interface SmartServicesAndManageProps {
   data: DriverBootstrapPayload;
   isAr: boolean;
+  compact?: boolean;
   onFindAvailableParking: () => void;
   onOpenAiAssistant: () => void;
   onOpenPermitsModal: () => void;
@@ -117,6 +124,7 @@ interface SmartServicesAndManageProps {
 export function SmartServicesAndManageSection({
   data,
   isAr,
+  compact = false,
   onFindAvailableParking,
   onOpenAiAssistant,
   onOpenPermitsModal,
@@ -251,6 +259,106 @@ export function SmartServicesAndManageSection({
 
   return (
     <>
+      {compact ? (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight">
+              {isAr ? 'الإدارة والخدمات' : 'Services & Manage'}
+            </h2>
+          </div>
+
+          <div className="rounded-2xl bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+            <button
+              type="button"
+              onClick={onOpenPermitsModal}
+              className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-start hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon3DTicketPass className="w-9 h-9 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
+                    {isAr ? 'التصاريح والاشتراكات' : 'Permits & Subscriptions'}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                    {activePermitsCount > 0
+                      ? isAr
+                        ? `${activePermitsCount} تصريح ساري`
+                        : `${activePermitsCount} active permit`
+                      : isAr
+                        ? 'سكني · شهري · سنوي'
+                        : 'Residential & term passes'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTollModalOpen(true)}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-start hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon3DTollShield className="w-9 h-9 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
+                    {isAr ? 'إعفاءات التعرفة والمواقف' : 'Toll Exemptions'}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                    {exemptions.length > 0
+                      ? isAr
+                        ? `${exemptions.length} إعفاء مفعّل`
+                        : `${exemptions.length} active exemption`
+                      : isAr
+                        ? 'مركبات كهربائية · أصحاب همم'
+                        : 'EV · POD · Senior Citizen'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setReportModalOpen(true)}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-start hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon3DReportAlert className="w-9 h-9 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
+                    {isAr ? 'الإبلاغ عن وقوف مخالف' : 'Report Illegal Parking'}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                    {isAr ? 'إرسال مباشر لغرفة العمليات' : 'Send directly to Operations'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSupportModalOpen(true)}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-start hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon3DCaseCenter className="w-9 h-9 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
+                    {isAr ? 'مركز الدعم والمساعدة' : 'Support Centre'}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                    {isAr ? 'فتح تذكرة متابعة' : 'Open a support ticket'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+        </section>
+      ) : (
+      <>
       {/* Smart Services — 2x2 Soft-Tinted Animated Grid */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-0.5">
@@ -410,6 +518,8 @@ export function SmartServicesAndManageSection({
           </motion.button>
         </div>
       </section>
+      </>
+      )}
 
       {/* Bottom Sheet: Report Illegal Parking (Live Synced to Operations!) */}
       <AnimatePresence>

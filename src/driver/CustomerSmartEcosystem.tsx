@@ -105,7 +105,7 @@ export function CustomerSmartDock({
     label: string;
     sub: string;
     icon: React.ComponentType<{ className?: string }>;
-    badge?: string;
+    highlight?: 'live' | 'saved';
     onClick: () => void;
   }> = [
     {
@@ -117,58 +117,56 @@ export function CustomerSmartDock({
           ? 'احفظ موقع الموقف'
           : 'Pin bay & floor',
       icon: Icon3DFindCar,
-      badge: savedCar ? (isAr ? 'محفوظ' : 'Pinned') : undefined,
+      highlight: savedCar ? 'saved' : undefined,
       onClick: () => onOpenSheet('save_car'),
     },
     {
       id: 'family',
       label: isAr ? 'عائلتي والأمان' : 'My Family',
-      sub: isAr ? 'نطاق الأمان والحيوانات' : 'Safety Zone & Pet',
+      sub: isAr ? 'نطاق الأمان' : 'Safety zone',
       icon: Icon3DMyFamily,
-      badge: '1 km',
       onClick: () => onOpenSheet('family'),
     },
     {
       id: 'roadside',
-      label: isAr ? 'مساعدة الطريق' : 'Roadside & Tow',
+      label: isAr ? 'مساعدة الطريق' : 'Roadside',
       sub: activeRoadside
         ? isAr
           ? `في الطريق · ${activeRoadside.etaMin} د`
-          : `En Route · ${activeRoadside.etaMin}m`
+          : `ETA ${activeRoadside.etaMin} min`
         : isAr
-          ? 'سحب · بطارية · إطار'
-          : 'Tow · Battery · Tire',
+          ? 'سحب وبطارية'
+          : 'Tow & battery',
       icon: Icon3DRoadsideTow,
-      badge: activeRoadside ? (isAr ? 'مباشر' : 'LIVE') : isAr ? 'جديد' : 'NEW',
+      highlight: activeRoadside ? 'live' : undefined,
       onClick: () => onOpenSheet('roadside'),
     },
     {
       id: 'permits',
-      label: isAr ? 'التصاريح الذكية' : 'Smart Permits',
+      label: isAr ? 'التصاريح' : 'Permits',
       sub:
         activePermitsCount > 0
           ? isAr
-            ? `${activePermitsCount} تصريح ساري`
-            : `${activePermitsCount} active pass`
+            ? `${activePermitsCount} ساري`
+            : `${activePermitsCount} active`
           : isAr
-            ? 'سكني · أصحاب همم · زائر'
-            : 'Resident · POD · Visitor',
+            ? 'سكني وزائر'
+            : 'Resident & POD',
       icon: Icon3DSmartPermit,
       onClick: () => onOpenSheet('permits'),
     },
     {
       id: 'cases',
-      label: isAr ? 'خدمة المتعاملين' : 'Case Center',
-      sub: isAr ? 'استفسار · شكوى · استرداد' : 'Track & Support SLA',
+      label: isAr ? 'الطلبات والدعم' : 'Case Center',
+      sub: isAr ? 'متابعة البلاغات' : 'Track requests',
       icon: Icon3DCaseCenter,
       onClick: () => onOpenSheet('cases'),
     },
     {
       id: 'ai',
-      label: isAr ? 'اسأل حمد الذكي' : 'Ask Hamad AI',
-      sub: isAr ? 'مساعد المواقف الفوري' : 'Instant AI Concierge',
+      label: isAr ? 'حمد الذكي' : 'Hamad AI',
+      sub: isAr ? 'مساعد فوري' : 'Smart concierge',
       icon: Icon3DAskHamadAi,
-      badge: 'AI',
       onClick: onOpenAi,
     },
   ];
@@ -176,50 +174,47 @@ export function CustomerSmartDock({
   return (
     <section className="space-y-2.5">
       <div className="flex items-center justify-between px-0.5">
-        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          {isAr ? 'خدمات ساعد الذكية للمتعاملين' : 'SAAED Smart Ecosystem'}
+        <h2 className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight">
+          {isAr ? 'الخدمات السريعة' : 'Quick Actions'}
         </h2>
-        <span className="text-[10.5px] font-bold text-[#0054A6] dark:text-sky-400">
-          {isAr ? 'تجربة متكاملة' : 'All-in-One'}
-        </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 gap-2">
         {items.map((item, idx) => {
           const Icon = item.icon;
           return (
             <motion.button
               key={item.id}
               type="button"
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.035, type: 'spring', stiffness: 360, damping: 28 }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.96 }}
+              transition={{ delay: idx * 0.025, duration: 0.22 }}
+              whileTap={{ scale: 0.97 }}
               onClick={item.onClick}
-              className="group relative overflow-hidden rounded-2xl bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-3 text-start shadow-[0_3px_14px_rgba(11,34,57,0.05)] hover:shadow-[0_10px_26px_rgba(0,84,166,0.14)] hover:border-[#0054A6]/35 transition-all cursor-pointer"
+              className={`group flex items-center gap-2.5 rounded-2xl bg-white dark:bg-slate-900/95 border px-3 py-2.5 text-start transition-colors cursor-pointer min-h-[58px] ${
+                item.highlight === 'live'
+                  ? 'border-amber-300 dark:border-amber-700/70 hover:border-amber-400'
+                  : item.highlight === 'saved'
+                    ? 'border-[#0054A6]/35 dark:border-sky-500/40 hover:border-[#0054A6]/60'
+                    : 'border-slate-200/80 dark:border-slate-800 hover:border-[#0054A6]/40'
+              }`}
             >
-              <div className="flex items-start justify-between gap-2 mb-2">
-                <Icon className="w-11 h-11 drop-shadow-[0_6px_12px_rgba(0,84,166,0.22)] group-hover:scale-105 transition-transform shrink-0" />
-                {item.badge && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold tracking-wide ${
-                      item.badge === 'LIVE' || item.badge === 'مباشر'
-                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/40 animate-pulse'
-                        : item.badge === 'AI'
-                          ? 'bg-sky-500/15 text-[#0054A6] dark:text-sky-300'
-                          : 'bg-[#0054A6]/10 text-[#0054A6] dark:text-sky-300'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </div>
-              <div className="text-[13px] font-extrabold text-[#0B2239] dark:text-white leading-tight truncate">
-                {item.label}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {item.sub}
+              <Icon className="w-9 h-9 group-hover:scale-105 transition-transform shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="text-[12.5px] font-bold text-[#0B2239] dark:text-white leading-tight truncate">
+                  {item.label}
+                </div>
+                <div
+                  className={`text-[10.5px] mt-0.5 truncate tabular-nums ${
+                    item.highlight === 'live'
+                      ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                      : item.highlight === 'saved'
+                        ? 'text-[#0054A6] dark:text-sky-300 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {item.sub}
+                </div>
               </div>
             </motion.button>
           );
@@ -440,12 +435,12 @@ export function CustomerEcosystemSheets({
             className="w-full sm:max-w-lg max-h-[90dvh] rounded-t-[28px] sm:rounded-[28px] bg-white dark:bg-[#0D1526] border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col"
           >
             {/* Mobile Drag Handle */}
-            <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7]">
-              <span className="w-10 h-1 rounded-full bg-white/35" />
+            <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-[#0B2239]">
+              <span className="w-10 h-1 rounded-full bg-white/30" />
             </div>
 
             {/* Unified SAAED Sheet Header */}
-            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] text-white flex items-center justify-between gap-3 shrink-0">
+            <div className="px-5 py-3.5 bg-[#0B2239] text-white flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <h3 className="text-[15px] font-extrabold tracking-tight truncate">
                   {openSheet === 'family' && (isAr ? 'عائلتي ونطاق الأمان الذكي' : 'My Family & Safety Zone')}
@@ -506,7 +501,7 @@ export function CustomerEcosystemSheets({
                   </div>
 
                   {/* Animated Family Safety Zone Radar Card */}
-                  <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0B2239] via-[#0F3559] to-[#0054A6] text-white p-4 space-y-3">
+                  <div className="relative overflow-hidden rounded-2xl bg-[#0B2239] ring-1 ring-inset ring-white/10 text-white p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
                         <Radio className="w-4 h-4 text-sky-300 animate-pulse" />
@@ -694,7 +689,7 @@ export function CustomerEcosystemSheets({
                     </div>
                     <button
                       type="submit"
-                      className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-[#0054A6] to-[#0284C7] hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                      className="w-full min-h-[46px] rounded-[14px] bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold inline-flex items-center justify-center gap-2 ring-1 ring-inset ring-white/15 shadow-[0_8px_18px_-6px_rgba(0,84,166,0.4)] active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <MapPin className="w-4 h-4" />
                       <span>{isAr ? `حفظ موقع المركبة (${selectedPlate})` : `Pin Car Location (${selectedPlate})`}</span>
@@ -843,7 +838,7 @@ export function CustomerEcosystemSheets({
                         setPermitAppliedRef(ref);
                         onToast('success', isAr ? `تم التحقق واعتماد تصريح ${selectedPermitKind} (${ref})` : `${selectedPermitKind} Permit verified & approved (${ref})`);
                       }}
-                      className="flex-1 min-h-[44px] rounded-2xl bg-gradient-to-r from-[#0054A6] to-[#0284C7] text-white text-xs font-extrabold cursor-pointer"
+                      className="flex-1 min-h-[44px] rounded-[14px] bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold ring-1 ring-inset ring-white/15 shadow-[0_8px_18px_-6px_rgba(0,84,166,0.4)] active:scale-[0.98] transition-all cursor-pointer"
                     >
                       {isAr ? `تحقق وتقديم (${selectedPlate})` : `Verify & Apply (${selectedPlate})`}
                     </button>
@@ -921,7 +916,7 @@ export function CustomerEcosystemSheets({
                       <button
                         type="submit"
                         disabled={submitting || !caseSubject.trim()}
-                        className="w-full min-h-[44px] rounded-2xl bg-gradient-to-r from-[#0054A6] to-[#0284C7] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                        className="w-full min-h-[44px] rounded-[14px] bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold ring-1 ring-inset ring-white/15 shadow-[0_8px_18px_-6px_rgba(0,84,166,0.4)] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
                       >
                         {submitting ? (isAr ? 'جارٍ الإرسال...' : 'Submitting...') : (isAr ? 'إرسال الطلب وفتح تذكرة' : 'Submit & Generate Case ID')}
                       </button>

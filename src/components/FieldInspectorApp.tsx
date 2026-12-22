@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Clock,
   ExternalLink,
+  FileSearch,
   History,
   LayoutGrid,
   Lock,
@@ -1948,69 +1949,105 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {returnedCases.map((rc) => (
-                      <div
-                        key={rc.id}
-                        className="p-3 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-amber-200/80 dark:border-amber-800/60 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
-                            {rc.id} · {rc.plate}
+                    {returnedCases.map((rc) => {
+                      const rcThumb =
+                        rc.initialObservation?.imageUrl || rc.repeatObservation?.imageUrl || '';
+                      return (
+                        <div
+                          key={rc.id}
+                          className="p-3 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-amber-200/80 dark:border-amber-800/60 space-y-2.5"
+                        >
+                          <div className="flex items-start gap-2.5">
+                            {rcThumb ? (
+                              <img
+                                src={rcThumb}
+                                alt={rc.plate}
+                                className="w-16 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-16 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
+                                <Camera className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-[11px] font-extrabold text-[#0054A6] dark:text-sky-400">
+                                  {rc.id}
+                                </span>
+                                <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300 font-mono">
+                                  {rc.zoneId} / {rc.spaceId}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <UaeLicensePlate plate={rc.plate} size="sm" />
+                                <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                                  {rc.violationType}
+                                </span>
+                              </div>
+                            </div>
                           </div>
-                          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                            {rc.zoneId} / {rc.spaceId}
-                          </span>
-                        </div>
-                        {rc.returnReason && (
-                          <div className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200/60 dark:border-rose-800/60 rounded-lg px-2.5 py-1.5">
-                            <span className="font-bold">
-                              {pickLang(lang, { en: 'Auditor Reason:', ar: 'سبب الإعادة:' })}{' '}
-                            </span>
-                            {rc.returnReason}
+                          {rc.returnReason && (
+                            <div className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200/60 dark:border-rose-800/60 rounded-lg px-2.5 py-1.5">
+                              <span className="font-bold">
+                                {pickLang(lang, { en: 'Auditor Reason:', ar: 'سبب الإعادة:' })}{' '}
+                              </span>
+                              {rc.returnReason}
+                            </div>
+                          )}
+                          <input
+                            type="text"
+                            value={resubmitNotes[rc.id] || ''}
+                            onChange={(e) =>
+                              setResubmitNotes((prev) => ({ ...prev, [rc.id]: e.target.value }))
+                            }
+                            placeholder={pickLang(lang, {
+                              en: 'Add clarification note...',
+                              ar: 'أضف ملاحظة توضيحية...',
+                            })}
+                            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+                          />
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setArchiveSearchPrefill(rc.plate);
+                                setTab('vehicles');
+                              }}
+                              className="min-h-[40px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0054A6] bg-white dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <FileSearch className="w-3.5 h-3.5 text-[#0054A6]" />
+                              <span className="truncate">{pickLang(lang, { en: 'Case', ar: 'الحالة' })}</span>
+                            </button>
+                            <label className="min-h-[40px] px-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#0054A6] bg-slate-50 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1 cursor-pointer">
+                              <Camera className="w-3.5 h-3.5 text-[#0054A6]" />
+                              <span className="truncate">
+                                {resubmitPhotos[rc.id]
+                                  ? pickLang(lang, { en: 'Ready ✓', ar: 'جاهزة ✓' })
+                                  : pickLang(lang, { en: 'Photo', ar: 'صورة' })}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) =>
+                                  handleFileToDataUrl(e.target.files?.[0], (url) =>
+                                    setResubmitPhotos((prev) => ({ ...prev, [rc.id]: url }))
+                                  )
+                                }
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleResubmitReturnedCase(rc.id)}
+                              className="min-h-[40px] px-2 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-[11px] font-extrabold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {pickLang(lang, { en: 'Resubmit', ar: 'إرسال' })}
+                            </button>
                           </div>
-                        )}
-                        <input
-                          type="text"
-                          value={resubmitNotes[rc.id] || ''}
-                          onChange={(e) =>
-                            setResubmitNotes((prev) => ({ ...prev, [rc.id]: e.target.value }))
-                          }
-                          placeholder={pickLang(lang, {
-                            en: 'Add clarification note...',
-                            ar: 'أضف ملاحظة توضيحية...',
-                          })}
-                          className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
-                        />
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="min-h-[40px] px-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#0054A6] bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                            <Camera className="w-3.5 h-3.5 text-[#0054A6]" />
-                            <span className="truncate">
-                              {resubmitPhotos[rc.id]
-                                ? pickLang(lang, { en: 'Photo Ready ✓', ar: 'الصورة جاهزة ✓' })
-                                : pickLang(lang, { en: 'New Photo', ar: 'صورة جديدة' })}
-                            </span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) =>
-                                handleFileToDataUrl(e.target.files?.[0], (url) =>
-                                  setResubmitPhotos((prev) => ({ ...prev, [rc.id]: url }))
-                                )
-                              }
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleResubmitReturnedCase(rc.id)}
-                            className="min-h-[40px] px-3 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            {pickLang(lang, { en: 'Resubmit', ar: 'إعادة إرسال' })}
-                          </button>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -2018,12 +2055,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h1 className="text-lg font-extrabold text-[#0F2942] dark:text-white">
-                    {pickLang(lang, { en: 'Dispatched Field Tasks', ar: 'المهام الميدانية الموجهة' })}
+                    {pickLang(lang, { en: 'Dispatched Vehicle Tasks', ar: 'مهام تفتيش المركبات الموجهة' })}
                   </h1>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {pickLang(lang, {
-                      en: 'Live sync with Operations Center dispatch queue',
-                      ar: 'مزامنة مباشرة مع جدول التوجيه في غرفة العمليات',
+                      en: 'Unified vehicle-case inspection view · Live sync with Operations dispatch queue',
+                      ar: 'نفس تجربة فحص حالات المركبات · مزامنة مباشرة مع توجيه غرفة العمليات',
                     })}
                   </p>
                 </div>
@@ -2045,8 +2082,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
                     {pickLang(lang, {
-                      en: 'Dispatches from Operations appear immediately. You can run proactive plate photo checks anytime.',
-                      ar: 'ستظهر بلاغات غرفة العمليات هنا فور توجيهها. يمكنك إجراء فحص ميداني فوري للوحات في أي وقت.',
+                      en: 'Dispatches from Operations appear immediately. You can inspect any vehicle case directly in Scan or Vehicles.',
+                      ar: 'ستظهر بلاغات غرفة العمليات هنا فور توجيهها. يمكنك فحص أي مركبة مباشرة من الفحص أو المركبات.',
                     })}
                   </p>
                   <button
@@ -2070,49 +2107,156 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                           ? ('arrived' as const)
                           : null;
 
+                  const normTaskPlate = (task.plate || '').replace(/[^A-Z0-9\u0600-\u06FF]/gi, '').toUpperCase();
+                  const linkedCase = normTaskPlate
+                    ? areaCases.find(
+                        (c) =>
+                          c.zoneId === task.zoneId &&
+                          c.plate.replace(/[^A-Z0-9\u0600-\u06FF]/gi, '').toUpperCase() === normTaskPlate
+                      ) ||
+                      areaCases.find(
+                        (c) => c.plate.replace(/[^A-Z0-9\u0600-\u06FF]/gi, '').toUpperCase() === normTaskPlate
+                      )
+                    : undefined;
+                  const linkedFollowUp = normTaskPlate
+                    ? followUps.find(
+                        (fu) =>
+                          fu.status === 'open' &&
+                          fu.plate.replace(/[^A-Z0-9\u0600-\u06FF]/gi, '').toUpperCase() === normTaskPlate
+                      )
+                    : undefined;
+                  const taskThumbUrl =
+                    linkedCase?.initialObservation?.imageUrl ||
+                    linkedCase?.repeatObservation?.imageUrl ||
+                    linkedFollowUp?.initialPhotoUrl ||
+                    '';
+                  const isZeroGraceCase =
+                    linkedCase &&
+                    (linkedCase.violationType === 'Restricted zone' ||
+                      linkedCase.violationType === 'POD misuse' ||
+                      linkedCase.violationType === 'Double parking' ||
+                      linkedCase.violationType === 'EV non-charging');
+                  const followUpCd = linkedFollowUp ? formatGraceCountdown(linkedFollowUp.dueAt, nowMs) : null;
+                  const isTaskGraceActive =
+                    !isZeroGraceCase &&
+                    Boolean(
+                      (followUpCd && followUpCd.remainingSec > 0) ||
+                        (linkedCase &&
+                          ['initial_capture', 'system_recheck_5m'].includes(linkedCase.stage) &&
+                          (linkedCase.graceRemainingSec || 0) > 0)
+                    );
+                  const graceBadgeLabel = followUpCd && followUpCd.remainingSec > 0
+                    ? followUpCd.label
+                    : linkedCase && (linkedCase.graceRemainingSec || 0) > 0
+                      ? `${Math.ceil((linkedCase.graceRemainingSec || 0) / 60)}m`
+                      : '';
+
                   return (
                     <article
                       key={task.id}
-                      className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 space-y-4"
+                      className={`bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border space-y-3.5 shadow-2xs ${
+                        isTaskGraceActive
+                          ? 'border-amber-300/80 dark:border-amber-800/70'
+                          : task.severity === 'high'
+                            ? 'border-rose-200/80 dark:border-rose-900/60'
+                            : 'border-slate-200/80 dark:border-slate-800'
+                      }`}
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="space-y-1 min-w-0 flex-1">
-                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono">
-                            <span className="font-bold text-[#0054A6] dark:text-sky-400">{task.id}</span>
-                            <span aria-hidden="true">·</span>
-                            <span
-                              className={
-                                task.severity === 'high'
-                                  ? 'font-bold text-rose-600 dark:text-rose-400'
-                                  : task.severity === 'medium'
-                                    ? 'font-bold text-amber-600 dark:text-amber-400'
-                                    : 'font-semibold text-slate-600 dark:text-slate-300'
-                              }
-                            >
-                              {task.severity === 'high'
-                                ? pickLang(lang, { en: 'High Priority', ar: 'أولوية عالية' })
-                                : task.severity === 'medium'
-                                  ? pickLang(lang, { en: 'Standard Priority', ar: 'أولوية متوسطة' })
-                                  : pickLang(lang, { en: 'Routine', ar: 'اعتيادي' })}
+                      {/* Unified Vehicle Case Card Header: Evidence Photo + Plate + Case/Task Meta */}
+                      <div className="flex items-start gap-3">
+                        {taskThumbUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => handleJumpToInspectTask(task)}
+                            className="w-20 h-16 sm:w-24 sm:h-[72px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950 shrink-0 cursor-pointer group"
+                            title={pickLang(lang, { en: 'Inspect Vehicle', ar: 'فحص المركبة' })}
+                          >
+                            <img
+                              src={taskThumbUrl}
+                              alt={task.plate || task.id}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleJumpToInspectTask(task)}
+                            className="w-20 h-16 sm:w-24 sm:h-[72px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-[#0054A6] hover:border-[#0054A6] shrink-0 cursor-pointer transition-colors"
+                          >
+                            <Camera className="w-4.5 h-4.5" />
+                            <span className="text-[9.5px] font-bold">
+                              {pickLang(lang, { en: 'Inspect', ar: 'فحص' })}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          </button>
+                        )}
+
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                              <span className="px-1.5 py-0.5 rounded bg-[#0054A6]/10 text-[#0054A6] dark:text-sky-300 font-extrabold">
+                                {task.id}
+                              </span>
+                              {linkedCase && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold">
+                                  {linkedCase.id}
+                                </span>
+                              )}
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${
+                                  task.severity === 'high'
+                                    ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                    : task.severity === 'medium'
+                                      ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {linkedCase
+                                  ? linkedCase.violationType
+                                  : task.severity === 'high'
+                                    ? pickLang(lang, { en: 'High Priority', ar: 'أولوية عالية' })
+                                    : task.severity === 'medium'
+                                      ? pickLang(lang, { en: 'Standard', ar: 'متوسطة' })
+                                      : pickLang(lang, { en: 'Routine', ar: 'اعتيادي' })}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                               {stageLabel(task.stage)}
                             </span>
                           </div>
-                          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                            {isRtl ? task.titleAr : task.title}
-                          </h2>
-                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white truncate">
+                              {isRtl ? task.titleAr : task.title}
+                            </h2>
+                            {task.plate && <UaeLicensePlate plate={task.plate} size="sm" />}
+                          </div>
+
+                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
                             {isRtl ? task.descriptionAr : task.description}
                           </p>
                         </div>
-
-                        {task.plate && <UaeLicensePlate plate={task.plate} size="sm" />}
                       </div>
 
+                      {/* Live Grace Lock Banner (Mirrors Admin/Ops & Vehicles Case Experience) */}
+                      {isTaskGraceActive && (
+                        <div className="px-3 py-2 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                            <span>
+                              {pickLang(lang, {
+                                en: 'Grace period active — wait until timer expires before enforcement',
+                                ar: 'مهلة السماح نشطة — انتظر انتهاء المهلة قبل اتخاذ إجراء مخالفة',
+                              })}
+                            </span>
+                          </span>
+                          <span className="font-mono tabular-nums text-amber-700 dark:text-amber-300 shrink-0">
+                            {graceBadgeLabel}
+                          </span>
+                        </div>
+                      )}
+
                       {/* Location & Quick Navigation Bar */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
                           <MapPin className="w-4 h-4 text-[#0054A6] shrink-0" />
                           <span>
@@ -2121,14 +2265,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                         </span>
 
                         <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => handleJumpToInspectTask(task)}
-                            className="inline-flex items-center gap-1 text-[#0054A6] dark:text-sky-400 font-bold hover:underline cursor-pointer"
-                          >
-                            <ScanLine className="w-3.5 h-3.5" />
-                            <span>{pickLang(lang, { en: 'Inspect Plate', ar: 'فحص اللوحة' })}</span>
-                          </button>
+                          {task.plate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setArchiveSearchPrefill(task.plate || '');
+                                setTab('vehicles');
+                              }}
+                              className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-bold hover:text-[#0054A6] hover:underline cursor-pointer"
+                            >
+                              <FileSearch className="w-3.5 h-3.5" />
+                              <span>{pickLang(lang, { en: 'Full Case', ar: 'ملف الحالة' })}</span>
+                            </button>
+                          )}
                           <a
                             href={buildGoogleMapsDirectionsUrl(task.lat, task.lng)}
                             target="_blank"
@@ -2165,38 +2314,50 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                         })}
                       </div>
 
-                      {/* Clear Primary Next-Step CTA + Close Action */}
-                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      {/* Unified Actions: Inspect Vehicle (Same as Vehicle Cases) + Dispatch Progress + Close */}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToInspectTask(task)}
+                          className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-xs"
+                        >
+                          <ScanLine className="w-4 h-4" />
+                          <span>{pickLang(lang, { en: 'Inspect Vehicle', ar: 'فحص المركبة' })}</span>
+                        </button>
                         {nextStage && (
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => handleAdvanceStage(task.id, nextStage)}
-                            className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            className="min-h-[44px] px-3.5 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-[#0054A6] dark:text-sky-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                           >
                             {nextStage === 'accepted'
-                              ? pickLang(lang, { en: 'Accept Task', ar: 'قبول المهمة' })
+                              ? pickLang(lang, { en: 'Accept', ar: 'قبول' })
                               : nextStage === 'en_route'
-                                ? pickLang(lang, { en: 'Start En Route', ar: 'الانطلاق للموقع' })
-                                : pickLang(lang, { en: 'Confirm Arrival on Site', ar: 'تأكيد الوصول للموقع' })}
+                                ? pickLang(lang, { en: 'En Route', ar: 'انطلاق' })
+                                : pickLang(lang, { en: 'Arrived', ar: 'وصول' })}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setClosingTask(task);
-                            setCloseOutcome('resolved');
-                            setCloseNote('');
-                            setClosePhoto('');
-                          }}
-                          className={`min-h-[44px] px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${nextStage
-                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-600 hover:text-white'
-                            : 'flex-1 bg-emerald-600 hover:bg-emerald-700 text-white'
-                            }`}
-                        >
-                          {pickLang(lang, { en: 'Close Task with Photo', ar: 'إغلاق المهمة بصورة' })}
-                        </button>
+                        {isTaskGraceActive ? (
+                          <span className="min-h-[44px] px-3.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{pickLang(lang, { en: 'Waiting Grace', ar: 'انتظار المهلة' })}</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setClosingTask(task);
+                              setCloseOutcome('resolved');
+                              setCloseNote('');
+                              setClosePhoto('');
+                            }}
+                            className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-600 hover:text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            {pickLang(lang, { en: 'Close with Photo', ar: 'إغلاق بصورة' })}
+                          </button>
+                        )}
                       </div>
                     </article>
                   );

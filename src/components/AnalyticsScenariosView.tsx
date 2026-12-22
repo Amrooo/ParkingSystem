@@ -11,27 +11,32 @@ import type { ParkingHubState, ScenarioInput, ScenarioResult, UserRole } from '.
 import { TRANSLATIONS, pickLang, type Language } from '../i18n/translations';
 import { VehiclesRegistryGrid } from './VehiclesRegistryGrid';
 import { CityIntelligenceSection } from './CityIntelligenceSection';
+import { FleetResourceManager } from './FleetResourceManager';
 import { exportDashboardToExcel } from '../utils/exportExcel';
 import { authFetch } from '../utils/authClient';
 
 interface AnalyticsScenariosViewProps {
   state: ParkingHubState;
+  fullState?: ParkingHubState;
   lang?: Language;
   userRole?: UserRole;
   onOpenCreateArea?: () => void;
   onAssignZoneEntity?: (zoneId: string, entityId: string) => Promise<void>;
   onDeleteZone?: (zoneId: string) => Promise<void>;
   onFocusZoneInTwin?: (zoneId: string) => void;
+  onRefreshState?: () => Promise<void> | void;
 }
 
 export function AnalyticsScenariosView({
   state,
+  fullState,
   lang = 'en',
   userRole,
   onOpenCreateArea,
   onAssignZoneEntity,
   onDeleteZone,
   onFocusZoneInTwin,
+  onRefreshState,
 }: AnalyticsScenariosViewProps) {
   const t = TRANSLATIONS[lang];
   const isAr = lang === 'ar';
@@ -634,6 +639,15 @@ export function AnalyticsScenariosView({
           </div>
         </div>
       )}
+
+      {/* Fleet & Field Resources Command (Robots · Inspectors · Patrols) */}
+      <FleetResourceManager
+        state={fullState || state}
+        lang={lang}
+        userRole={userRole}
+        onRefreshState={onRefreshState}
+        onFocusZoneInTwin={onFocusZoneInTwin}
+      />
 
       {/* City Intelligence: 7x24 Demand Heatmap, 24h Forecast, Revenue Leakage & Dynamic Pricing */}
       <CityIntelligenceSection

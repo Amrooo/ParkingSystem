@@ -286,34 +286,44 @@ export function SubsystemEmblem({
     'PMS' | 'RMS' | 'VMS' | 'ANPR',
     {
       activeGradient: string;
+      activeCardBg: string;
       tileGradient: string;
       accentText: string;
       badgeBg: string;
+      badgeTextOnWhite: string;
     }
   > = {
     PMS: {
       activeGradient: 'bg-gradient-to-br from-[#0054A6] via-sky-400 to-cyan-500 shadow-sm shadow-[#0054A6]/20',
+      activeCardBg: 'bg-gradient-to-r from-[#003F7F] via-[#0054A6] to-[#0284C7] border-sky-300/40 shadow-[0_8px_22px_rgba(0,84,166,0.38)]',
       tileGradient: 'bg-gradient-to-br from-[#0054A6] to-sky-400',
       accentText: 'text-[#0054A6] dark:text-sky-400',
       badgeBg: 'bg-[#0054A6] text-white',
+      badgeTextOnWhite: 'bg-white text-[#003F7F]',
     },
     RMS: {
       activeGradient: 'bg-gradient-to-br from-emerald-500 via-teal-400 to-cyan-500 shadow-sm shadow-emerald-500/20',
+      activeCardBg: 'bg-gradient-to-r from-[#065F46] via-[#059669] to-[#0D9488] border-emerald-300/40 shadow-[0_8px_22px_rgba(5,150,105,0.36)]',
       tileGradient: 'bg-gradient-to-br from-emerald-500 to-teal-400',
       accentText: 'text-emerald-600 dark:text-emerald-400',
       badgeBg: 'bg-emerald-600 text-white',
+      badgeTextOnWhite: 'bg-white text-[#065F46]',
     },
     VMS: {
       activeGradient: 'bg-gradient-to-br from-blue-600 via-sky-400 to-indigo-500 shadow-sm shadow-blue-500/20',
+      activeCardBg: 'bg-gradient-to-r from-[#1E40AF] via-[#2563EB] to-[#4F46E5] border-blue-300/40 shadow-[0_8px_22px_rgba(37,99,235,0.36)]',
       tileGradient: 'bg-gradient-to-br from-blue-600 to-sky-400',
       accentText: 'text-blue-600 dark:text-blue-400',
       badgeBg: 'bg-blue-600 text-white',
+      badgeTextOnWhite: 'bg-white text-[#1E40AF]',
     },
     ANPR: {
       activeGradient: 'bg-gradient-to-br from-[#E11D48] via-rose-400 to-amber-500 shadow-sm shadow-rose-500/20',
+      activeCardBg: 'bg-gradient-to-r from-[#9F1239] via-[#E11D48] to-[#F43F5E] border-rose-300/40 shadow-[0_8px_22px_rgba(225,29,72,0.36)]',
       tileGradient: 'bg-gradient-to-br from-[#E11D48] to-rose-400',
       accentText: 'text-rose-600 dark:text-rose-400',
       badgeBg: 'bg-rose-600 text-white',
+      badgeTextOnWhite: 'bg-white text-[#9F1239]',
     },
   };
 
@@ -335,23 +345,23 @@ export function SubsystemEmblem({
           collapsed ? 'justify-center py-2.5 px-1.5' : 'gap-2.5 px-2.5 py-2.5 hover:translate-x-0.5 rtl:hover:-translate-x-0.5'
         } rounded-xl border transition-all duration-200 cursor-pointer ${
           isActive
-            ? 'bg-white dark:bg-slate-900/95 border-sky-300/85 dark:border-sky-500/50 shadow-[0_6px_18px_rgba(0,84,166,0.09)]'
-            : 'bg-white/60 hover:bg-white/95 dark:bg-slate-900/45 dark:hover:bg-slate-800/80 border-slate-200/55 hover:border-slate-300/80 dark:border-slate-800/70 dark:hover:border-slate-700'
+            ? `${item.activeCardBg} text-white`
+            : 'bg-white/75 hover:bg-white/95 dark:bg-slate-900/55 dark:hover:bg-slate-800/85 border-white/60 hover:border-white/90 dark:border-slate-800/75 dark:hover:border-slate-700'
         }`}
       >
         {isActive && !collapsed && (
           <span
-            className={`absolute start-0 top-2 bottom-2 w-[3px] rounded-e-full ${item.badgeBg}`}
+            className="absolute start-0 top-2 bottom-2 w-[3.5px] rounded-e-full bg-white/90 shadow-[0_0_8px_rgba(255,255,255,0.65)]"
             aria-hidden="true"
           />
         )}
 
-        {/* Calm Ceramic Icon Tile */}
+        {/* Crisp Ceramic Icon Tile */}
         <div
           className={`relative w-8 h-8 rounded-lg shrink-0 flex items-center justify-center border transition-all duration-200 ${
             isActive
-              ? 'bg-slate-50/90 dark:bg-slate-800/90 border-slate-200/90 dark:border-slate-700 shadow-2xs'
-              : 'bg-slate-100/75 group-hover:bg-white dark:bg-slate-800/65 dark:group-hover:bg-slate-800 border-slate-200/60 dark:border-slate-700/60 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
+              ? 'bg-white border-white/80 shadow-sm'
+              : 'bg-slate-100/80 group-hover:bg-white dark:bg-slate-800/70 dark:group-hover:bg-slate-800 border-slate-200/70 dark:border-slate-700/60 text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
           }`}
         >
           <div className="relative z-10 scale-[0.8]">
@@ -361,57 +371,64 @@ export function SubsystemEmblem({
           <span
             className={`absolute -bottom-1 -end-1 z-20 px-1 py-0.2 rounded font-mono text-[7px] font-extrabold tracking-tight leading-tight transition-colors ${
               isActive
-                ? `${item.badgeBg} shadow-2xs`
-                : 'bg-white/90 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                ? `${item.badgeTextOnWhite} shadow-xs ring-1 ring-black/5`
+                : 'bg-white/95 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400'
             }`}
           >
             {code}
           </span>
           {collapsed && typeof badgeCount === 'number' && badgeCount > 0 && (
-            <span className="absolute -top-1 -end-1 z-20 min-w-[15px] h-3.5 px-1 rounded-full bg-[#E11D48] text-white font-mono text-[8.5px] font-extrabold flex items-center justify-center shadow-2xs">
+            <span className="absolute -top-1 -end-1 z-20 min-w-[15px] h-3.5 px-1 rounded-full bg-[#E11D48] text-white font-mono text-[8.5px] font-extrabold flex items-center justify-center shadow-2xs ring-1 ring-white/80">
               {badgeCount}
             </span>
           )}
         </div>
 
         {!collapsed && (
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-1">
-              <span
-                className={`text-[11.5px] font-bold truncate leading-tight transition-colors duration-200 ${
-                  isActive
-                    ? 'text-slate-950 dark:text-white'
-                    : 'text-slate-700 dark:text-slate-300 group-hover:text-slate-950 dark:group-hover:text-white'
-                }`}
-              >
-                {title}
-              </span>
-              {typeof badgeCount === 'number' && badgeCount > 0 ? (
-                <span className="font-mono text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 tabular-nums bg-[#E11D48] text-white shadow-2xs leading-none">
-                  {badgeCount}
-                </span>
-              ) : (
-                <ChevronRight
-                  className={`w-3.5 h-3.5 shrink-0 transition-all duration-200 rtl:rotate-180 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 ${
+          <>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-1.5">
+                <span
+                  className={`text-[11.5px] font-bold truncate leading-tight transition-colors duration-200 ${
                     isActive
-                      ? item.accentText
-                      : 'text-slate-300 dark:text-slate-600 group-hover:text-slate-600 dark:group-hover:text-sky-400'
+                      ? 'text-white'
+                      : 'text-slate-800 dark:text-slate-200 group-hover:text-slate-950 dark:group-hover:text-white'
                   }`}
-                />
+                >
+                  {title}
+                </span>
+                {typeof badgeCount === 'number' && badgeCount > 0 && (
+                  <span
+                    className={`font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 tabular-nums leading-none shadow-2xs ${
+                      isActive ? 'bg-white text-[#9F1239]' : 'bg-[#E11D48] text-white'
+                    }`}
+                  >
+                    {badgeCount}
+                  </span>
+                )}
+              </div>
+              {liveStat && (
+                <div
+                  className={`text-[9.5px] font-mono font-medium mt-0.5 truncate leading-tight transition-colors duration-200 ${
+                    isActive
+                      ? 'text-white/85'
+                      : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-300'
+                  }`}
+                >
+                  {liveStat}
+                </div>
               )}
             </div>
-            {liveStat && (
-              <div
-                className={`text-[9.5px] font-mono font-medium mt-0.5 truncate leading-tight transition-colors duration-200 ${
+            <div className="w-5 shrink-0 self-center flex items-center justify-center">
+              <ChevronRight
+                className={`w-3.5 h-3.5 transition-all duration-200 rtl:rotate-180 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 ${
                   isActive
-                    ? item.accentText
-                    : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300'
+                    ? 'text-white'
+                    : 'text-slate-400/90 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-sky-400'
                 }`}
-              >
-                {liveStat}
-              </div>
-            )}
-          </div>
+              />
+            </div>
+          </>
         )}
       </motion.button>
     );

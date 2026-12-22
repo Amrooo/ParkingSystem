@@ -4,12 +4,15 @@ import 'leaflet/dist/leaflet.css';
 import {
   Car,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   MapPin,
+  Maximize2,
+  Minimize2,
   Minus,
   Navigation,
   Plus,
-  Radar,
   Search,
   X,
 } from 'lucide-react';
@@ -206,6 +209,9 @@ export interface ParkingMapLocatorProps {
   onSelectRecommendation: (zoneId: string, bayId: string) => void;
   onConfirmToBook?: (zoneId: string, bayId: string) => void;
   compact?: boolean;
+  collapsible?: boolean;
+  showBookingBar?: boolean;
+  onClearSelection?: () => void;
 }
 
 export function ParkingMapLocator({
@@ -218,15 +224,19 @@ export function ParkingMapLocator({
   onSelectRecommendation,
   onConfirmToBook,
   compact = false,
+  collapsible = false,
+  showBookingBar = true,
+  onClearSelection,
 }: ParkingMapLocatorProps) {
+  const [mapMode, setMapMode] = useState<'compact' | 'expanded' | 'collapsed'>('compact');
   const [driverPin, setDriverPin] = useState<LatLng>({ lat: 24.4941, lng: 54.3638 });
   const [pinSource, setPinSource] = useState<'gps' | 'tap' | 'preset'>('preset');
   const [locatingGps, setLocatingGps] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [tileOffline, setTileOffline] = useState(false);
-  const [showSectionScanLayer, setShowSectionScanLayer] = useState(true);
-  const [bayFilter, setBayFilter] = useState<'ALL' | 'FREE' | 'EV' | 'POD'>('ALL');
+  const [showSectionScanLayer] = useState(true);
+  const [bayFilter] = useState<'ALL' | 'FREE' | 'EV' | 'POD'>('ALL');
   const [focusedAreaZoneId, setFocusedAreaZoneId] = useState<string | null>(null);
   const [clickedPinZoneId, setClickedPinZoneId] = useState<string | null>(null);
 
@@ -377,12 +387,15 @@ export function ParkingMapLocator({
   const isArRef = useRef(isAr);
   isArRef.current = isAr;
 
+  const showBookingBarRef = useRef(showBookingBar);
+  showBookingBarRef.current = showBookingBar;
+
   const onSelectRecommendationRef = useRef(onSelectRecommendation);
   onSelectRecommendationRef.current = onSelectRecommendation;
 
   // Initialize Interactive Yandex Map (EPSG:3395 Elliptical Mercator)
   useEffect(() => {
-    if (tileOffline || !mapContainerRef.current || mapRef.current) return;
+    if (mapMode === 'collapsed' || tileOffline || !mapContainerRef.current || mapRef.current) return;
 
     const map = L.map(mapContainerRef.current, {
       crs: L.CRS.EPSG3395,
@@ -415,7 +428,7 @@ export function ParkingMapLocator({
 
     map.on('click', (ev: L.LeafletMouseEvent) => {
       const clicked = ev.latlng;
-      if (clicked) {
+      if (clicked && showBookingBarRef.current) {
         applyNearestRef.current(
           { lat: clicked.lat, lng: clicked.lng },
           'tap',
@@ -429,6 +442,7 @@ export function ParkingMapLocator({
     mapRef.current = map;
     tileLayerRef.current = tiles;
     overlayLayerRef.current = overlayGroup;
+    lastFitKeyRef.current = '';
 
     return () => {
       map.remove();
@@ -436,8 +450,26 @@ export function ParkingMapLocator({
       tileLayerRef.current = null;
       overlayLayerRef.current = null;
       routeLineRef.current = null;
+      lastFitKeyRef.current = '';
     };
-  }, [tileOffline]);
+  }, [tileOffline, mapMode]);
+
+  // Refit tiles smoothly whenever map toggles between compact & expanded height
+  useEffect(() => {
+    if (mapMode === 'collapsed' || !mapRef.current) return;
+    const timer = window.setTimeout(() => {
+      mapRef.current?.invalidateSize({ animate: true });
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [mapMode]);
+
+  // Clear highlight pins when selection is hidden
+  useEffect(() => {
+    if (!showBookingBar) {
+      setClickedPinZoneId(null);
+      setFocusedAreaZoneId(null);
+    }
+  }, [showBookingBar]);
 
   // Update Yandex tile language seamlessly when toggling EN/AR
   useEffect(() => {
@@ -605,52 +637,122 @@ export function ParkingMapLocator({
   const recommendedBayId =
     resolvedSelectedBay?.id || activeZoneMeta?.bestBay?.id || 'AUTO';
 
+  const totalFreeAllZones = useMemo(
+    () => rankedZones.reduce((sum, r) => sum + r.freeCount, 0),
+    [rankedZones]
+  );
+
   return (
-    <div className="space-y-3">
-      {/* Yandex Maps Viewport Container */}
-      <div className="relative rounded-[28px] overflow-hidden border border-slate-200/70 dark:border-slate-800 bg-[#EEF3F0] dark:bg-slate-900 shadow-xs isolate z-0">
-        {/* Top Floating Search Destination Bar */}
-        <div className="absolute top-3.5 inset-x-3.5 z-[500] space-y-1.5">
-          <div className="relative flex items-center">
-            <Search className="w-4 h-4 text-slate-400 absolute start-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'ابحث عن الوجهة على خريطة ياندكس...' : 'Enter destination on Yandex Maps'}
-              className="w-full h-11 ps-11 pe-11 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-white/80 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white shadow-md focus:outline-none focus:ring-2 focus:ring-[#4A9F72]"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute end-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                aria-label="Clear destination"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleUseCurrentLocation}
-                disabled={locatingGps}
-                className="absolute end-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#4A9F72] cursor-pointer"
-                aria-label={isAr ? 'أقرب موقف' : 'Find nearest parking'}
-              >
-                <MapPin className="w-4 h-4" />
-              </button>
+    <div className="space-y-2.5">
+      {collapsible && mapMode === 'collapsed' ? (
+        <button
+          type="button"
+          onClick={() => setMapMode('compact')}
+          className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-[#0054A6]/40 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[#0054A6]/10 dark:bg-sky-500/15 text-[#0054A6] dark:text-sky-400 flex items-center justify-center shrink-0">
+              <MapPin className="w-4 h-4" />
+            </span>
+            <div className="text-start min-w-0">
+              <div className="text-[13px] font-bold text-slate-900 dark:text-white truncate leading-tight">
+                {isAr ? 'خريطة المواقف' : 'Parking Map'}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                {isAr
+                  ? `${rankedZones.length} مناطق · ${totalFreeAllZones} موقف متاح`
+                  : `${rankedZones.length} zones · ${totalFreeAllZones} free bays`}
+              </div>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0054A6] dark:text-sky-400 shrink-0">
+            <span>{isAr ? 'إظهار' : 'Show'}</span>
+            <ChevronDown className="w-4 h-4" />
+          </span>
+        </button>
+      ) : (
+      /* Yandex Maps Viewport Container */
+      <div className="relative rounded-[24px] overflow-hidden border border-slate-200/70 dark:border-slate-800 bg-[#EEF3F0] dark:bg-slate-900 shadow-xs isolate z-0">
+        {/* Top Floating Search Destination Bar + Optional Expand/Collapse Icons */}
+        <div className="absolute top-3 inset-x-3 z-[500] space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex items-center flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'ابحث عن الوجهة أو المنطقة...' : 'Search destination or zone'}
+                className="w-full h-10 ps-10 pe-9 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 text-xs sm:text-[13px] text-slate-900 dark:text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute end-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Clear destination"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleUseCurrentLocation}
+                  disabled={locatingGps}
+                  className="absolute end-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#0054A6] cursor-pointer"
+                  aria-label={isAr ? 'أقرب موقف' : 'Find nearest parking'}
+                >
+                  <MapPin className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            {collapsible && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMapMode((m) => (m === 'expanded' ? 'compact' : 'expanded'))}
+                  title={
+                    mapMode === 'expanded'
+                      ? isAr ? 'تصغير الخريطة' : 'Shrink map'
+                      : isAr ? 'توسيع الخريطة' : 'Expand map'
+                  }
+                  aria-label={
+                    mapMode === 'expanded'
+                      ? isAr ? 'تصغير الخريطة' : 'Shrink map'
+                      : isAr ? 'توسيع الخريطة' : 'Expand map'
+                  }
+                  className="h-10 w-10 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-[#0054A6] shadow-sm flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                >
+                  {mapMode === 'expanded' ? (
+                    <Minimize2 className="w-4 h-4" />
+                  ) : (
+                    <Maximize2 className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapMode('collapsed')}
+                  title={isAr ? 'إخفاء الخريطة' : 'Collapse map'}
+                  aria-label={isAr ? 'إخفاء الخريطة' : 'Collapse map'}
+                  className="h-10 w-10 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-[#0054A6] shadow-sm flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                >
+                  <ChevronUp className="w-4 h-4" />
+                </button>
+              </>
             )}
           </div>
 
           {/* Live Search Suggestions Dropdown */}
           {searchMatches.length > 0 && (
-            <div className="rounded-2xl bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+            <div className="rounded-xl bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
               {searchMatches.map((item) => (
                 <button
                   key={item.zone.id}
                   type="button"
                   onClick={() => {
                     onSelectRecommendation(item.zone.id, item.bestBay?.id || 'AUTO');
+                    setClickedPinZoneId(item.zone.id);
+                    setFocusedAreaZoneId(item.zone.id);
                     setSearchQuery('');
                     if (mapRef.current) {
                       mapRef.current.setView([item.coords.lat, item.coords.lng], 15, { animate: true });
@@ -673,128 +775,27 @@ export function ParkingMapLocator({
           )}
         </div>
 
-        {/* Interactive Map Canvas (Reduced Height by ~20%, Clean P-Sign Only) */}
+        {/* Interactive Map Canvas — Clean Map Surface (Search + Zoom/GPS + Blue P Signs Only) */}
         {!tileOffline ? (
-          <div className={`w-full ${compact ? 'h-[245px] sm:h-[275px]' : 'h-[280px] sm:h-[315px]'} relative`}>
+          <div
+            className={`w-full transition-[height] duration-200 ease-out relative ${
+              mapMode === 'expanded'
+                ? 'h-[430px] sm:h-[510px]'
+                : compact
+                  ? 'h-[235px] sm:h-[275px]'
+                  : 'h-[300px] sm:h-[345px]'
+            }`}
+          >
             <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-            {/* Clean Action Card When Customer Clicks a Blue "P" Sign on the Map */}
-            {clickedPinZoneId && (() => {
-              const clickedItem = rankedZones.find((r) => r.zone.id === clickedPinZoneId);
-              if (!clickedItem) return null;
-              return (
-                <div className="absolute bottom-3 inset-x-3 z-[460] rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700 p-3 shadow-xl flex items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0EA5E9] to-[#0054A6] text-white font-black text-base flex items-center justify-center shrink-0 shadow-xs">
-                      P
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-[#0B2239] dark:text-white truncate">
-                        {clickedItem.zone.name || clickedItem.zone.code}
-                      </div>
-                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        {clickedItem.freeCount} {isAr ? 'موقف شاغر' : 'bays free'} · AED {clickedItem.zone.tariffPeakAed}/hr
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectRecommendationRef.current(clickedItem.zone.id, clickedItem.bestBay?.id || 'AUTO');
-                      onConfirmToBook?.(clickedItem.zone.id, clickedItem.bestBay?.id || 'AUTO');
-                    }}
-                    className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] hover:brightness-105 text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-sm"
-                  >
-                    {isAr ? 'حجز موقف' : 'Parking'}
-                  </button>
-                </div>
-              );
-            })()}
-
-            {/* Subtle Helper Pill When No Pin Clicked Yet */}
-            {!clickedPinZoneId && (
-              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-700 text-[10.5px] font-bold text-[#0B2239] dark:text-slate-200 shadow-xs whitespace-nowrap">
-                {isAr ? 'اضغط على علامة P الزرقاء لبدء الوقوف' : 'Tap any blue P sign on the map to start parking'}
-              </div>
-            )}
-
-            {/* Legacy filter strip hidden to keep map ultra-clean with P signs only */}
-            <div className="hidden absolute top-16 inset-x-3.5 z-[450] items-center justify-between gap-2 pointer-events-none">
-              <div className="pointer-events-auto inline-flex items-center gap-1 p-0.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700 shadow-xs">
-                {(
-                  [
-                    { id: 'ALL', label: isAr ? 'الكل' : 'All' },
-                    { id: 'FREE', label: isAr ? 'شاغر' : 'Free' },
-                    { id: 'EV', label: 'EV' },
-                    { id: 'POD', label: 'POD' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setBayFilter(item.id)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      bayFilter === item.id
-                        ? 'bg-[#0054A6] text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              {rankedZones.length > 1 && focusedAreaZoneId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    lastFitKeyRef.current = '';
-                    setFocusedAreaZoneId(null);
-                  }}
-                  className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10.5px] font-bold shadow-xs border bg-slate-900 text-white border-slate-700 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                >
-                  <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
-                  <span>{isAr ? 'كل المواقف' : 'All Areas'}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setShowSectionScanLayer((v) => !v)}
-                className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-bold shadow-xs border transition-colors cursor-pointer whitespace-nowrap ${
-                  showSectionScanLayer
-                    ? 'bg-slate-900/90 text-emerald-300 border-emerald-500/40'
-                    : 'bg-white/95 dark:bg-slate-900/95 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700'
-                }`}
-              >
-                <Radar className="w-3 h-3 shrink-0" />
-                <span>{isAr ? 'مسح الروبوت' : 'RMS Bays'}</span>
-              </button>
-            </div>
-
-            {/* Bottom-Left Floating "My car" Tag */}
-            {activeVehicle && (
-              <div className="absolute bottom-3.5 start-3.5 z-[450] px-2.5 py-2 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 shadow-md flex items-center gap-2.5 text-xs">
-                <div className="w-8 h-8 rounded-xl bg-[#4A9F72] text-white flex items-center justify-center shrink-0">
-                  <Car className="w-4 h-4" />
-                </div>
-                <div className="leading-tight pe-1">
-                  <div className="text-[10px] text-slate-400">{isAr ? 'مركبتي' : 'My car'}</div>
-                  <div className="font-mono font-bold text-[11px] text-slate-900 dark:text-white">
-                    {activeVehicle.plate}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Bottom-Right Floating Zoom (+/-) & Locate-Me Stack */}
+            {/* Bottom-End Floating Zoom (+/-) & Locate-Me Stack */}
             <div className="absolute bottom-3.5 end-3.5 z-[450] flex flex-col gap-1.5">
               <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 shadow-md overflow-hidden flex flex-col divide-y divide-slate-200/70 dark:divide-slate-700">
                 <button
                   type="button"
                   onClick={() => mapRef.current?.zoomIn(1)}
                   aria-label={isAr ? 'تكبير الخريطة' : 'Zoom in'}
-                  className="h-10 w-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-[#EAF5EF] dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                  className="h-9 w-9 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-[#E8F2FC] dark:hover:bg-slate-800 cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -802,7 +803,7 @@ export function ParkingMapLocator({
                   type="button"
                   onClick={() => mapRef.current?.zoomOut(1)}
                   aria-label={isAr ? 'تصغير الخريطة' : 'Zoom out'}
-                  className="h-10 w-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-[#EAF5EF] dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                  className="h-9 w-9 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-[#E8F2FC] dark:hover:bg-slate-800 cursor-pointer transition-colors"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -813,9 +814,9 @@ export function ParkingMapLocator({
                 onClick={handleUseCurrentLocation}
                 title={isAr ? 'تحديد موقعي الحالي' : 'Use Current Location'}
                 aria-label={isAr ? 'تحديد موقعي الحالي' : 'Use Current Location'}
-                className="h-11 w-11 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 text-[#4A9F72] shadow-md flex items-center justify-center cursor-pointer hover:bg-[#EAF5EF] dark:hover:bg-slate-800 disabled:opacity-60 transition-colors"
+                className="h-10 w-10 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 text-[#0054A6] dark:text-sky-400 shadow-md flex items-center justify-center cursor-pointer hover:bg-[#E8F2FC] dark:hover:bg-slate-800 disabled:opacity-60 transition-colors"
               >
-                <Crosshair className={`w-5 h-5 ${locatingGps ? 'animate-spin' : ''}`} />
+                <Crosshair className={`w-4.5 h-4.5 ${locatingGps ? 'animate-spin' : ''}`} />
               </button>
             </div>
           </div>
@@ -872,61 +873,67 @@ export function ParkingMapLocator({
           </div>
         )}
       </div>
+      )}
 
-      {locationNotice && (
+      {locationNotice && mapMode !== 'collapsed' && (
         <div className="text-xs text-[#3B8B61] dark:text-emerald-400 px-1 flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span>{locationNotice}</span>
         </div>
       )}
 
-      {/* Selected Zone & Nearest Free Bay Action Strip */}
-      {activeZoneMeta && (
-        <div className="rounded-3xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="font-semibold text-[#4A9F72] dark:text-emerald-400">
-                {activeZoneMeta.zone.id === nearestWithSpace?.zone.id
-                  ? isAr ? 'الأقرب لك' : 'Nearest Available'
-                  : isAr ? 'المحدد على الخريطة' : 'Selected Zone'}
-              </span>
-              <span aria-hidden="true" className="text-slate-300">·</span>
-              <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                {formatDistance(activeZoneMeta.distanceMeters, isAr)} ·{' '}
-                {Math.max(1, Math.round(activeZoneMeta.distanceMeters / 450))}{' '}
-                {isAr ? 'دقيقة' : 'min'}
-              </span>
-            </div>
-
-            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
-              {activeZoneMeta.zone.name} ·{' '}
-              {activeZoneMeta.freeCount > 0
-                ? isAr
-                  ? `الموقف ${recommendedBayCode}`
-                  : `Bay ${recommendedBayCode}`
-                : isAr
-                  ? 'ممتلئ'
-                  : 'Zone Full'}
-            </div>
-
-            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {activeZoneMeta.freeCount}/{activeZoneMeta.totalCount}{' '}
-              {isAr ? 'مواقف متاحة' : 'free bays'} · {activeZoneMeta.zone.tariffPeakAed} AED/hr
+      {/* Compact Single-Row Selected Zone Action Bar (Visible only after selecting a zone) */}
+      {showBookingBar && activeZoneMeta && (
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 flex items-center justify-between gap-2.5 shadow-[0_6px_18px_-10px_rgba(11,34,57,0.12)]">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <span className="w-8 h-8 rounded-lg bg-[#0054A6] text-white font-black text-sm flex items-center justify-center shrink-0 ring-1 ring-inset ring-white/15">
+              P
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-bold text-slate-900 dark:text-white truncate leading-tight">
+                {activeZoneMeta.zone.name}
+                {activeZoneMeta.freeCount > 0
+                  ? ` · ${recommendedBayCode}`
+                  : isAr
+                    ? ' · ممتلئ'
+                    : ' · Full'}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums leading-tight mt-0.5">
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                  {activeZoneMeta.freeCount} {isAr ? 'متاح' : 'free'}
+                </span>
+                {' · '}
+                {activeZoneMeta.zone.tariffPeakAed} AED/hr
+                {' · '}
+                {formatDistance(activeZoneMeta.distanceMeters, isAr)}
+              </div>
             </div>
           </div>
 
-          {onConfirmToBook && activeZoneMeta.freeCount > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                onConfirmToBook(activeZoneMeta.zone.id, recommendedBayId)
-              }
-              className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shadow-xs transition-colors"
-            >
-              <Navigation className="w-3.5 h-3.5 shrink-0" />
-              <span>{isAr ? `احجز ${recommendedBayCode}` : `Book ${recommendedBayCode}`}</span>
-            </button>
-          )}
+          <div className="flex items-center gap-1 shrink-0">
+            {onConfirmToBook && activeZoneMeta.freeCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onConfirmToBook(activeZoneMeta.zone.id, recommendedBayId)
+                }
+                className="h-9 px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] dark:bg-sky-500 dark:hover:bg-sky-400 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ring-1 ring-inset ring-white/15 shadow-[0_6px_14px_-6px_rgba(0,84,166,0.4)] active:scale-[0.98] transition-all"
+              >
+                <Navigation className="w-3 h-3 shrink-0" />
+                <span>{isAr ? 'احجز' : 'Book'}</span>
+              </button>
+            )}
+            {onClearSelection && (
+              <button
+                type="button"
+                onClick={onClearSelection}
+                aria-label={isAr ? 'إغلاق' : 'Dismiss'}
+                className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

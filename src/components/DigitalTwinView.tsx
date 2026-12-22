@@ -8,6 +8,7 @@ import {
   Car,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Compass,
   Crosshair,
   FileSearch,
@@ -318,7 +319,7 @@ export function DigitalTwinView({
     setBusyAction('apply_rms');
     setZoneRmsNotice(null);
     try {
-      const res = await fetch(`/api/hub/zones/${encodeURIComponent(zoneId)}/apply-rms`, {
+      const res = await authFetch(`/api/hub/zones/${encodeURIComponent(zoneId)}/apply-rms`, {
         method: 'POST',
       });
       const data = await res.json();
@@ -2689,42 +2690,93 @@ export function DigitalTwinView({
 
                       {/* Compact Single-Row Secondary Actions */}
                       <div className="grid grid-cols-2 gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDispatchFeedback(null);
-                            setDispatchTab('inspectors');
-                            setDispatchSpaceTarget(selectedSpace);
-                          }}
-                          disabled={busyAction !== null}
-                          className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:from-[#004488] hover:to-sky-500 text-white shadow-xs shadow-[#0054A6]/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer disabled:opacity-50"
-                        >
-                          <Send className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {isAr ? 'إرسال وحدة' : 'Dispatch Unit'}
-                          </span>
-                        </button>
+                        {(() => {
+                          const linkedIsZeroGrace =
+                            linkedCase &&
+                            (linkedCase.violationType === 'Restricted zone' ||
+                              linkedCase.violationType === 'POD misuse' ||
+                              linkedCase.violationType === 'Double parking' ||
+                              linkedCase.violationType === 'EV non-charging');
+                          const isBayGraceActive =
+                            selectedSpace.type !== 'Restricted' &&
+                            !linkedIsZeroGrace &&
+                            (selectedSpace.paymentStatus === 'grace_period' ||
+                              (linkedCase &&
+                                ['initial_capture', 'system_recheck_5m'].includes(linkedCase.stage) &&
+                                (linkedCase.graceRemainingSec || 0) > 0));
+                          if (isBayGraceActive) {
+                            return (
+                              <span
+                                title={
+                                  isAr
+                                    ? 'المركبة في فترة السماح — لا يلزم أي إجراء حتى انتهاء المهلة'
+                                    : 'Vehicle is in active grace period — no dispatch action needed until timer expires'
+                                }
+                                className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800/70 whitespace-nowrap"
+                              >
+                                <Clock className="w-3.5 h-3.5 shrink-0" />
+                                <span>{isAr ? 'مهلة · انتظار' : 'Grace · Waiting'}</span>
+                              </span>
+                            );
+                          }
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDispatchFeedback(null);
+                                setDispatchTab('inspectors');
+                                setDispatchSpaceTarget(selectedSpace);
+                              }}
+                              disabled={busyAction !== null}
+                              className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:from-[#004488] hover:to-sky-500 text-white shadow-xs shadow-[#0054A6]/20 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                            >
+                              <Send className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {isAr ? 'إرسال وحدة' : 'Dispatch Unit'}
+                              </span>
+                            </button>
+                          );
+                        })()}
 
-                        {linkedCase ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenCase(linkedCase.id)}
-                            className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl text-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer ${
-                              selectedSpace.status === 'violation' || linkedCase.stage === 'confirmed'
-                                ? 'bg-gradient-to-r from-[#E11D48] to-[#BE123C] hover:from-[#F43F5E] hover:to-[#E11D48] shadow-rose-500/25'
-                                : linkedCase.stage === 'deferred'
-                                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 shadow-indigo-500/25'
-                                  : linkedCase.stage === 'rejected'
-                                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-500/25'
-                                    : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-500/25'
-                            }`}
-                          >
-                            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {isAr ? 'مراجعة المخالفة' : 'Review Case'}
-                            </span>
-                          </button>
-                        ) : (
+                        {linkedCase ? (() => {
+                          const linkedIsZeroGrace =
+                            linkedCase.violationType === 'Restricted zone' ||
+                            linkedCase.violationType === 'POD misuse' ||
+                            linkedCase.violationType === 'Double parking' ||
+                            linkedCase.violationType === 'EV non-charging';
+                          const isCaseGrace =
+                            selectedSpace.type !== 'Restricted' &&
+                            !linkedIsZeroGrace &&
+                            (selectedSpace.paymentStatus === 'grace_period' ||
+                              (['initial_capture', 'system_recheck_5m'].includes(linkedCase.stage) &&
+                                (linkedCase.graceRemainingSec || 0) > 0));
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onOpenCase(linkedCase.id)}
+                              className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[11px] font-bold rounded-xl text-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap cursor-pointer ${
+                                selectedSpace.status === 'violation' || linkedCase.stage === 'confirmed'
+                                  ? 'bg-gradient-to-r from-[#E11D48] to-[#BE123C] hover:from-[#F43F5E] hover:to-[#E11D48] shadow-rose-500/25'
+                                  : linkedCase.stage === 'deferred'
+                                    ? 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 shadow-indigo-500/25'
+                                    : linkedCase.stage === 'rejected'
+                                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-500/25'
+                                      : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-500/25'
+                              }`}
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {isCaseGrace
+                                  ? isAr
+                                    ? 'عرض الحالة (مهلة)'
+                                    : 'View Case (Grace)'
+                                  : isAr
+                                    ? 'مراجعة المخالفة'
+                                    : 'Review Case'}
+                              </span>
+                            </button>
+                          );
+                        })() : (
                           <button
                             type="button"
                             onClick={() => handleSimulateBayAnpr(selectedSpace)}

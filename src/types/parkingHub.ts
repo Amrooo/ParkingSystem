@@ -800,6 +800,21 @@ export interface FieldInspectorUnit {
   isLoggedIn?: boolean;
 }
 
+export interface PatrolUnit {
+  id: string;
+  name: string;
+  plate: string;
+  vehicleModel: string;
+  driverName?: string;
+  status: 'patrolling' | 'dispatched' | 'standby' | 'maintenance' | 'offline';
+  zoneId: string;
+  areaId?: string;
+  batteryOrFuelPct: number;
+  anprCameras: number;
+  scansToday: number;
+  lastPingAt: string;
+}
+
 export type IncidentStage = 'open' | 'dispatched' | 'assigned' | 'accepted' | 'en_route' | 'arrived' | 'closed';
 
 export type IncidentOutcome = 'resolved' | 'fine_issued' | 'no_violation' | 'escalated';
@@ -964,6 +979,7 @@ export interface ParkingHubState {
   cityIntelligence?: CityIntelligenceSummary;
   fieldFollowUps?: FieldFollowUp[];
   fieldInspectors?: FieldInspectorUnit[];
+  patrolUnits?: PatrolUnit[];
   opsIncidents?: OpsIncident[];
   observedVehicles?: ObservedVehicleRecord[];
   incomingGisAreas?: IncomingGisArea[];

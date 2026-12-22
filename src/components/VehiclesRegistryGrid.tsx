@@ -17,6 +17,7 @@ import type { AnprRead, ParkingHubState, ParkingSpace } from '../types/parkingHu
 import { isRtlLanguage, pickLang, type Language } from '../i18n/translations';
 import { SlotVehicleProfileModal, UaeLicensePlate, parseUaePlate } from './UaePlateAndDossier';
 import { exportVehicleReadsToExcel } from '../utils/exportExcel';
+import { authFetch } from '../utils/authClient';
 
 interface VehiclesRegistryGridProps {
   state: ParkingHubState;
@@ -338,16 +339,20 @@ export function VehiclesRegistryGrid({
     if (!candidate) return;
     setBusyAction('robot');
     try {
-      await fetch('/api/hub/dispatch/robot', {
+      const res = await authFetch('/api/hub/dispatch/robot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           robotId: candidate.id,
           taskType: 'reinspect',
-          targetZoneId: dossierRead?.zoneId || 'PZ_A1',
+          targetZoneId: dossierRead?.zoneId || state.zones[0]?.id || 'PZ_A1',
           targetSpaceId: spaceId,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        console.error('Robot dispatch failed:', data.error || res.status);
+      }
     } finally {
       setBusyAction(null);
     }
@@ -356,7 +361,7 @@ export function VehiclesRegistryGrid({
   const handleSimulateFromModal = async (spaceId: string, plate: string) => {
     setBusyAction('anpr');
     try {
-      await fetch('/api/hub/ingest/anpr', {
+      const res = await authFetch('/api/hub/ingest/anpr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -364,10 +369,14 @@ export function VehiclesRegistryGrid({
           confidence: 0.985,
           sourceType: 'Camera',
           sourceId: state.cameras[0]?.id || 'CAM-A01',
-          zoneId: dossierRead?.zoneId || 'PZ_A1',
+          zoneId: dossierRead?.zoneId || state.zones[0]?.id || 'PZ_A1',
           spaceId,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        console.error('ANPR ingest failed:', data.error || res.status);
+      }
     } finally {
       setBusyAction(null);
     }

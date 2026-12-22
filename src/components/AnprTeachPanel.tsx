@@ -7,6 +7,7 @@ import type {
 } from '../types/parkingHub';
 import { UaeLicensePlate } from './UaePlateAndDossier';
 import { type Language } from '../i18n/translations';
+import { authFetch } from '../utils/authClient';
 
 interface AnprTeachPanelProps {
   state: ParkingHubState;
@@ -29,6 +30,7 @@ export function AnprTeachPanel({ state, lang, onRefreshState }: AnprTeachPanelPr
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const handlePhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -55,8 +57,9 @@ export function AnprTeachPanel({ state, lang, onRefreshState }: AnprTeachPanelPr
     if (!finalPlate.trim()) return;
     setSaving(true);
     setSavedToast(null);
+    setErrorMsg(null);
     try {
-      const res = await fetch('/api/hub/anpr/learn', {
+      const res = await authFetch('/api/hub/anpr/learn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -75,7 +78,12 @@ export function AnprTeachPanel({ state, lang, onRefreshState }: AnprTeachPanelPr
         setPhotoPreview(null);
         setPhotoBase64(null);
         await onRefreshState?.();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || `Failed to save sample (HTTP ${res.status})`);
       }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Network error while saving sample');
     } finally {
       setSaving(false);
     }
@@ -83,6 +91,14 @@ export function AnprTeachPanel({ state, lang, onRefreshState }: AnprTeachPanelPr
 
   return (
     <div className="space-y-4">
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {errorMsg}
+        </div>
+      )}
       {/* Compact Metric Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3">
