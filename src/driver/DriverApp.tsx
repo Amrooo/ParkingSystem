@@ -454,7 +454,31 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   } | null>(null);
   const [showAiAgent, setShowAiAgent] = useState(false);
   const [walkthroughStep, setWalkthroughStep] = useState(0);
-  const [favoriteZones, setFavoriteZones] = useState<string[]>(['PZ_A1']);
+  const [favoriteZones, setFavoriteZones] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('saaed_driver_fav_zones');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+    return ['PZ_A1'];
+  });
+  const [favoriteAreas, setFavoriteAreas] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('saaed_driver_fav_areas');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+    return [];
+  });
+  const [bookAreaQuery, setBookAreaQuery] = useState('');
   const walkthroughTouchStartXRef = useRef(0);
 
   const [data, setData] = useState<DriverBootstrapPayload>(INITIAL_FALLBACK_DATA);
@@ -523,10 +547,12 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       window.localStorage.setItem('saaed_driver_dark', darkMode ? '1' : '0');
       window.localStorage.setItem('saaed_driver_signed_in', signedIn ? '1' : '0');
       window.localStorage.setItem('saaed_driver_id', activeDriverId);
+      window.localStorage.setItem('saaed_driver_fav_zones', JSON.stringify(favoriteZones));
+      window.localStorage.setItem('saaed_driver_fav_areas', JSON.stringify(favoriteAreas));
     } catch {
       // ignore storage restrictions
     }
-  }, [lang, darkMode, signedIn, activeDriverId]);
+  }, [lang, darkMode, signedIn, activeDriverId, favoriteZones, favoriteAreas]);
 
   useEffect(() => {
     if (embeddedSession) {
@@ -678,28 +704,102 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   }, [data, finePlateQuery, myPlatesSet]);
 
   const parkingAreas = useMemo(() => {
-    if (data?.parkingAreas && data.parkingAreas.length > 0) return data.parkingAreas;
-    const seen = new Map<string, { id: string; code: string; name: string; nameAr?: string }>();
-    for (const z of data?.zones || []) {
-      const aId = z.areaId || 'PA-01';
-      if (!seen.has(aId)) {
-        seen.set(aId, {
-          id: aId,
-          code: aId,
-          name: z.areaName || 'Abu Dhabi District',
-          nameAr: z.areaName || 'أبوظبي',
+    const base =
+      data?.parkingAreas && data.parkingAreas.length > 0
+        ? [...data.parkingAreas]
+        : (() => {
+            const seen = new Map<string, { id: string; code: string; name: string; nameAr?: string }>();
+            for (const z of data?.zones || []) {
+              const aId = z.areaId || 'PA-01';
+              if (!seen.has(aId)) {
+                seen.set(aId, {
+                  id: aId,
+                  code: aId,
+                  name: z.areaName || 'Abu Dhabi District',
+                  nameAr: z.areaName || 'أبوظبي',
+                });
+              }
+            }
+            return Array.from(seen.values());
+          })();
+    return base.sort((a, b) => {
+      const aFav = favoriteAreas.includes(a.id) ? 1 : 0;
+      const bFav = favoriteAreas.includes(b.id) ? 1 : 0;
+      return bFav - aFav;
+    });
+  }, [data?.parkingAreas, data?.zones, favoriteAreas]);
+
+  const toggleFavoriteArea = useCallback(
+    (areaId: string) => {
+      const target = parkingAreas.find((a) => a.id === areaId);
+      const label = target ? (isAr && target.nameAr ? target.nameAr : target.name) : areaId;
+      setFavoriteAreas((prev) => {
+        const exists = prev.includes(areaId);
+        const next = exists ? prev.filter((id) => id !== areaId) : [...prev, areaId];
+        setToast({
+          kind: 'success',
+          text: exists
+            ? isAr ? `تمت إزالة ${label} من المفضلة` : `Removed ${label} from Favorites`
+            : isAr ? `تم حفظ ${label} في المفضلة` : `Saved ${label} to Favorites`,
         });
-      }
-    }
-    return Array.from(seen.values());
-  }, [data?.parkingAreas, data?.zones]);
+        return next;
+      });
+    },
+    [parkingAreas, isAr]
+  );
+
+  const toggleFavoriteZone = useCallback(
+    (zoneId: string) => {
+      const target = data?.zones.find((z) => z.id === zoneId);
+      const label = target?.name || zoneId;
+      setFavoriteZones((prev) => {
+        const exists = prev.includes(zoneId);
+        const next = exists ? prev.filter((id) => id !== zoneId) : [...prev, zoneId];
+        setToast({
+          kind: 'success',
+          text: exists
+            ? isAr ? `تمت إزالة ${label} من المفضلة` : `Removed ${label} from Favorites`
+            : isAr ? `تم حفظ ${label} في المفضلة` : `Saved ${label} to Favorites`,
+        });
+        return next;
+      });
+    },
+    [data?.zones, isAr]
+  );
+
+  const totalFavoritesCount = useMemo(() => {
+    const validAreas = favoriteAreas.filter((id) => parkingAreas.some((a) => a.id === id)).length;
+    const validZones = favoriteZones.filter((id) => (data?.zones || []).some((z) => z.id === id)).length;
+    return validAreas + validZones;
+  }, [favoriteAreas, favoriteZones, parkingAreas, data?.zones]);
 
   const filteredZones = useMemo(() => {
     const allZones = data?.zones || [];
     if (selectedAreaId === 'ALL') return allZones;
+    if (selectedAreaId === 'FAV') {
+      return allZones.filter(
+        (z) => favoriteAreas.includes(z.areaId || 'PA-01') || favoriteZones.includes(z.id)
+      );
+    }
     const matched = allZones.filter((z) => (z.areaId || 'PA-01') === selectedAreaId);
     return matched.length > 0 ? matched : allZones;
-  }, [data?.zones, selectedAreaId]);
+  }, [data?.zones, selectedAreaId, favoriteAreas, favoriteZones]);
+
+  const bookFilteredZones = useMemo(() => {
+    const raw = bookAreaQuery.trim().toLowerCase();
+    const tokens = raw.split(/\s+/).filter(Boolean);
+    const base = filteredZones.filter((z) => {
+      if (tokens.length === 0) return true;
+      const area = parkingAreas.find((a) => a.id === (z.areaId || 'PA-01'));
+      const hay = `${z.name} ${z.code} ${z.address || ''} ${z.category} ${z.areaName || ''} ${area?.name || ''} ${area?.nameAr || ''}`.toLowerCase();
+      return tokens.every((tok) => hay.includes(tok));
+    });
+    return [...base].sort((a, b) => {
+      const aFav = favoriteZones.includes(a.id) || favoriteAreas.includes(a.areaId || 'PA-01') ? 1 : 0;
+      const bFav = favoriteZones.includes(b.id) || favoriteAreas.includes(b.areaId || 'PA-01') ? 1 : 0;
+      return bFav - aFav;
+    });
+  }, [filteredZones, bookAreaQuery, parkingAreas, favoriteZones, favoriteAreas]);
 
   useEffect(() => {
     if (filteredZones.length > 0 && !filteredZones.some((z) => z.id === selectedZoneId)) {
@@ -2500,8 +2600,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       );
                     })}
 
-                    {/* District Switcher positioned right above the map and nearby spots it filters */}
-                    {parkingAreas.length > 1 && (
+                    {/* District & Favorites Switcher positioned right above the map */}
+                    {parkingAreas.length > 0 && (
                       <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
                         <button
                           type="button"
@@ -2518,31 +2618,70 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           <ParkingPrecinctIcon className="w-3.5 h-3.5" />
                           <span>{isAr ? 'كل المناطق' : 'All Areas'}</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAreaId('FAV');
+                            setHomeZoneSelected(false);
+                          }}
+                          className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            selectedAreaId === 'FAV'
+                              ? 'bg-rose-600 text-white shadow-xs'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-400/60'
+                          }`}
+                        >
+                          <Heart className={`w-3.5 h-3.5 ${selectedAreaId === 'FAV' ? 'fill-white text-white' : totalFavoritesCount > 0 ? 'fill-rose-500 text-rose-500' : 'text-slate-400'}`} />
+                          <span>{isAr ? 'المفضلة' : 'Favorites'}</span>
+                          {totalFavoritesCount > 0 && (
+                            <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${selectedAreaId === 'FAV' ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300'}`}>
+                              {totalFavoritesCount}
+                            </span>
+                          )}
+                        </button>
                         {parkingAreas.map((area) => {
                           const active = selectedAreaId === area.id;
+                          const areaFav = favoriteAreas.includes(area.id);
                           return (
-                            <button
+                            <div
                               key={area.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedAreaId(area.id);
-                                const areaZones = (data?.zones || []).filter(
-                                  (z) => (z.areaId || 'PA-01') === area.id
-                                );
-                                if (areaZones.length > 0) {
-                                  setSelectedZoneId(areaZones[0].id);
-                                  setSelectedBayId('AUTO');
-                                  setHomeZoneSelected(true);
-                                }
-                              }}
-                              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                              className={`min-h-[36px] rounded-xl whitespace-nowrap shrink-0 inline-flex items-center transition-colors ${
                                 active
                                   ? 'bg-[#0054A6] text-white shadow-xs'
                                   : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#0054A6]/40'
                               }`}
                             >
-                              {isAr && area.nameAr ? area.nameAr : area.name}
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedAreaId(area.id);
+                                  const areaZones = (data?.zones || []).filter(
+                                    (z) => (z.areaId || 'PA-01') === area.id
+                                  );
+                                  if (areaZones.length > 0) {
+                                    setSelectedZoneId(areaZones[0].id);
+                                    setSelectedBayId('AUTO');
+                                    setHomeZoneSelected(true);
+                                  }
+                                }}
+                                className="h-[36px] ps-3.5 pe-1.5 text-xs font-semibold cursor-pointer"
+                              >
+                                {isAr && area.nameAr ? area.nameAr : area.name}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleFavoriteArea(area.id)}
+                                aria-label={areaFav ? 'Remove area from favorites' : 'Save area as favorite'}
+                                className="h-[36px] w-8 pe-1 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Heart
+                                  className={`w-3.5 h-3.5 transition-transform ${
+                                    areaFav
+                                      ? active ? 'fill-white text-white' : 'fill-rose-500 text-rose-500'
+                                      : active ? 'text-white/75 hover:text-white' : 'text-slate-300 hover:text-rose-500'
+                                  }`}
+                                />
+                              </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -2554,7 +2693,17 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       collapsible
                       showBookingBar={homeZoneSelected}
                       onClearSelection={() => setHomeZoneSelected(false)}
-                      zones={filteredZones}
+                      zones={filteredZones.length > 0 ? filteredZones : data.zones}
+                      allZones={data.zones}
+                      parkingAreas={parkingAreas}
+                      favoriteAreaIds={favoriteAreas}
+                      favoriteZoneIds={favoriteZones}
+                      onToggleFavoriteArea={toggleFavoriteArea}
+                      onToggleFavoriteZone={toggleFavoriteZone}
+                      onSelectArea={(aId) => {
+                        setSelectedAreaId(aId);
+                        setHomeZoneSelected(true);
+                      }}
                       spaces={data.spaces}
                       selectedZoneId={selectedZoneId}
                       selectedBayId={selectedBayId}
@@ -2586,7 +2735,9 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     <section className="space-y-2.5 pt-0.5">
                       <div className="flex items-center justify-between px-0.5">
                         <h2 className="text-[14px] font-bold text-slate-900 dark:text-white tracking-tight">
-                          {isAr ? 'المناطق القريبة' : 'Nearby Parking'}
+                          {selectedAreaId === 'FAV'
+                            ? isAr ? 'المناطق والمواقف المفضلة' : 'Saved Favorites'
+                            : isAr ? 'المناطق القريبة' : 'Nearby Parking'}
                         </h2>
                         <button
                           type="button"
@@ -2598,6 +2749,23 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         </button>
                       </div>
 
+                      {filteredZones.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-5 text-center space-y-2">
+                          <Heart className="w-5 h-5 text-slate-300 mx-auto" />
+                          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            {isAr
+                              ? 'اضغط على أيقونة القلب لحفظ أي منطقة مواقف في المفضلة'
+                              : 'Tap the heart on any parking area or zone to save it here'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedAreaId('ALL')}
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-[#0054A6] dark:text-sky-300 cursor-pointer"
+                          >
+                            {isAr ? 'عرض كل المناطق' : 'Browse All Areas'}
+                          </button>
+                        </div>
+                      ) : (
                       <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x snap-mandatory no-scrollbar">
                         {filteredZones.map((zone) => {
                           const zSpaces = data.spaces.filter((s) => s.zoneId === zone.id);
@@ -2640,14 +2808,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setFavoriteZones((prev) =>
-                                      prev.includes(zone.id)
-                                        ? prev.filter((id) => id !== zone.id)
-                                        : [...prev, zone.id]
-                                    );
+                                    toggleFavoriteZone(zone.id);
                                   }}
                                   aria-label={isAr ? 'إضافة للمفضلة' : 'Favorite zone'}
-                                  className="absolute top-2 end-2 w-7 h-7 rounded-full bg-white/92 dark:bg-slate-900/90 text-slate-600 flex items-center justify-center shadow-xs cursor-pointer"
+                                  className="absolute top-2 end-2 w-8 h-8 rounded-full bg-white/92 dark:bg-slate-900/90 text-slate-600 flex items-center justify-center shadow-xs cursor-pointer"
                                 >
                                   <Heart
                                     className={`w-3.5 h-3.5 ${
@@ -2686,6 +2850,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           );
                         })}
                       </div>
+                      )}
                     </section>
                   </div>
 
@@ -2988,71 +3153,181 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       </div>
                     )}
 
-                    {/* Area Filter + Zone Selector Grid */}
-                    {parkingAreas.length > 1 && (
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                    {/* Smart Parking Area Search + Area & Favorites Filter */}
+                    <div className="space-y-2">
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={bookAreaQuery}
+                          onChange={(e) => setBookAreaQuery(e.target.value)}
+                          placeholder={
+                            isAr
+                              ? 'ابحث عن منطقة مواقف أو كود أو عنوان...'
+                              : 'Smart search by parking area, zone, or code...'
+                          }
+                          className="w-full h-10 ps-9 pe-9 rounded-xl bg-[#F4F6F5] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
+                        />
+                        {bookAreaQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setBookAreaQuery('')}
+                            aria-label="Clear search"
+                            className="absolute end-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {parkingAreas.length > 0 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedAreaId('ALL')}
+                            className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                              selectedAreaId === 'ALL'
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {isAr ? 'كل المناطق' : 'All Areas'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedAreaId('FAV')}
+                            className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 cursor-pointer ${
+                              selectedAreaId === 'FAV'
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            <Heart className={`w-3 h-3 ${selectedAreaId === 'FAV' ? 'fill-white text-white' : totalFavoritesCount > 0 ? 'fill-rose-500 text-rose-500' : 'text-slate-400'}`} />
+                            <span>{isAr ? 'المفضلة' : 'Favorites'}</span>
+                          </button>
+                          {parkingAreas.map((area) => {
+                            const active = selectedAreaId === area.id;
+                            const areaFav = favoriteAreas.includes(area.id);
+                            return (
+                              <div
+                                key={area.id}
+                                className={`min-h-[34px] rounded-xl whitespace-nowrap shrink-0 inline-flex items-center ${
+                                  active
+                                    ? 'bg-[#0054A6] text-white'
+                                    : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedAreaId(area.id)}
+                                  className="h-[34px] ps-3 pe-1 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  {isAr && area.nameAr ? area.nameAr : area.name}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleFavoriteArea(area.id)}
+                                  aria-label={areaFav ? 'Remove area from favorites' : 'Save area as favorite'}
+                                  className="h-[34px] w-7 pe-1 inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Heart
+                                    className={`w-3 h-3 ${
+                                      areaFav
+                                        ? active ? 'fill-white text-white' : 'fill-rose-500 text-rose-500'
+                                        : active ? 'text-white/75' : 'text-slate-400 hover:text-rose-500'
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {bookFilteredZones.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 p-5 text-center space-y-2">
+                        <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          {selectedAreaId === 'FAV' && !bookAreaQuery.trim()
+                            ? isAr ? 'لا توجد مناطق مفضلة محفوظة بعد' : 'No favorite parking areas saved yet'
+                            : isAr ? 'لا توجد مناطق مواقف مطابقة للبحث' : 'No parking areas match your search'}
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setSelectedAreaId('ALL')}
-                          className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${selectedAreaId === 'ALL'
-                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                            : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                            }`}
+                          onClick={() => {
+                            setSelectedAreaId('ALL');
+                            setBookAreaQuery('');
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-[#0054A6] dark:text-sky-300 cursor-pointer"
                         >
-                          {isAr ? 'كل المناطق' : 'All Areas'}
+                          {isAr ? 'عرض جميع المناطق' : 'Show All Areas'}
                         </button>
-                        {parkingAreas.map((area) => (
-                          <button
-                            key={area.id}
-                            type="button"
-                            onClick={() => setSelectedAreaId(area.id)}
-                            className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${selectedAreaId === area.id
-                              ? 'bg-[#0054A6] text-white'
-                              : 'bg-[#F4F6F5] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {bookFilteredZones.map((zone) => {
+                          const active = selectedZoneId === zone.id;
+                          const zFav = favoriteZones.includes(zone.id);
+                          const freeCount = data.spaces.filter(
+                            (s) => s.zoneId === zone.id && s.status === 'free' && s.type !== 'Restricted'
+                          ).length;
+                          const rate = tariffMode === 'off_peak' ? zone.tariffOffPeakAed : zone.tariffPeakAed;
+                          return (
+                            <div
+                              key={zone.id}
+                              onClick={() => {
+                                setSelectedZoneId(zone.id);
+                                setSelectedBayId('AUTO');
+                              }}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedZoneId(zone.id);
+                                  setSelectedBayId('AUTO');
+                                }
+                              }}
+                              className={`p-3 rounded-2xl border text-start transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30'
+                                  : 'border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
                               }`}
-                          >
-                            {isAr && area.nameAr ? area.nameAr : area.name}
-                          </button>
-                        ))}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-xs font-bold text-[#0054A6]">{zone.code}</span>
+                                <div className="flex items-center gap-1">
+                                  <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
+                                    {freeCount} {isAr ? 'شاغر' : 'free'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleFavoriteZone(zone.id);
+                                    }}
+                                    aria-label={zFav ? 'Remove favorite zone' : 'Save favorite zone'}
+                                    className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                                  >
+                                    <Heart
+                                      className={`w-3.5 h-3.5 ${
+                                        zFav ? 'fill-rose-500 text-rose-500' : 'text-slate-300 hover:text-rose-500'
+                                      }`}
+                                    />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white truncate mt-1">
+                                {zone.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                                {rate} AED/hr · Max {zone.maxDurationHours}h
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {filteredZones.map((zone) => {
-                        const active = selectedZoneId === zone.id;
-                        const freeCount = data.spaces.filter(
-                          (s) => s.zoneId === zone.id && s.status === 'free' && s.type !== 'Restricted'
-                        ).length;
-                        const rate = tariffMode === 'off_peak' ? zone.tariffOffPeakAed : zone.tariffPeakAed;
-                        return (
-                          <button
-                            key={zone.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedZoneId(zone.id);
-                              setSelectedBayId('AUTO');
-                            }}
-                            className={`p-3 rounded-2xl border text-start transition-colors cursor-pointer ${active
-                              ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30'
-                              : 'border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                              }`}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-mono text-xs font-bold text-[#0054A6]">{zone.code}</span>
-                              <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
-                                {freeCount} {isAr ? 'شاغر' : 'free'}
-                              </span>
-                            </div>
-                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate mt-1">
-                              {zone.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                              {rate} AED/hr · Max {zone.maxDurationHours}h
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
 
                     {/* Auto-Assigned Bay Banner (Customer selects Parking Area only — system auto-allocates optimal bay) */}
                     {(() => {

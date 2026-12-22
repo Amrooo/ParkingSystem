@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
+  Heart,
   MapPin,
   Maximize2,
   Minimize2,
@@ -201,6 +202,13 @@ export function YandexMiniZoneMap({
 
 export interface ParkingMapLocatorProps {
   zones: ParkingZone[];
+  allZones?: ParkingZone[];
+  parkingAreas?: Array<{ id: string; code: string; name: string; nameAr?: string }>;
+  favoriteAreaIds?: string[];
+  favoriteZoneIds?: string[];
+  onToggleFavoriteArea?: (areaId: string) => void;
+  onToggleFavoriteZone?: (zoneId: string) => void;
+  onSelectArea?: (areaId: string) => void;
   spaces: ParkingSpace[];
   selectedZoneId: string;
   selectedBayId: string;
@@ -216,6 +224,13 @@ export interface ParkingMapLocatorProps {
 
 export function ParkingMapLocator({
   zones,
+  allZones,
+  parkingAreas = [],
+  favoriteAreaIds = [],
+  favoriteZoneIds = [],
+  onToggleFavoriteArea,
+  onToggleFavoriteZone,
+  onSelectArea,
   spaces,
   selectedZoneId,
   selectedBayId,
@@ -234,11 +249,31 @@ export function ParkingMapLocator({
   const [locatingGps, setLocatingGps] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [tileOffline, setTileOffline] = useState(false);
   const [showSectionScanLayer] = useState(true);
   const [bayFilter] = useState<'ALL' | 'FREE' | 'EV' | 'POD'>('ALL');
   const [focusedAreaZoneId, setFocusedAreaZoneId] = useState<string | null>(null);
   const [clickedPinZoneId, setClickedPinZoneId] = useState<string | null>(null);
+  const searchWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSearchOpen(false);
+    };
+    document.addEventListener('mousedown', onDocDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [searchOpen]);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -295,17 +330,122 @@ export function ParkingMapLocator({
       });
   }, [zones, spaces, driverPin, activeVehicle?.category]);
 
-  const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return rankedZones.filter(
-      (item) =>
-        item.zone.name.toLowerCase().includes(q) ||
-        item.zone.code.toLowerCase().includes(q) ||
-        (item.zone.address || '').toLowerCase().includes(q) ||
-        item.zone.category.toLowerCase().includes(q)
-    );
-  }, [rankedZones, searchQuery]);
+  const searchPoolZones = useMemo(() => {
+    const src = allZones && allZones.length > 0 ? allZones : zones;
+    return src.map((zone) => {
+      const coords = getZoneCoords(zone);
+      const zoneSpaces = spaces.filter((s) => s.zoneId === zone.id);
+      const freeSpaces = zoneSpaces.filter((s) => s.status === 'free' && s.type !== 'Restricted');
+      return {
+        zone,
+        coords,
+        totalCount: zoneSpaces.length,
+        freeCount: freeSpaces.length,
+        evFreeCount: freeSpaces.filter((s) => s.type === 'EV').length,
+        podFreeCount: freeSpaces.filter((s) => s.type === 'POD').length,
+        bestBay: freeSpaces[0] || null,
+        distanceMeters: haversineMeters(driverPin, coords),
+      };
+    });
+  }, [allZones, zones, spaces, driverPin]);
+
+  const enrichedAreas = useMemo(() => {
+    const areaMap = new Map<
+      string,
+      {
+        id: string;
+        code: string;
+        name: string;
+        nameAr?: string;
+        zoneCount: number;
+        freeCount: number;
+        totalCount: number;
+        evFreeCount: number;
+        podFreeCount: number;
+        minRate: number;
+        isFav: boolean;
+        firstZone: (typeof searchPoolZones)[number] | undefined;
+        nearestMeters: number;
+      }
+    >();
+    const seedAreas =
+      parkingAreas.length > 0
+        ? parkingAreas
+        : Array.from(
+            new Map(
+              searchPoolZones.map((item) => {
+                const aid = item.zone.areaId || 'PA-01';
+                return [
+                  aid,
+                  { id: aid, code: aid, name: item.zone.areaName || aid, nameAr: item.zone.areaName || aid },
+                ];
+              })
+            ).values()
+          );
+    for (const a of seedAreas) {
+      const matching = searchPoolZones.filter((z) => (z.zone.areaId || 'PA-01') === a.id);
+      if (matching.length === 0) continue;
+      const freeCount = matching.reduce((acc, m) => acc + m.freeCount, 0);
+      const totalCount = matching.reduce((acc, m) => acc + m.totalCount, 0);
+      const evFreeCount = matching.reduce((acc, m) => acc + m.evFreeCount, 0);
+      const podFreeCount = matching.reduce((acc, m) => acc + m.podFreeCount, 0);
+      const minRate = Math.min(...matching.map((m) => m.zone.tariffPeakAed));
+      const sorted = [...matching].sort((x, y) => x.distanceMeters - y.distanceMeters);
+      areaMap.set(a.id, {
+        ...a,
+        zoneCount: matching.length,
+        freeCount,
+        totalCount,
+        evFreeCount,
+        podFreeCount,
+        minRate: Number.isFinite(minRate) ? minRate : 0,
+        isFav: favoriteAreaIds.includes(a.id),
+        firstZone: sorted.find((m) => m.freeCount > 0) || sorted[0],
+        nearestMeters: sorted[0]?.distanceMeters ?? 0,
+      });
+    }
+    return Array.from(areaMap.values()).sort((a, b) => {
+      if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
+      if ((a.freeCount > 0) !== (b.freeCount > 0)) return a.freeCount > 0 ? -1 : 1;
+      return a.nearestMeters - b.nearestMeters;
+    });
+  }, [parkingAreas, searchPoolZones, favoriteAreaIds]);
+
+  const smartSearchResults = useMemo(() => {
+    const raw = searchQuery.trim().toLowerCase();
+    const tokens = raw.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) {
+      return {
+        areas: enrichedAreas,
+        zones: searchPoolZones
+          .filter((z) => favoriteZoneIds.includes(z.zone.id))
+          .slice(0, 4),
+      };
+    }
+    const matchesAll = (haystack: string) => tokens.every((tok) => haystack.includes(tok));
+    const areas = enrichedAreas
+      .filter((a) => matchesAll(`${a.name} ${a.nameAr || ''} ${a.code} ${a.evFreeCount > 0 ? 'ev' : ''} ${a.podFreeCount > 0 ? 'pod' : ''}`.toLowerCase()))
+      .sort((a, b) => {
+        const aStarts = a.name.toLowerCase().startsWith(raw) || (a.nameAr || '').toLowerCase().startsWith(raw) ? 1 : 0;
+        const bStarts = b.name.toLowerCase().startsWith(raw) || (b.nameAr || '').toLowerCase().startsWith(raw) ? 1 : 0;
+        if (aStarts !== bStarts) return bStarts - aStarts;
+        if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
+        return b.freeCount - a.freeCount;
+      });
+    const matchedZones = searchPoolZones
+      .filter((item) => {
+        const hay = `${item.zone.name} ${item.zone.code} ${item.zone.address || ''} ${item.zone.category} ${item.zone.areaName || ''} ${item.zone.areaId || ''} ${item.evFreeCount > 0 ? 'ev' : ''} ${item.podFreeCount > 0 ? 'pod' : ''}`.toLowerCase();
+        return matchesAll(hay);
+      })
+      .sort((a, b) => {
+        const aFav = favoriteZoneIds.includes(a.zone.id) ? 1 : 0;
+        const bFav = favoriteZoneIds.includes(b.zone.id) ? 1 : 0;
+        if (aFav !== bFav) return bFav - aFav;
+        if ((a.freeCount > 0) !== (b.freeCount > 0)) return a.freeCount > 0 ? -1 : 1;
+        return a.distanceMeters - b.distanceMeters;
+      });
+    return { areas, zones: matchedZones.slice(0, 6) };
+  }, [searchQuery, enrichedAreas, searchPoolZones, favoriteZoneIds]);
 
   const nearestWithSpace = rankedZones.find((r) => r.freeCount > 0) || rankedZones[0];
 
@@ -674,15 +814,23 @@ export function ParkingMapLocator({
       /* Yandex Maps Viewport Container */
       <div className="relative rounded-[24px] overflow-hidden border border-slate-200/70 dark:border-slate-800 bg-[#EEF3F0] dark:bg-slate-900 shadow-xs isolate z-0">
         {/* Top Floating Search Destination Bar + Optional Expand/Collapse Icons */}
-        <div className="absolute top-3 inset-x-3 z-[500] space-y-1.5">
+        <div ref={searchWrapRef} className="absolute top-3 inset-x-3 z-[500] space-y-1.5">
           <div className="flex items-center gap-1.5">
             <div className="relative flex items-center flex-1 min-w-0">
               <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'ابحث عن الوجهة أو المنطقة...' : 'Search destination or zone'}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchOpen(true);
+                }}
+                placeholder={
+                  isAr
+                    ? 'ابحث عن منطقة مواقف، كود، EV أو POD...'
+                    : 'Search parking area, zone, EV or POD...'
+                }
                 className="w-full h-10 ps-10 pe-9 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/70 dark:border-slate-700 text-xs sm:text-[13px] text-slate-900 dark:text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
               />
               {searchQuery ? (
@@ -742,35 +890,157 @@ export function ParkingMapLocator({
             )}
           </div>
 
-          {/* Live Search Suggestions Dropdown */}
-          {searchMatches.length > 0 && (
-            <div className="rounded-xl bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
-              {searchMatches.map((item) => (
-                <button
-                  key={item.zone.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectRecommendation(item.zone.id, item.bestBay?.id || 'AUTO');
-                    setClickedPinZoneId(item.zone.id);
-                    setFocusedAreaZoneId(item.zone.id);
-                    setSearchQuery('');
-                    if (mapRef.current) {
-                      mapRef.current.setView([item.coords.lat, item.coords.lng], 15, { animate: true });
-                    }
-                  }}
-                  className="w-full px-3.5 py-2.5 text-start flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {item.zone.name} ({item.zone.code})
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">{item.zone.address}</div>
+          {/* Smart Parking Area & Zone Suggestions Dropdown */}
+          {searchOpen && (
+            <div className="max-h-[290px] overflow-y-auto rounded-2xl bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border border-slate-200/90 dark:border-slate-700 shadow-2xl divide-y divide-slate-100 dark:divide-slate-800">
+              {smartSearchResults.areas.length > 0 && (
+                <div>
+                  <div className="px-3.5 py-1.5 bg-slate-50/90 dark:bg-slate-800/70 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {searchQuery.trim()
+                      ? isAr ? 'مناطق المواقف المطابقة' : 'Matching Parking Areas'
+                      : isAr ? 'مناطق المواقف' : 'Parking Areas'}
                   </div>
-                  <span className="text-[11px] font-mono font-bold text-[#4A9F72] shrink-0">
-                    {item.freeCount} {isAr ? 'شاغر' : 'free'}
-                  </span>
-                </button>
-              ))}
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {smartSearchResults.areas.map((area) => (
+                      <div
+                        key={area.id}
+                        className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-sky-50/60 dark:hover:bg-slate-800/70 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectArea?.(area.id);
+                            if (area.firstZone) {
+                              onSelectRecommendation(area.firstZone.zone.id, area.firstZone.bestBay?.id || 'AUTO');
+                              setClickedPinZoneId(area.firstZone.zone.id);
+                              setFocusedAreaZoneId(area.firstZone.zone.id);
+                              if (mapRef.current) {
+                                mapRef.current.setView([area.firstZone.coords.lat, area.firstZone.coords.lng], 14, { animate: true });
+                              }
+                            }
+                            setSearchQuery('');
+                            setSearchOpen(false);
+                          }}
+                          className="flex-1 min-w-0 text-start cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {isAr && area.nameAr ? area.nameAr : area.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-400 shrink-0">{area.code}</span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                            {area.zoneCount} {isAr ? 'مناطق فرعية' : 'zones'} ·{' '}
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              {area.freeCount}/{area.totalCount} {isAr ? 'شاغر' : 'free'}
+                            </span>{' '}
+                            · {isAr ? 'من' : 'from'} {area.minRate} AED/h
+                          </div>
+                        </button>
+                        {onToggleFavoriteArea && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleFavoriteArea(area.id);
+                            }}
+                            aria-label={area.isFav ? 'Remove favorite area' : 'Save area as favorite'}
+                            className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0 transition-colors"
+                          >
+                            <Heart
+                              className={`w-4 h-4 transition-transform ${
+                                area.isFav ? 'fill-rose-500 text-rose-500 scale-110' : 'text-slate-400 hover:text-rose-500'
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {smartSearchResults.zones.length > 0 && (
+                <div>
+                  <div className="px-3.5 py-1.5 bg-slate-50/90 dark:bg-slate-800/70 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {searchQuery.trim()
+                      ? isAr ? 'المواقف والمناطق الفرعية' : 'Matching Zones'
+                      : isAr ? 'المواقف المفضلة' : 'Favorite Zones'}
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {smartSearchResults.zones.map((item) => {
+                      const zFav = favoriteZoneIds.includes(item.zone.id);
+                      return (
+                        <div
+                          key={item.zone.id}
+                          className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-sky-50/60 dark:hover:bg-slate-800/70 transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (item.zone.areaId) onSelectArea?.(item.zone.areaId);
+                              onSelectRecommendation(item.zone.id, item.bestBay?.id || 'AUTO');
+                              setClickedPinZoneId(item.zone.id);
+                              setFocusedAreaZoneId(item.zone.id);
+                              setSearchQuery('');
+                              setSearchOpen(false);
+                              if (mapRef.current) {
+                                mapRef.current.setView([item.coords.lat, item.coords.lng], 15, { animate: true });
+                              }
+                            }}
+                            className="flex-1 min-w-0 text-start cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                {item.zone.name} ({item.zone.code})
+                              </span>
+                              <span className="text-[10.5px] font-mono font-bold text-[#0054A6] dark:text-sky-400 shrink-0 tabular-nums">
+                                {item.freeCount} {isAr ? 'شاغر' : 'free'}
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                              {formatDistance(item.distanceMeters, isAr)} · {item.zone.tariffPeakAed} AED/h
+                              {item.zone.areaName ? ` · ${item.zone.areaName}` : ''}
+                            </div>
+                          </button>
+                          {onToggleFavoriteZone && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleFavoriteZone(item.zone.id);
+                              }}
+                              aria-label={zFav ? 'Remove favorite zone' : 'Save zone as favorite'}
+                              className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0 transition-colors"
+                            >
+                              <Heart
+                                className={`w-4 h-4 transition-transform ${
+                                  zFav ? 'fill-rose-500 text-rose-500 scale-110' : 'text-slate-400 hover:text-rose-500'
+                                }`}
+                              />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {smartSearchResults.areas.length === 0 && smartSearchResults.zones.length === 0 && (
+                <div className="px-4 py-5 text-center space-y-2">
+                  <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    {isAr ? 'لم يتم العثور على منطقة مواقف مطابقة' : 'No matching parking area or zone found'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-[#0054A6] dark:text-sky-300 cursor-pointer"
+                  >
+                    {isAr ? 'مسح البحث' : 'Clear search'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
