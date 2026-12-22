@@ -304,8 +304,16 @@ export interface InspectionCase {
   disputedAt?: string | null;
   disputedBy?: string | null;
   disputeReason?: string | null;
+  appealRef?: string | null;
+  appealAttachments?: Array<{ name: string; dataUrl: string; uploadedAt: string }>;
   confidenceGateReview?: boolean;
   towingRequired?: boolean;
+  towingDelayHours?: number | null;
+  violationCode?: string | null;
+  violationProcedure?: string | null;
+  towPolicy?: ViolationProcedurePolicy | null;
+  requiresHolderRequest?: boolean;
+  addsParkingFees?: boolean;
   exceptionReason?: string | null;
   fineAed?: number;
   settlementStatus?: 'unpaid' | 'paid_early' | 'paid_full' | 'waived';
@@ -413,6 +421,45 @@ export interface InspectorSlotScanLog {
   scannedAt: string;
 }
 
+export type ViolationProcedurePolicy =
+  | 'immediate'
+  | 'after_hours'
+  | 'after_3d_plus_24h_notice'
+  | 'abandoned_7d_plus_15d_notice'
+  | 'add_unpaid_fees'
+  | 'unspecified';
+
+export type ViolationCategory =
+  | 'ticket_permit'
+  | 'duration_bay'
+  | 'obstruction'
+  | 'safety_priority'
+  | 'reserved_holder'
+  | 'abandoned_plates'
+  | 'barrier_fraud';
+
+export interface ViolationRuleConfig {
+  code: string;
+  itemNumber: number;
+  titleAr: string;
+  titleEn: string;
+  fineAed: number;
+  category: ViolationCategory;
+  towPolicy: ViolationProcedurePolicy;
+  towDelayHours?: number;
+  noticeAfterDays?: number;
+  towAfterNoticeHours?: number;
+  towAfterNoticeDays?: number;
+  procedureAr: string;
+  procedureEn: string;
+  addsParkingFees?: boolean;
+  requiresHolderRequest?: boolean;
+  zeroGrace: boolean;
+  enabled: boolean;
+  linkedViolationType: InspectionCase['violationType'];
+  sourceNote?: string;
+}
+
 export interface ParkingSystemConfig {
   id: string;
   name: string;
@@ -430,6 +477,8 @@ export interface ParkingSystemConfig {
     repeatOffenderMultiplier: number;
     earlyPaymentDiscountPct: number;
   };
+  violationPresetName?: string;
+  violationCatalog?: ViolationRuleConfig[];
   enforcement: {
     initialGraceMin: number;
     systemRecheckMin: number;
@@ -453,14 +502,21 @@ export interface ParkingSystemConfig {
 
 export interface PaymentPermitRecord {
   id?: string;
+  referenceId?: string;
+  driverId?: string | null;
   plate: string;
   type: 'Active Session' | 'Resident Permit' | 'POD Permit' | 'Company Permit' | 'EV Pass';
   zoneId: string;
   validUntil: string;
-  status: 'active' | 'expired';
+  status: 'active' | 'expired' | 'pending_review' | 'rejected' | 'returned';
   autoRenew?: boolean;
   checkedOutAt?: string | null;
   totalPaidAed?: number;
+  attachments?: Array<{ name: string; dataUrl: string; uploadedAt: string }>;
+  submittedAt?: string | null;
+  reviewNotes?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
 }
 
 export interface IntegrationConnector {
@@ -723,7 +779,7 @@ export interface DriverNotice {
   plate: string;
   caseId?: string | null;
   receiptId?: string | null;
-  kind: 'fine_issued' | 'fine_cancelled' | 'appeal_received' | 'appeal_upheld' | 'appeal_approved' | 'refund_issued';
+  kind: 'fine_issued' | 'fine_cancelled' | 'appeal_received' | 'appeal_upheld' | 'appeal_approved' | 'refund_issued' | 'permit_activated' | 'permit_review';
   title: string;
   body: string;
   createdAt: string;
@@ -1074,6 +1130,7 @@ export interface DriverReceipt {
   refunded?: boolean;
   refundedAt?: string | null;
   refundReason?: string | null;
+  refundRef?: string | null;
   driverId?: string | null;
 }
 

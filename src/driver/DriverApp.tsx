@@ -51,6 +51,7 @@ import type {
   InspectionCase,
   ParkingZone,
 } from '../types/parkingHub';
+import { getShortProcedureBadge } from '../data/abuDhabiViolations2017';
 import { UaeLicensePlate } from '../components/UaePlateAndDossier';
 import {
   PlatePhotoScanner,
@@ -88,6 +89,7 @@ import {
   fetchDriverState,
   payCitationFine,
   purchaseDriverPermit,
+  resubmitDriverPermit,
   sendCustomerSmsOtp,
   stopParkingSession,
   toggleDriverPermitAutoRenew,
@@ -483,9 +485,11 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   const [payingCase, setPayingCase] = useState<InspectionCase | null>(null);
   const [disputingCase, setDisputingCase] = useState<InspectionCase | null>(null);
   const [disputeReason, setDisputeReason] = useState('Active ParkPay / SMS parking ticket covered this period');
+  const [disputeAttachments, setDisputeAttachments] = useState<Array<{ name: string; dataUrl: string }>>([]);
   const [inspectedCase, setInspectedCase] = useState<InspectionCase | null>(null);
   const [finePaymentMethod, setFinePaymentMethod] = useState<DriverReceipt['paymentMethod']>('Apple Pay');
   const [simGateway, setSimGateway] = useState<SimulatedGatewayState | null>(null);
+  const finePayKeyRef = useRef<{ caseId: string; key: string } | null>(null);
 
   // Permits & Vehicles UI State
   const [showAddVehicle, setShowAddVehicle] = useState(false);
@@ -496,6 +500,13 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   const [permitTypeInput, setPermitTypeInput] = useState<'Resident Permit' | 'EV Pass' | 'POD Permit' | 'Company Permit'>('Resident Permit');
   const [permitZoneInput, setPermitZoneInput] = useState<string>('ALL');
   const [permitDaysInput, setPermitDaysInput] = useState<number>(30);
+  const [permitAttachments, setPermitAttachments] = useState<Array<{ name: string; dataUrl: string }>>([]);
+  const [resubmitDraft, setResubmitDraft] = useState<{
+    permitId: string;
+    referenceId?: string;
+    note: string;
+    attachments: Array<{ name: string; dataUrl: string }>;
+  } | null>(null);
   const [newEmirate, setNewEmirate] = useState<DriverVehicle['emirate']>('Abu Dhabi');
   const [newCode, setNewCode] = useState('5');
   const [newNumber, setNewNumber] = useState('');
@@ -774,6 +785,16 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     );
   }, [data, myPlatesSet, nowMs]);
 
+  const myPermitRequests = useMemo(() => {
+    if (!data) return [];
+    return data.paymentsPermits.filter(
+      (p) =>
+        (p.status === 'pending_review' || p.status === 'returned' || p.status === 'rejected') &&
+        p.type !== 'Active Session' &&
+        myPlatesSet.has(p.plate.toUpperCase())
+    );
+  }, [data, myPlatesSet]);
+
   const lastParkedZone = useMemo(() => {
     if (!data?.receipts?.length || !data?.zones?.length) return undefined;
     const recent = data.receipts.find(
@@ -1037,13 +1058,21 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       setSimGateway((prev) => (prev ? { ...prev, stage: 'authorizing' } : null));
       const isCardFine =
         finePaymentMethod.toLowerCase().includes('visa') || finePaymentMethod.toLowerCase().includes('card');
+      if (!finePayKeyRef.current || finePayKeyRef.current.caseId !== payingCase.id) {
+        const rand = typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        finePayKeyRef.current = { caseId: payingCase.id, key: `pay-${payingCase.id}-${rand}` };
+      }
       const res = await payCitationFine({
         driverId: activeDriverId,
         caseId: payingCase.id,
         paymentMethod: finePaymentMethod,
         cardNumber: isCardFine ? cardNumberInput : undefined,
         otpCode: isCardFine ? cardOtpInput : undefined,
+        idempotencyKey: finePayKeyRef.current.key,
       });
+      finePayKeyRef.current = null;
       setSimGateway({
         stage: 'approved',
         amountAed: res.receipt.totalAed,
@@ -1058,8 +1087,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       setToast({
         kind: 'success',
         text: isAr
-          ? `تم سداد المخالفة ${res.receipt.referenceCode} بمبلغ ${res.receipt.totalAed.toFixed(2)} د.إ`
-          : `Citation settled (${res.receipt.referenceCode}) · AED ${res.receipt.totalAed.toFixed(2)}`,
+          ? `تم سداد المخالفة ${res.receipt.referenceCode} بمبلغ ${res.receipt.totalAed.toFixed(2)} د.إ${res.idempotentReplay ? ' (مؤكد مسبقاً)' : ''}`
+          : `Citation settled (${res.receipt.referenceCode}) · AED ${res.receipt.totalAed.toFixed(2)}${res.idempotentReplay ? ' (already processed)' : ''}`,
       });
     } catch (err) {
       setSimGateway(null);
@@ -1067,6 +1096,40 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const readFilesAsAttachments = async (
+    fileList: FileList | null,
+    existing: Array<{ name: string; dataUrl: string }>
+  ): Promise<Array<{ name: string; dataUrl: string }>> => {
+    if (!fileList || fileList.length === 0) return existing;
+    const allowed = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']);
+    const next = [...existing];
+    for (const file of Array.from(fileList)) {
+      if (next.length >= 3) break;
+      if (!allowed.has(file.type.toLowerCase())) {
+        setToast({
+          kind: 'error',
+          text: isAr ? 'يرجى إرفاق صور JPG/PNG/WEBP أو ملف PDF فقط' : 'Only JPG, PNG, WEBP, or PDF files are supported',
+        });
+        continue;
+      }
+      if (file.size > 2.5 * 1024 * 1024) {
+        setToast({
+          kind: 'error',
+          text: isAr ? 'الحد الأقصى لحجم الملف 2.5 ميجابايت' : 'Each attachment must be under 2.5 MB',
+        });
+        continue;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read file'));
+        reader.readAsDataURL(file);
+      });
+      next.push({ name: file.name, dataUrl });
+    }
+    return next.slice(0, 3);
   };
 
   const handleSubmitDispute = async () => {
@@ -1077,14 +1140,17 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         driverId: activeDriverId,
         caseId: disputingCase.id,
         reason: disputeReason,
+        attachments: disputeAttachments,
       });
       setData(res.driverState);
       setDisputingCase(null);
+      setDisputeAttachments([]);
+      const refTag = res.appealRef ? ` (${res.appealRef})` : '';
       setToast({
         kind: 'success',
         text: isAr
-          ? `تم إرسال طلب مراجعة المخالفة ${disputingCase.id} لمركز العمليات`
-          : `Dispute submitted for ${disputingCase.id} — operator review queued`,
+          ? `تم إرسال الاعتراض${refTag} على المخالفة ${disputingCase.id} لمركز العمليات`
+          : `Appeal submitted${refTag} for ${disputingCase.id} — operator review queued`,
       });
     } catch (err) {
       setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to submit dispute' });
@@ -1106,17 +1172,45 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         zoneId: permitZoneInput,
         days: permitDaysInput,
         paymentMethod,
+        attachments: permitAttachments,
       });
       setData(res.driverState);
-      setShowPermitsModal(false);
+      setPermitAttachments([]);
+      const refLabel = res.permit?.referenceId || res.receipt.referenceCode;
       setToast({
         kind: 'success',
         text: isAr
-          ? `تم تفعيل ${permitTypeInput} للمركبة ${targetPlate}`
-          : `${permitTypeInput} activated for ${targetPlate} (${res.receipt.referenceCode})`,
+          ? `تم إرسال طلب ${permitTypeInput} للمراجعة (${refLabel}) للمركبة ${targetPlate}`
+          : `${permitTypeInput} request submitted for review (${refLabel}) · Pending approval`,
       });
     } catch (err) {
-      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to activate permit' });
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to submit permit request' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResubmitPermit = async () => {
+    if (!resubmitDraft) return;
+    setBusy(true);
+    try {
+      const res = await resubmitDriverPermit({
+        driverId: activeDriverId,
+        permitId: resubmitDraft.permitId,
+        note: resubmitDraft.note.trim() || undefined,
+        attachments: resubmitDraft.attachments,
+      });
+      setData(res.driverState);
+      const refLabel = res.permit?.referenceId || resubmitDraft.referenceId || resubmitDraft.permitId;
+      setResubmitDraft(null);
+      setToast({
+        kind: 'success',
+        text: isAr
+          ? `تمت إعادة إرسال طلب التصريح (${refLabel}) للمراجعة`
+          : `Permit request (${refLabel}) resubmitted for Operations review`,
+      });
+    } catch (err) {
+      setToast({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to resubmit permit' });
     } finally {
       setBusy(false);
     }
@@ -3461,7 +3555,27 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                     {c.id} · {zone?.code || c.zoneId} · Bay {c.spaceId}
                                     {c.rmsMeta ? ` · ${isAr ? 'روبوت الدورية' : 'RMS Patrol'}` : ''}
                                   </div>
-                                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{c.violationType}</h3>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{c.violationType}</h3>
+                                    {c.violationCode && (
+                                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[#0054A6] dark:text-sky-300">
+                                        {c.violationCode}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(c.towPolicy || c.addsParkingFees || c.requiresHolderRequest) && (
+                                    <div className="text-[10.5px] font-semibold text-rose-700 dark:text-rose-300">
+                                      {getShortProcedureBadge(
+                                        {
+                                          towPolicy: c.towPolicy,
+                                          towDelayHours: c.towingDelayHours,
+                                          addsParkingFees: c.addsParkingFees,
+                                          requiresHolderRequest: c.requiresHolderRequest,
+                                        },
+                                        isAr
+                                      )}
+                                    </div>
+                                  )}
                                   <UaeLicensePlate plate={c.plate} size="sm" />
                                 </div>
 
@@ -3546,11 +3660,23 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                 </div>
                               </div>
                               {!isPaid && (c.stage === 'disputed' || c.stage === 'awaiting_review') && (
-                                <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 rounded-xl px-3 py-1.5">
-                                  {isAr
-                                    ? 'الاعتراض قيد مراجعة مركز العمليات — السداد موقوف مؤقتاً'
-                                    : 'Appeal Under Operations Review — Payment Paused'}
-                                  {c.disputeReason ? ` · ${c.disputeReason}` : ''}
+                                <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 rounded-xl px-3 py-1.5 space-y-0.5">
+                                  <div>
+                                    {isAr
+                                      ? 'الاعتراض قيد مراجعة مركز العمليات — السداد موقوف مؤقتاً'
+                                      : 'Appeal Under Operations Review — Payment Paused'}
+                                    {c.appealRef ? ` · ${c.appealRef}` : ''}
+                                  </div>
+                                  {c.disputeReason && (
+                                    <div className="text-[10.5px] opacity-90">{c.disputeReason}</div>
+                                  )}
+                                  {c.appealAttachments && c.appealAttachments.length > 0 && (
+                                    <div className="text-[10px] font-mono opacity-80">
+                                      {isAr
+                                        ? `${c.appealAttachments.length} مرفق`
+                                        : `${c.appealAttachments.length} attachment(s) submitted`}
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -4961,6 +5087,43 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 className="w-full p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
               />
 
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  {isAr ? 'مرفقات داعمة (اختياري — حتى 3 ملفات)' : 'Supporting Attachments (optional, up to 3 files)'}
+                </label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  multiple
+                  onChange={async (e) => {
+                    const next = await readFilesAsAttachments(e.target.files, disputeAttachments);
+                    setDisputeAttachments(next);
+                    e.target.value = '';
+                  }}
+                  className="block w-full text-[11px] text-slate-600 dark:text-slate-300 file:mr-2 file:rounded-xl file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-1.5 file:text-[11px] file:font-semibold file:text-[#0054A6] cursor-pointer"
+                />
+                {disputeAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {disputeAttachments.map((att, idx) => (
+                      <span
+                        key={`${att.name}-${idx}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        <span className="truncate max-w-[140px]">{att.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDisputeAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                          aria-label={`Remove ${att.name}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 disabled={busy}
@@ -5041,8 +5204,117 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 </div>
               )}
 
+              {myPermitRequests.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-slate-500">
+                    {isAr ? 'طلبات التصاريح قيد المتابعة' : 'Permit Requests & Reviews'}
+                  </div>
+                  {myPermitRequests.map((perm, idx) => {
+                    const pid = perm.id || perm.referenceId || `${perm.plate}-${perm.type}-${idx}`;
+                    const statusText =
+                      perm.status === 'pending_review'
+                        ? isAr ? 'قيد المراجعة' : 'Pending Review'
+                        : perm.status === 'returned'
+                          ? isAr ? 'معاد للاستكمال' : 'Returned'
+                          : isAr ? 'مرفوض' : 'Rejected';
+                    const statusCls =
+                      perm.status === 'pending_review'
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                        : perm.status === 'returned'
+                          ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
+                          : 'bg-rose-100 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300';
+                    return (
+                      <div
+                        key={pid}
+                        className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 space-y-1.5 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 dark:text-white">{perm.type}</div>
+                            <div className="font-mono text-[10.5px] text-slate-500">
+                              {perm.referenceId || perm.plate} · {perm.plate} · {perm.zoneId === 'ALL' ? 'All Zones' : perm.zoneId}
+                            </div>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${statusCls}`}>
+                            {statusText}
+                          </span>
+                        </div>
+                        {perm.reviewNotes && (
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                            {perm.reviewNotes}
+                          </div>
+                        )}
+                        {perm.status === 'returned' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setResubmitDraft({
+                                permitId: perm.id || perm.referenceId || '',
+                                referenceId: perm.referenceId,
+                                note: '',
+                                attachments: [],
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            {isAr ? 'استكمال وإعادة إرسال' : 'Complete & Resubmit'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {resubmitDraft && (
+                <div className="rounded-2xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800 p-3 space-y-2">
+                  <div className="text-xs font-bold text-sky-900 dark:text-sky-200">
+                    {isAr
+                      ? `إعادة إرسال الطلب ${resubmitDraft.referenceId || resubmitDraft.permitId}`
+                      : `Resubmit Permit ${resubmitDraft.referenceId || resubmitDraft.permitId}`}
+                  </div>
+                  <input
+                    type="text"
+                    value={resubmitDraft.note}
+                    onChange={(e) => setResubmitDraft({ ...resubmitDraft, note: e.target.value })}
+                    placeholder={isAr ? 'ملاحظات إضافية...' : 'Add note for reviewer...'}
+                    className="w-full px-3 py-2 rounded-xl border border-sky-200 dark:border-sky-700 bg-white dark:bg-slate-900 text-xs"
+                  />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    multiple
+                    onChange={async (e) => {
+                      const next = await readFilesAsAttachments(e.target.files, resubmitDraft.attachments);
+                      setResubmitDraft((prev) => (prev ? { ...prev, attachments: next } : null));
+                      e.target.value = '';
+                    }}
+                    className="block w-full text-[11px] text-slate-600 dark:text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-white dark:file:bg-slate-800 file:px-2.5 file:py-1 file:text-[11px] file:font-semibold file:text-[#0054A6] cursor-pointer"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setResubmitDraft(null)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-200/80 dark:bg-slate-800 text-[11px] font-semibold cursor-pointer"
+                    >
+                      {isAr ? 'إلغاء' : 'Cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleResubmitPermit}
+                      className="px-3 py-1.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'إعادة الإرسال' : 'Resubmit for Review'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <div className="text-xs font-bold text-slate-500">{isAr ? 'إصدار أو تجديد تصريح' : 'Activate / Renew Pass'}</div>
+                <div className="text-xs font-bold text-slate-500">
+                  {isAr ? 'تقديم طلب تصريح جديد' : 'Request New Permit (Requires Approval)'}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   {(
                     [
@@ -5103,14 +5375,51 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   </div>
                 </div>
 
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-slate-500">
+                    {isAr ? 'مستندات إثبات (اختياري — حتى 3 ملفات)' : 'Supporting Documents (optional, up to 3 files)'}
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    multiple
+                    onChange={async (e) => {
+                      const next = await readFilesAsAttachments(e.target.files, permitAttachments);
+                      setPermitAttachments(next);
+                      e.target.value = '';
+                    }}
+                    className="block w-full text-[11px] text-slate-600 dark:text-slate-300 file:mr-2 file:rounded-xl file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-1.5 file:text-[11px] file:font-semibold file:text-[#0054A6] cursor-pointer"
+                  />
+                  {permitAttachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {permitAttachments.map((att, idx) => (
+                        <span
+                          key={`${att.name}-${idx}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          <span className="truncate max-w-[140px]">{att.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setPermitAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                            aria-label={`Remove ${att.name}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="submit"
                   disabled={busy}
                   className="w-full min-h-[46px] rounded-2xl bg-[#0054A6] hover:bg-[#004488] text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
                 >
                   {busy
-                    ? isAr ? 'جارٍ التفعيل...' : 'Activating Pass...'
-                    : isAr ? `تفعيل للمركبة ${selectedPlate}` : `Activate Pass for ${selectedPlate}`}
+                    ? isAr ? 'جارٍ إرسال الطلب...' : 'Submitting Request...'
+                    : isAr ? `إرسال طلب للمراجعة (${selectedPlate})` : `Submit Request for Review (${selectedPlate})`}
                 </button>
               </div>
             </motion.form>

@@ -32,6 +32,7 @@ import type { InspectionCase, ParkingHubState } from '../types/parkingHub';
 import { ResilientImage } from './StatusText';
 import { TRANSLATIONS, isRtlLanguage, pickLang, type Language } from '../i18n/translations';
 import { getExactViolationLabel, getExactViolationTags } from '../utils/violationLabel';
+import { getShortProcedureBadge } from '../data/abuDhabiViolations2017';
 import { PatrolRobotSvgIcon, UaeLicensePlate } from './UaePlateAndDossier';
 import { authFetch } from '../utils/authClient';
 import { CaseHistoryAndChatPanel } from './CaseHistoryAndChatPanel';
@@ -1564,10 +1565,30 @@ export function InspectionCasesView({
                       </button>
                     )}
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  {isAr
-                    ? `الغرامة المرتبطة تلقائياً: ${getConfiguredFineForType(violationTypeInput)} درهم`
-                    : `Auto-adjusted fine & bay rule: AED ${getConfiguredFineForType(violationTypeInput)}`}
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
+                  <span>
+                    {isAr
+                      ? `الغرامة المرتبطة تلقائياً: ${getConfiguredFineForType(violationTypeInput)} درهم`
+                      : `Auto-adjusted fine & bay rule: AED ${getConfiguredFineForType(violationTypeInput)}`}
+                  </span>
+                  {selectedCase.violationCode && (
+                    <span className="font-mono font-bold text-[#0054A6] dark:text-sky-300">
+                      {selectedCase.violationCode}
+                    </span>
+                  )}
+                  {(selectedCase.towPolicy || selectedCase.addsParkingFees || selectedCase.requiresHolderRequest) && (
+                    <span className="font-semibold text-rose-700 dark:text-rose-300">
+                      · {getShortProcedureBadge(
+                        {
+                          towPolicy: selectedCase.towPolicy,
+                          towDelayHours: selectedCase.towingDelayHours,
+                          addsParkingFees: selectedCase.addsParkingFees,
+                          requiresHolderRequest: selectedCase.requiresHolderRequest,
+                        },
+                        isAr
+                      )}
+                    </span>
+                  )}
                 </p>
               </div>
 

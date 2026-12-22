@@ -67,9 +67,18 @@ import type {
   ScenarioResult,
   SpaceType,
   UserRole,
+  ViolationCategory,
+  ViolationProcedurePolicy,
+  ViolationRuleConfig,
   ZoneAnalyticsSummary,
   ZoneGpkgLayer,
 } from './src/types/parkingHub.ts';
+import {
+  ABU_DHABI_VIOLATIONS_2017,
+  cloneViolationCatalog,
+  defaultCodeForViolationType,
+  syncSummaryFinesFromCatalog,
+} from './src/data/abuDhabiViolations2017.ts';
 import {
   cancelPaidPlateByReference,
   evaluatePlateStatus,
@@ -2251,7 +2260,7 @@ const configs: ParkingSystemConfig[] = [
       PZ_Y3: { tariffPeakAed: 5, tariffOffPeakAed: 2, maxDurationHours: 2, gracePeriodMinutes: 10, evSurchargePct: 0 },
     },
     fines: {
-      nonPaymentAed: 150,
+      nonPaymentAed: 200,
       overstayAed: 100,
       podMisuseAed: 1000,
       evNonChargingAed: 250,
@@ -2259,6 +2268,8 @@ const configs: ParkingSystemConfig[] = [
       repeatOffenderMultiplier: 1.5,
       earlyPaymentDiscountPct: 35,
     },
+    violationPresetName: 'Abu Dhabi 2017 Schedule (31 Rules)',
+    violationCatalog: cloneViolationCatalog(ABU_DHABI_VIOLATIONS_2017),
     enforcement: {
       initialGraceMin: 5,
       systemRecheckMin: 5,
@@ -2307,6 +2318,14 @@ const configs: ParkingSystemConfig[] = [
       repeatOffenderMultiplier: 2.0,
       earlyPaymentDiscountPct: 25,
     },
+    violationPresetName: 'Abu Dhabi 2017 (Peak Events Override)',
+    violationCatalog: cloneViolationCatalog(ABU_DHABI_VIOLATIONS_2017).map((r) =>
+      r.code === 'AD-08' || r.code === 'AD-09'
+        ? { ...r, fineAed: 150 }
+        : r.code === 'AD-25'
+          ? { ...r, fineAed: 750 }
+          : r
+    ),
     enforcement: {
       initialGraceMin: 5,
       systemRecheckMin: 3,
@@ -2355,6 +2374,14 @@ const configs: ParkingSystemConfig[] = [
       repeatOffenderMultiplier: 1.25,
       earlyPaymentDiscountPct: 50,
     },
+    violationPresetName: 'Abu Dhabi 2017 (Courtesy Override)',
+    violationCatalog: cloneViolationCatalog(ABU_DHABI_VIOLATIONS_2017).map((r) =>
+      r.code === 'AD-01' || r.code === 'AD-02'
+        ? { ...r, fineAed: 100 }
+        : r.code === 'AD-08' || r.code === 'AD-09'
+          ? { ...r, fineAed: 75 }
+          : r
+    ),
     enforcement: {
       initialGraceMin: 15,
       systemRecheckMin: 8,
@@ -2383,10 +2410,35 @@ function getActiveConfig(): ParkingSystemConfig {
   return configs.find((c) => c.id === activeConfigId) || configs[0];
 }
 
+function resolveViolationRule(
+  cfg: ParkingSystemConfig,
+  violationType: InspectionCase['violationType'],
+  explicitCode?: string | null
+): ViolationRuleConfig | undefined {
+  const catalog = Array.isArray(cfg.violationCatalog) && cfg.violationCatalog.length > 0
+    ? cfg.violationCatalog
+    : ABU_DHABI_VIOLATIONS_2017;
+  if (explicitCode) {
+    const clean = String(explicitCode).trim().toUpperCase();
+    const byCode = catalog.find((r) => r.code.toUpperCase() === clean && r.enabled);
+    if (byCode) return byCode;
+  }
+  const preferredCode = defaultCodeForViolationType(violationType);
+  return (
+    catalog.find((r) => r.code === preferredCode && r.enabled) ||
+    catalog.find((r) => r.linkedViolationType === violationType && r.enabled)
+  );
+}
+
 function getFineForViolation(
   violationType: InspectionCase['violationType'],
-  cfg: ParkingSystemConfig
+  cfg: ParkingSystemConfig,
+  explicitCode?: string | null
 ): number {
+  if (explicitCode) {
+    const exact = resolveViolationRule(cfg, violationType, explicitCode);
+    if (exact && Number.isFinite(exact.fineAed) && exact.fineAed >= 0) return exact.fineAed;
+  }
   switch (violationType) {
     case 'Non-payment':
       return cfg.fines.nonPaymentAed;
@@ -2405,9 +2457,34 @@ function getFineForViolation(
   }
 }
 
-// Sync initial fines onto seeded cases
+function enrichCaseWithViolationRule(
+  c: InspectionCase,
+  cfg: ParkingSystemConfig,
+  explicitCode?: string | null
+): void {
+  const preserveZeroFine = c.stage === 'rejected' || c.settlementStatus === 'waived';
+  const rule = resolveViolationRule(cfg, c.violationType, explicitCode || c.violationCode);
+  if (rule) {
+    c.violationCode = rule.code;
+    c.violationProcedure = rule.procedureEn;
+    c.towPolicy = rule.towPolicy;
+    c.towingRequired = rule.towPolicy === 'immediate';
+    c.towingDelayHours = rule.towPolicy === 'after_hours' ? rule.towDelayHours ?? 4 : null;
+    c.requiresHolderRequest = Boolean(rule.requiresHolderRequest);
+    c.addsParkingFees = Boolean(rule.addsParkingFees);
+    if (preserveZeroFine) {
+      c.fineAed = 0;
+    } else {
+      c.fineAed = explicitCode || c.violationCode === rule.code ? rule.fineAed : getFineForViolation(c.violationType, cfg);
+    }
+  } else if (!preserveZeroFine) {
+    c.fineAed = getFineForViolation(c.violationType, cfg);
+  }
+}
+
+// Sync initial fines & Abu Dhabi 2017 procedure metadata onto seeded cases
 for (const c of cases) {
-  c.fineAed = getFineForViolation(c.violationType, getActiveConfig());
+  enrichCaseWithViolationRule(c, getActiveConfig());
 }
 
 function applyConfigToSystem(cfg: ParkingSystemConfig, actor = 'Amro Ahmed') {
@@ -2424,9 +2501,9 @@ function applyConfigToSystem(cfg: ParkingSystemConfig, actor = 'Amro Ahmed') {
     }
   }
 
-  // Update open & confirmed violation fines across cases
+  // Update open & confirmed violation fines + tow/procedure metadata across cases
   for (const c of cases) {
-    c.fineAed = getFineForViolation(c.violationType, cfg);
+    enrichCaseWithViolationRule(c, cfg, c.violationCode);
   }
 
   // Update patrolling RMS robots speed & return threshold rules
@@ -5229,6 +5306,13 @@ async function startServer() {
   anprReads.length = 0;
   driverVehicles.length = 0;
   loadPersistedWorkspaceState();
+  // Ensure every persisted case is synced with the active violation catalog metadata
+  const startupCfg = getActiveConfig();
+  for (const c of cases) {
+    if (!c.violationCode || !c.towPolicy) {
+      enrichCaseWithViolationRule(c, startupCfg, c.violationCode);
+    }
+  }
 
   // Reconcile every bay's status & color against its CURRENT vehicle's active payment/permit and real active cases
   const reconcileAllSpaceStatuses = () => {
@@ -9736,13 +9820,24 @@ async function startServer() {
   // UC-76 & UC-77: Dedicated Field Inspector Issue Fine (mandatory photo proof)
   app.post('/api/field/fine', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     const authUser = (req as any).authUser as AuthSessionUser;
-    const { plate, zoneId, spaceId, violationType, note, imageUrl, incidentId } = (req.body || {}) as Record<string, any>;
+    const { plate, zoneId, spaceId, violationType, violationCode, holderRequestConfirmed, note, imageUrl, incidentId } = (req.body || {}) as Record<string, any>;
     const cleanPlate = normalizeCanonicalPlate(String(plate || ''));
     if (!cleanPlate) return res.status(422).json({ error: 'Plate number is required' });
     if (typeof imageUrl !== 'string' || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(imageUrl)) {
       return res.status(422).json({
         error: 'Evidence photo proof is mandatory to issue a field fine.',
         code: 'PHOTO_REQUIRED',
+      });
+    }
+
+    const activeCfgForRule = getActiveConfig();
+    const matchedRule = violationCode
+      ? resolveViolationRule(activeCfgForRule, 'Non-payment', String(violationCode))
+      : undefined;
+    if (matchedRule?.requiresHolderRequest && !holderRequestConfirmed) {
+      return res.status(422).json({
+        error: `Rule ${matchedRule.code} requires verification of a request from the reserved-permit holder before issuing the citation.`,
+        code: 'HOLDER_REQUEST_REQUIRED',
       });
     }
 
@@ -9754,11 +9849,13 @@ async function startServer() {
     );
     const resolvedSpaceId = matchedSpace?.id || matchedSpace?.code || String(spaceId || '').trim().slice(0, 24) || `${resolvedZoneId}-BAY`;
     const vType: InspectionCase['violationType'] =
-      ['Non-payment', 'Overstay', 'POD misuse', 'EV non-charging', 'Restricted zone', 'Double parking'].includes(violationType)
-        ? violationType
-        : matchedSpace?.paymentStatus === 'expired'
-          ? 'Overstay'
-          : 'Non-payment';
+      matchedRule
+        ? matchedRule.linkedViolationType
+        : ['Non-payment', 'Overstay', 'POD misuse', 'EV non-charging', 'Restricted zone', 'Double parking'].includes(violationType)
+          ? violationType
+          : matchedSpace?.paymentStatus === 'expired'
+            ? 'Overstay'
+            : 'Non-payment';
     const dup = hasRecentDuplicateFine(cleanPlate, resolvedZoneId, undefined, vType);
     if (dup) {
       return res.status(409).json({
@@ -9767,7 +9864,9 @@ async function startServer() {
     }
 
     const isZeroGraceRuleViolation =
-      vType === 'POD misuse' || vType === 'Restricted zone' || vType === 'Double parking' || vType === 'EV non-charging';
+      matchedRule
+        ? matchedRule.zeroGrace
+        : vType === 'POD misuse' || vType === 'Restricted zone' || vType === 'Double parking' || vType === 'EV non-charging';
 
     // Branch A (Non-payment / Overstay): enforce 10-minute grace period before proposing violation
     const openFollowUp = fieldFollowUps.find(
@@ -9806,7 +9905,9 @@ async function startServer() {
     }
 
     const activeCfg = getActiveConfig();
-    const fineAed = getFineForViolation(vType, activeCfg) || getDefaultFineAed(vType);
+    const fineAed = matchedRule
+      ? matchedRule.fineAed
+      : getFineForViolation(vType, activeCfg) || getDefaultFineAed(vType);
 
     // Reuse & upgrade the existing unified Case ID from initial inspection / grace period so the same unique ID persists across all systems
     const existingActiveCase =
@@ -9919,6 +10020,7 @@ async function startServer() {
       };
       cases.unshift(newCase);
     }
+    enrichCaseWithViolationRule(newCase, activeCfg, matchedRule?.code || (violationCode ? String(violationCode) : undefined));
     const isPostGraceExpiredFollowUp = Boolean(
       !isZeroGraceRuleViolation &&
         openFollowUp &&
@@ -10308,9 +10410,9 @@ async function startServer() {
     res.json({ ok: true, caseRecord: c, ...result });
   });
 
-  app.post('/api/hub/cases/:id/decision', (req, res) => {
+  app.post('/api/hub/cases/:id/decision', requireRoles('admin', 'ops'), (req, res) => {
     const { id } = req.params;
-    const { decision, correctedPlate, violationType, notes, operatorName, forceDuplicate, forceConfirmPaid } = req.body || {};
+    const { decision, correctedPlate, violationType, violationCode, notes, operatorName, forceDuplicate, forceConfirmPaid } = req.body || {};
     if (!['confirm', 'reject', 'defer'].includes(decision)) {
       return res.status(400).json({ error: 'Invalid decision value' });
     }
@@ -10330,6 +10432,9 @@ async function startServer() {
       violationType !== c.violationType
     ) {
       applyViolationAlertTypeToCase(c, violationType, actor, 'Adjusted during case review');
+    }
+    if (violationCode) {
+      enrichCaseWithViolationRule(c, getActiveConfig(), String(violationCode));
     }
     if (decision === 'reject' && String(notes || '').trim().length < 3) {
       return res.status(400).json({
@@ -10434,7 +10539,7 @@ async function startServer() {
     if (decision === 'confirm') {
       const activeCfgConfirm = getActiveConfig();
       c.stage = 'confirmed';
-      c.fineAed = getFineForViolation(c.violationType, activeCfgConfirm) || getDefaultFineAed(c.violationType);
+      enrichCaseWithViolationRule(c, activeCfgConfirm, violationCode ? String(violationCode) : c.violationCode);
       c.settlementStatus = c.settlementStatus || 'unpaid';
       if (space) {
         space.status = 'violation';
@@ -10564,7 +10669,7 @@ async function startServer() {
   });
 
   // Two-Way Case Communication Chat (Admin / Operator <-> Field Inspector) with Date & Time Stamps
-  app.post('/api/hub/cases/:id/messages', (req, res) => {
+  app.post('/api/hub/cases/:id/messages', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     const c = cases.find((item) => item.id === req.params.id);
     if (!c) return res.status(404).json({ error: 'Case not found' });
     const rawMsg = String(req.body?.message || '').trim();
@@ -10615,7 +10720,7 @@ async function startServer() {
   });
 
   // Operations Audit: Return case for additional field evidence (mandatory reason)
-  app.post('/api/hub/cases/:id/return', (req, res) => {
+  app.post('/api/hub/cases/:id/return', requireRoles('admin', 'ops'), (req, res) => {
     const c = cases.find((item) => item.id === req.params.id);
     if (!c) return res.status(404).json({ error: 'Case not found' });
     const space = spaces.find(
@@ -10694,7 +10799,7 @@ async function startServer() {
   });
 
   // Operations Audit: Resubmit returned case with updated note & optional validated evidence photo
-  app.post('/api/hub/cases/:id/resubmit', async (req, res) => {
+  app.post('/api/hub/cases/:id/resubmit', requireRoles('inspector', 'admin', 'ops'), async (req, res) => {
     const c = cases.find((item) => item.id === req.params.id);
     if (!c) return res.status(404).json({ error: 'Case not found' });
     const note = String(req.body?.note || '').trim().slice(0, 300);
@@ -10772,7 +10877,7 @@ async function startServer() {
   });
 
   // Operations Audit: 1-Click Approve Clear Cases (confidence >= 95%, first round, non-inspector, 2-shot for Non-payment, real photo, unpaid)
-  app.post('/api/hub/cases/approve-clear', (req, res) => {
+  app.post('/api/hub/cases/approve-clear', requireRoles('admin', 'ops'), (req, res) => {
     const actor = String(req.body?.operatorName || 'Amro Ahmed').slice(0, 64);
     const approvedIds: string[] = [];
     const skipped: Array<{ id: string; reason: string }> = [];
@@ -10883,7 +10988,7 @@ async function startServer() {
     res.json({ ok: true, paidPlates: listPaidPlates() });
   });
 
-  app.post('/api/hub/paid-plates', (req, res) => {
+  app.post('/api/hub/paid-plates', requireRoles('admin', 'ops'), (req, res) => {
     try {
       const { reference, plate, zoneId, validFrom, validUntil, durationHours, provider, amountAed, note, actor } =
         req.body || {};
@@ -10916,7 +11021,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/hub/paid-plates/csv', (req, res) => {
+  app.post('/api/hub/paid-plates/csv', requireRoles('admin', 'ops'), (req, res) => {
     try {
       const { csv, defaultZoneId, actor } = req.body || {};
       const summary = importPaidPlatesCsv(String(csv || ''), String(defaultZoneId || zones[0]?.id || 'ALL'), String(actor || 'Operator'));
@@ -10928,7 +11033,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/hub/paid-plates/:reference', (req, res) => {
+  app.delete('/api/hub/paid-plates/:reference', requireRoles('admin', 'ops'), (req, res) => {
     const cancelled = cancelPaidPlateByReference(req.params.reference);
     if (!cancelled) return res.status(404).json({ error: 'Paid-plate reference not found' });
     broadcastState();
@@ -10969,10 +11074,16 @@ async function startServer() {
   app.get('/api/hub/plates/lookup', (req, res) => {
     const query = String(req.query.plate || '').trim();
     const zoneId = typeof req.query.zoneId === 'string' && req.query.zoneId.trim() ? req.query.zoneId.trim() : undefined;
+    const rawSpaceType = typeof req.query.spaceType === 'string' ? req.query.spaceType.trim() : '';
+    const allowedSpaceTypes: ParkingSpace['type'][] = ['Standard', 'EV', 'POD', 'Restricted'];
+    const spaceType = allowedSpaceTypes.includes(rawSpaceType as ParkingSpace['type'])
+      ? (rawSpaceType as ParkingSpace['type'])
+      : undefined;
     if (!query) return res.status(400).json({ error: 'plate query parameter is required' });
     const result = buildPlate360Lookup({
       query,
       zoneId,
+      spaceType,
       zones,
       spaces,
       anprReads,
@@ -10994,10 +11105,15 @@ async function startServer() {
     if (receipt.refunded) return res.status(409).json({ error: 'Receipt has already been refunded' });
     const reason = String(req.body?.reason || 'Operator refund approved').trim().slice(0, 200);
     const actor = String(req.body?.actor || 'Amro Ahmed').slice(0, 64);
+    const isWaiverOrAppealRefund = /waiv|appeal|overturn|cancel|اعتراض|إلغاء|إعفاء/i.test(reason);
+    const shouldReopenFine =
+      typeof req.body?.reopenFine === 'boolean' ? req.body.reopenFine : !isWaiverOrAppealRefund;
+    const refundRef = `RFD-${Date.now().toString().slice(-6)}`;
 
     receipt.refunded = true;
     receipt.refundedAt = nowIso();
     receipt.refundReason = reason;
+    receipt.refundRef = refundRef;
 
     let walletCreditedAed = 0;
     if (receipt.paymentMethod === 'ParkPay Wallet' || receipt.kind === 'parking_booking' || receipt.kind === 'fine_settlement') {
@@ -11019,9 +11135,14 @@ async function startServer() {
     if (receipt.caseId) {
       const linkedCase = cases.find((c) => c.id === receipt.caseId);
       if (linkedCase && (linkedCase.settlementStatus === 'paid_early' || linkedCase.settlementStatus === 'paid_full')) {
-        linkedCase.settlementStatus = 'unpaid';
-        linkedCase.settledAt = null;
-        linkedCase.settledAmountAed = undefined;
+        if (shouldReopenFine) {
+          linkedCase.settlementStatus = 'unpaid';
+          linkedCase.settledAt = null;
+          linkedCase.settledAmountAed = undefined;
+        } else {
+          linkedCase.settlementStatus = 'waived';
+          linkedCase.stage = 'rejected';
+        }
       }
     }
 
@@ -11032,15 +11153,15 @@ async function startServer() {
         caseId: receipt.caseId,
         driverId: receipt.driverId || null,
         kind: 'refund_issued',
-        title: `Refund Issued · AED ${receipt.totalAed.toFixed(2)}`,
-        body: `${receipt.referenceCode} refunded (${reason})${walletCreditedAed > 0 ? ` · Credited to ParkPay Wallet.` : '.'}`,
+        title: `Refund Issued · ${refundRef} (AED ${receipt.totalAed.toFixed(2)})`,
+        body: `${receipt.referenceCode} refunded (${reason})${walletCreditedAed > 0 ? ` · Credited to ParkPay Wallet.` : ` · Reversal ref ${refundRef} submitted to ${receipt.paymentMethod}.`}`,
       });
     }
 
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
       operator: actor,
-      action: `REFUND ${receipt.referenceCode} (AED ${receipt.totalAed.toFixed(2)}) · ${reason}`,
+      action: `REFUND ${refundRef} / ${receipt.referenceCode} (AED ${receipt.totalAed.toFixed(2)}) · ${reason}`,
       caseId: receipt.caseId || receipt.id,
       timestamp: nowIso(),
     });
@@ -11048,14 +11169,14 @@ async function startServer() {
       source: 'Payments',
       direction: 'outbound',
       eventType: 'payment.refunded',
-      summary: `${actor} refunded ${receipt.referenceCode} (AED ${receipt.totalAed.toFixed(2)}) — ${reason}`,
-      payload: { receiptId: receipt.id, amountAed: receipt.totalAed, walletCreditedAed, reason },
+      summary: `${actor} refunded ${receipt.referenceCode} [${refundRef}] (AED ${receipt.totalAed.toFixed(2)}) — ${reason}`,
+      payload: { receiptId: receipt.id, refundRef, amountAed: receipt.totalAed, walletCreditedAed, reopenFine: shouldReopenFine, reason },
       severity: 'warning',
     });
 
     savePersistedWorkspaceState();
     broadcastState();
-    res.json({ ok: true, receipt, walletCreditedAed });
+    res.json({ ok: true, refundRef, receipt, walletCreditedAed, fineReopened: shouldReopenFine });
   });
 
   // Nearest-Patrol Dispatch (uses Haversine / zone matching to dispatch closest available robot)
@@ -11471,7 +11592,7 @@ async function startServer() {
     res.json({ ok: true, followUps: fieldFollowUps });
   });
 
-  app.post('/api/hub/field/check', (req, res) => {
+  app.post('/api/hub/field/check', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     const { plate, rawPlate, zoneId, spaceId, spaceType, inspector, openFollowUp, initialPhotoUrl } = req.body || {};
     const shouldStartGrace = openFollowUp !== false;
     const safeInitialPhoto =
@@ -11712,7 +11833,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/hub/field/followups/:id/clear', (req, res) => {
+  app.post('/api/hub/field/followups/:id/clear', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     const item = fieldFollowUps.find((f) => f.id === req.params.id);
     if (!item) return res.status(404).json({ error: 'Follow-up not found' });
     const { reinspectPhotoUrl, vehiclePresent, closeReason, reasonLabel, note } = (req.body || {}) as {
@@ -11859,7 +11980,7 @@ async function startServer() {
     res.json({ ok: true, followUp: item, closedCasesCount, closeReason: isNotFound ? 'vehicle_not_found' : 'compliant' });
   });
 
-  app.post('/api/hub/field/fine', (req, res) => {
+  app.post('/api/hub/field/fine', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     const { plate, zoneId, spaceId, violationType, inspector, note, followUpId, imageUrl } = req.body || {};
     const cleanPlate = normalizeCanonicalPlate(String(plate || ''));
     if (!cleanPlate) return res.status(400).json({ error: 'Plate number is required' });
@@ -12011,7 +12132,7 @@ async function startServer() {
   });
 
   // Advance Grace Period Step (0m -> 5m Recheck -> 10m Robot Re-Inspection -> Review)
-  app.post('/api/hub/cases/:id/advance-grace', (req, res) => {
+  app.post('/api/hub/cases/:id/advance-grace', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
     const c = cases.find((item) => item.id === req.params.id);
     if (!c) return res.status(404).json({ error: 'Case not found' });
 
@@ -12278,12 +12399,86 @@ async function startServer() {
       }
     }
 
+    const VALID_TOW_POLICIES: ViolationProcedurePolicy[] = [
+      'immediate',
+      'after_hours',
+      'after_3d_plus_24h_notice',
+      'abandoned_7d_plus_15d_notice',
+      'add_unpaid_fees',
+      'unspecified',
+    ];
+    const VALID_CATEGORIES: ViolationCategory[] = [
+      'ticket_permit',
+      'duration_bay',
+      'obstruction',
+      'safety_priority',
+      'reserved_holder',
+      'abandoned_plates',
+      'barrier_fraud',
+    ];
+    const VALID_LINKED_TYPES: InspectionCase['violationType'][] = [
+      'Non-payment',
+      'Overstay',
+      'POD misuse',
+      'EV non-charging',
+      'Restricted zone',
+      'Double parking',
+    ];
+
+    let cleanCatalog: ViolationRuleConfig[] | undefined;
+    if (Array.isArray(config.violationCatalog)) {
+      cleanCatalog = config.violationCatalog.slice(0, 100).map((raw, idx) => {
+        const fineNum = Number(raw?.fineAed);
+        const fineAed = Number.isFinite(fineNum) && fineNum >= 0 && fineNum <= 50000 ? Math.round(fineNum) : 0;
+        const towPolicy: ViolationProcedurePolicy = VALID_TOW_POLICIES.includes(raw?.towPolicy)
+          ? raw.towPolicy
+          : 'unspecified';
+        const category: ViolationCategory = VALID_CATEGORIES.includes(raw?.category)
+          ? raw.category
+          : 'ticket_permit';
+        const linkedViolationType: InspectionCase['violationType'] = VALID_LINKED_TYPES.includes(raw?.linkedViolationType)
+          ? raw.linkedViolationType
+          : 'Non-payment';
+        const cleanCode = String(raw?.code || `CUSTOM-${idx + 1}`)
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 16) || `CUSTOM-${idx + 1}`;
+        return {
+          code: cleanCode,
+          itemNumber: Number.isFinite(Number(raw?.itemNumber)) ? Math.max(0, Math.round(Number(raw.itemNumber))) : idx + 1,
+          titleAr: String(raw?.titleAr || '').trim().slice(0, 260),
+          titleEn: String(raw?.titleEn || cleanCode).trim().slice(0, 260),
+          fineAed,
+          category,
+          towPolicy,
+          towDelayHours: Number.isFinite(Number(raw?.towDelayHours)) ? Math.max(0, Math.min(720, Number(raw.towDelayHours))) : undefined,
+          noticeAfterDays: Number.isFinite(Number(raw?.noticeAfterDays)) ? Math.max(0, Math.min(90, Number(raw.noticeAfterDays))) : undefined,
+          towAfterNoticeHours: Number.isFinite(Number(raw?.towAfterNoticeHours)) ? Math.max(0, Math.min(720, Number(raw.towAfterNoticeHours))) : undefined,
+          towAfterNoticeDays: Number.isFinite(Number(raw?.towAfterNoticeDays)) ? Math.max(0, Math.min(90, Number(raw.towAfterNoticeDays))) : undefined,
+          procedureAr: String(raw?.procedureAr || '').trim().slice(0, 320),
+          procedureEn: String(raw?.procedureEn || '').trim().slice(0, 320),
+          addsParkingFees: Boolean(raw?.addsParkingFees),
+          requiresHolderRequest: Boolean(raw?.requiresHolderRequest),
+          zeroGrace: Boolean(raw?.zeroGrace),
+          enabled: raw?.enabled !== false,
+          linkedViolationType,
+          sourceNote: raw?.sourceNote ? String(raw.sourceNote).trim().slice(0, 200) : undefined,
+        };
+      });
+    }
+
     const cleanId = config.id.trim().toUpperCase().replace(/\s+/g, '-');
     const sanitized: ParkingSystemConfig = {
       ...config,
       id: cleanId,
       name: config.name.trim(),
       description: (config.description || '').trim() || 'Custom PMS Manager policy profile',
+      violationPresetName: config.violationPresetName
+        ? String(config.violationPresetName).trim().slice(0, 120)
+        : 'Abu Dhabi 2017 Schedule (31 Rules)',
+      violationCatalog: cleanCatalog ?? cloneViolationCatalog(ABU_DHABI_VIOLATIONS_2017),
+      fines: cleanCatalog ? syncSummaryFinesFromCatalog(cleanCatalog, config.fines) : config.fines,
       updatedAt: nowIso(),
       updatedBy: actor || 'Amro Ahmed',
     };
@@ -12329,8 +12524,116 @@ async function startServer() {
     res.json({ ok: true, config: found, state: computeState() });
   });
 
+  // Public read of the active configurable violation schedule + Abu Dhabi 2017 reference preset
+  app.get('/api/hub/violations/catalog', (_req, res) => {
+    const active = getActiveConfig();
+    res.json({
+      ok: true,
+      configId: active.id,
+      presetName: active.violationPresetName || 'Abu Dhabi 2017 Schedule (31 Rules)',
+      catalog: active.violationCatalog || ABU_DHABI_VIOLATIONS_2017,
+      referencePreset: ABU_DHABI_VIOLATIONS_2017,
+    });
+  });
+
   // Permits & Active Sessions: Issue, Renew, or Toggle Status (syncs Digital Twin bays + open non-payment cases)
-  app.post('/api/hub/permits/upsert', (req, res) => {
+  // Operations Permit Review Queue: Approve, Reject, or Return for Completion
+  app.post('/api/hub/permits/:id/review', requireRoles('admin', 'ops'), (req, res) => {
+    const permitId = String(req.params.id || '').trim();
+    const { decision, notes, actor } = (req.body || {}) as {
+      decision?: 'approve' | 'reject' | 'return';
+      notes?: string;
+      actor?: string;
+    };
+    if (!decision || !['approve', 'reject', 'return'].includes(decision)) {
+      return res.status(400).json({ error: 'decision must be approve, reject, or return' });
+    }
+    const cleanNotes = String(notes || '').trim().slice(0, 300);
+    if ((decision === 'reject' || decision === 'return') && cleanNotes.length < 3) {
+      return res.status(400).json({ error: 'A review reason (at least 3 characters) is required for reject or return.' });
+    }
+    const permit = paymentsPermits.find(
+      (p) => p.id === permitId || p.referenceId === permitId
+    );
+    if (!permit) return res.status(404).json({ error: 'Permit request not found' });
+
+    const operator = String(actor || getAuthUser(req)?.fullName || 'Operations').slice(0, 64);
+    const reviewedAt = nowIso();
+    permit.reviewNotes = cleanNotes || (decision === 'approve' ? 'Approved by Operations' : null);
+    permit.reviewedBy = operator;
+    permit.reviewedAt = reviewedAt;
+
+    if (decision === 'approve') {
+      permit.status = 'active';
+      // Sync occupied bays & resolve eligible open cases once approved
+      for (const sp of spaces) {
+        if (sp.plate && plateFingerprint(sp.plate) === plateFingerprint(permit.plate) && sp.type !== 'Restricted') {
+          sp.status = 'occupied';
+          sp.paymentStatus = 'permit';
+        }
+      }
+      for (const c of cases) {
+        if (
+          plateFingerprint(c.plate) === plateFingerprint(permit.plate) &&
+          !['confirmed', 'rejected'].includes(c.stage)
+        ) {
+          const resolvesStandard = c.violationType === 'Non-payment' || c.violationType === 'Overstay';
+          const resolvesPod = c.violationType === 'POD misuse' && permit.type === 'POD Permit';
+          const resolvesEv = c.violationType === 'EV non-charging' && permit.type === 'EV Pass';
+          if (resolvesStandard || resolvesPod || resolvesEv) {
+            c.stage = 'rejected';
+            c.graceRemainingSec = 0;
+            c.decisionBy = operator;
+            c.decisionAt = reviewedAt;
+            c.notes = `Auto-resolved: approved ${permit.type} (${permit.referenceId || permit.id}).`;
+          }
+        }
+      }
+    } else if (decision === 'reject') {
+      permit.status = 'rejected';
+    } else {
+      permit.status = 'returned';
+    }
+
+    const refLabel = permit.referenceId || permit.id || permit.plate;
+    emitDriverNotice({
+      plate: permit.plate,
+      driverId: permit.driverId || null,
+      kind: decision === 'approve' ? 'permit_activated' : 'permit_review',
+      title:
+        decision === 'approve'
+          ? `Permit Approved · ${refLabel}`
+          : decision === 'return'
+            ? `Permit Returned for Info · ${refLabel}`
+            : `Permit Rejected · ${refLabel}`,
+      body:
+        decision === 'approve'
+          ? `Your ${permit.type} for ${permit.plate} is now active until ${new Date(permit.validUntil).toLocaleDateString()}.`
+          : `${permit.type} (${permit.plate}) ${decision === 'return' ? 'requires updated documents' : 'was declined'}: ${cleanNotes}`,
+    });
+
+    operatorAudit.unshift({
+      id: `AUD-${Date.now()}`,
+      operator,
+      action: `PERMIT ${decision.toUpperCase()} ${refLabel} (${permit.plate} · ${permit.type})${cleanNotes ? `: ${cleanNotes}` : ''}`,
+      caseId: refLabel,
+      timestamp: reviewedAt,
+    });
+    pushEvent({
+      source: 'Payments',
+      direction: 'outbound',
+      eventType: `permit.${decision}`,
+      summary: `${operator} ${decision}ed permit ${refLabel} (${permit.plate})`,
+      payload: { permitId: permit.id, referenceId: permit.referenceId, plate: permit.plate, decision, notes: cleanNotes },
+      severity: decision === 'approve' ? 'info' : 'warning',
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, permit, state: computeState() });
+  });
+
+  app.post('/api/hub/permits/upsert', requireRoles('admin', 'ops'), (req, res) => {
     const { plate, type, zoneId, validUntil, status, actor } = (req.body || {}) as {
       plate?: string;
       type?: PaymentPermitRecord['type'];
@@ -12427,7 +12730,7 @@ async function startServer() {
   });
 
   // Citation Fine Settlement / Payment Collection / Waiver
-  app.post('/api/hub/cases/:id/settle', (req, res) => {
+  app.post('/api/hub/cases/:id/settle', requireRoles('admin', 'ops', 'owner'), (req, res) => {
     const { id } = req.params;
     const { mode, actor } = (req.body || {}) as {
       mode?: 'paid_early' | 'paid_full' | 'waived';
@@ -14263,14 +14566,47 @@ async function startServer() {
     });
   });
 
+  // Bounded in-memory idempotency cache for fine payments + safe dataURL attachment validator
+  const finePaymentIdempotency = new Map<string, DriverReceipt>();
+  const sanitizeUploadedAttachments = (
+    raw: unknown
+  ): Array<{ name: string; dataUrl: string; uploadedAt: string }> => {
+    if (!Array.isArray(raw)) return [];
+    const safe: Array<{ name: string; dataUrl: string; uploadedAt: string }> = [];
+    for (const item of raw.slice(0, 3)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as { name?: unknown; dataUrl?: unknown };
+      const dataUrl = typeof obj.dataUrl === 'string' ? obj.dataUrl.trim() : '';
+      if (!/^data:(image\/(jpeg|jpg|png|webp)|application\/pdf);base64,/i.test(dataUrl)) continue;
+      if (dataUrl.length > 3_500_000) continue;
+      const name = String(obj.name || 'attachment').replace(/[^\w.\- ]/g, '_').slice(0, 80) || 'attachment';
+      safe.push({ name, dataUrl, uploadedAt: nowIso() });
+    }
+    return safe;
+  };
+
   app.post('/api/driver/pay-fine', (req, res) => {
-    const { driverId, caseId, paymentMethod = 'Apple Pay' } = (req.body || {}) as {
+    const { driverId, caseId, paymentMethod = 'Apple Pay', idempotencyKey } = (req.body || {}) as {
       driverId?: string;
       caseId?: string;
       paymentMethod?: DriverReceipt['paymentMethod'];
+      idempotencyKey?: string;
     };
 
     const driverProfile = getActiveDriverProfile(driverId);
+
+    const idemKey = typeof idempotencyKey === 'string' ? idempotencyKey.trim().slice(0, 128) : '';
+    if (idemKey) {
+      const priorReceipt = finePaymentIdempotency.get(`${caseId || ''}:${idemKey}`);
+      if (priorReceipt) {
+        return res.json({
+          ok: true,
+          receipt: priorReceipt,
+          idempotentReplay: true,
+          driverState: computeDriverState(driverProfile.id),
+        });
+      }
+    }
 
     const c = cases.find((item) => item.id === caseId);
     if (!c) return res.status(404).json({ error: 'Citation case not found' });
@@ -14342,6 +14678,10 @@ async function startServer() {
       driverId: driverProfile.id,
     };
     driverReceipts.unshift(receipt);
+    if (idemKey) {
+      if (finePaymentIdempotency.size > 500) finePaymentIdempotency.clear();
+      finePaymentIdempotency.set(`${c.id}:${idemKey}`, receipt);
+    }
 
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
@@ -14376,7 +14716,7 @@ async function startServer() {
     });
 
     emitPortalNotification({
-      targetRoles: ['admin', 'ops', 'inspector'],
+      targetRoles: ['admin', 'ops', 'owner', 'inspector'],
       category: 'payment',
       severity: 'success',
       title: `Citation Paid by Customer · ${c.id}`,
@@ -14386,19 +14726,6 @@ async function startServer() {
       plate: c.plate,
       zoneId: c.zoneId,
       spaceId: c.spaceId,
-      entityId: c.id,
-    });
-    savePersistedWorkspaceState();
-    emitPortalNotification({
-      targetRoles: ['admin', 'ops', 'owner', 'inspector'],
-      category: 'payment',
-      severity: 'success',
-      title: `Fine Paid by Driver · ${c.id}`,
-      titleAr: `سداد مخالفة من العميل · ${c.id}`,
-      message: `${driverProfile.fullName} settled ${c.plate} (AED ${paidAmount})`,
-      messageAr: `تم سداد المخالفة ${c.id} للوحة ${c.plate} (${paidAmount} درهم)`,
-      plate: c.plate,
-      zoneId: c.zoneId,
       entityId: c.id,
     });
 
@@ -14413,10 +14740,12 @@ async function startServer() {
       driverId,
       caseId,
       reason = 'Active parking ticket / permit verified by driver',
+      attachments,
     } = (req.body || {}) as {
       driverId?: string;
       caseId?: string;
       reason?: string;
+      attachments?: Array<{ name: string; dataUrl: string }>;
     };
 
     const driverProfile = getActiveDriverProfile(driverId);
@@ -14435,26 +14764,40 @@ async function startServer() {
     }
 
     const cleanReason = reason.trim().slice(0, 300) || 'Driver requested evidence review via Mobile App';
+    const appealRef = `APL-${Date.now().toString().slice(-6)}`;
+    const safeAttachments = sanitizeUploadedAttachments(attachments);
+
     c.stage = 'disputed';
     c.disputedAt = nowIso();
     c.disputedBy = driverProfile.fullName;
     c.disputeReason = cleanReason;
+    c.appealRef = appealRef;
+    c.appealAttachments = safeAttachments;
     c.reviewRounds = (c.reviewRounds || 0) + 1;
-    c.notes = `[Driver Appeal · ${driverProfile.fullName}] ${cleanReason}`;
+    c.notes = `[Driver Appeal ${appealRef} · ${driverProfile.fullName}] ${cleanReason}`;
+
+    appendCaseLifecycle(c, {
+      action: `Appeal Filed (${appealRef})${safeAttachments.length > 0 ? ` · ${safeAttachments.length} attachment(s)` : ''}`,
+      actor: driverProfile.fullName,
+      actorRole: 'ops',
+      stage: 'disputed',
+      details: cleanReason,
+      timestamp: c.disputedAt,
+    });
 
     emitDriverNotice({
       plate: c.plate,
       caseId: c.id,
       driverId: driverProfile.id,
       kind: 'appeal_received',
-      title: `Appeal Submitted · ${c.id}`,
-      body: `Your appeal for ${c.plate} is queued for Operations review. Payment is paused during review.`,
+      title: `Appeal Submitted · ${appealRef}`,
+      body: `Appeal ${appealRef} for citation ${c.id} (${c.plate}) is queued for Operations review. Payment is paused during review.`,
     });
 
     operatorAudit.unshift({
       id: `AUD-${Date.now()}`,
       operator: `${driverProfile.fullName} (Mobile App)`,
-      action: `DISPUTE APPEAL FILED ${c.id} (${c.plate}): ${cleanReason}`,
+      action: `DISPUTE APPEAL ${appealRef} FILED ON ${c.id} (${c.plate}): ${cleanReason}${safeAttachments.length > 0 ? ` [${safeAttachments.length} file(s)]` : ''}`,
       caseId: c.id,
       timestamp: nowIso(),
     });
@@ -14463,8 +14806,8 @@ async function startServer() {
       source: 'Payments',
       direction: 'inbound',
       eventType: 'citation.disputed',
-      summary: `${driverProfile.fullName} filed appeal on ${c.id} (${c.plate}): ${cleanReason}`,
-      payload: { caseId: c.id, plate: c.plate, reason: cleanReason },
+      summary: `${driverProfile.fullName} filed appeal ${appealRef} on ${c.id} (${c.plate}): ${cleanReason}`,
+      payload: { appealRef, caseId: c.id, plate: c.plate, reason: cleanReason, attachmentsCount: safeAttachments.length },
       severity: 'warning',
     });
 
@@ -14472,10 +14815,10 @@ async function startServer() {
       targetRoles: ['admin', 'ops'],
       category: 'appeal',
       severity: 'urgent',
-      title: `New Driver Appeal · ${c.id}`,
-      titleAr: `اعتراض جديد من السائق · ${c.id}`,
-      message: `${driverProfile.fullName} disputed ${c.plate}: ${cleanReason}`,
-      messageAr: `تقدم ${driverProfile.fullNameAr || driverProfile.fullName} باعتراض على ${c.plate}: ${cleanReason}`,
+      title: `New Driver Appeal · ${appealRef} (${c.id})`,
+      titleAr: `اعتراض جديد · ${appealRef} (${c.id})`,
+      message: `${driverProfile.fullName} disputed ${c.plate}: ${cleanReason}${safeAttachments.length > 0 ? ` (${safeAttachments.length} attachment)` : ''}`,
+      messageAr: `تقدم ${driverProfile.fullNameAr || driverProfile.fullName} باعتراض ${appealRef} على ${c.plate}: ${cleanReason}`,
       plate: c.plate,
       zoneId: c.zoneId,
       spaceId: c.spaceId,
@@ -14484,7 +14827,7 @@ async function startServer() {
 
     savePersistedWorkspaceState();
     broadcastState();
-    res.json({ ok: true, caseItem: c, driverState: computeDriverState(driverProfile.id) });
+    res.json({ ok: true, appealRef, caseItem: c, driverState: computeDriverState(driverProfile.id) });
   });
 
   app.post('/api/driver/notices/read', (req, res) => {
@@ -14512,6 +14855,7 @@ async function startServer() {
       zoneId = 'ALL',
       days = 30,
       paymentMethod = 'Apple Pay',
+      attachments,
     } = (req.body || {}) as {
       driverId?: string;
       plate?: string;
@@ -14519,6 +14863,7 @@ async function startServer() {
       zoneId?: string;
       days?: number;
       paymentMethod?: DriverReceipt['paymentMethod'];
+      attachments?: Array<{ name: string; dataUrl: string }>;
     };
 
     const driverProfile = getActiveDriverProfile(driverId);
@@ -14547,29 +14892,28 @@ async function startServer() {
       driverProfile.walletBalanceAed = Math.round((driverProfile.walletBalanceAed - totalAed) * 100) / 100;
     }
 
+    const referenceId = `PRM-${Date.now().toString().slice(-6)}`;
     const validUntil = new Date(Date.now() + validDays * 86_400_000).toISOString();
-    const existingIdx = paymentsPermits.findIndex(
-      (p) => p.plate.toUpperCase() === cleanPlate && p.type === permitType
-    );
+    const safeAttachments = sanitizeUploadedAttachments(attachments);
     const permitRecord: PaymentPermitRecord = {
-      id: `PRM-${Date.now().toString().slice(-6)}`,
+      id: referenceId,
+      referenceId,
+      driverId: driverProfile.id,
       plate: cleanPlate,
       type: permitType,
       zoneId,
       validUntil,
-      status: 'active',
+      status: 'pending_review',
       autoRenew: Boolean((req.body as any)?.autoRenew ?? true),
+      attachments: safeAttachments,
+      submittedAt: nowIso(),
     };
-    if (existingIdx >= 0) {
-      paymentsPermits[existingIdx] = permitRecord;
-    } else {
-      paymentsPermits.unshift(permitRecord);
-    }
+    paymentsPermits.unshift(permitRecord);
 
     const receipt: DriverReceipt = {
       id: `RCP-${Date.now()}`,
       kind: 'parking_booking',
-      title: `${permitType} (${validDays}d) · ${zoneId === 'ALL' ? 'All Abu Dhabi Zones' : zoneId}`,
+      title: `${permitType} Request (Pending Review) · ${referenceId}`,
       plate: cleanPlate,
       zoneId,
       spaceId: null,
@@ -14578,23 +14922,88 @@ async function startServer() {
       vatAed,
       totalAed,
       paymentMethod,
-      referenceCode: `PRM-${cleanPlate.replace(/\s+/g, '').slice(-4)}-${String(Date.now()).slice(-3)}`,
+      referenceCode: referenceId,
       createdAt: nowIso(),
+      driverId: driverProfile.id,
     };
     driverReceipts.unshift(receipt);
+
+    emitDriverNotice({
+      plate: cleanPlate,
+      receiptId: receipt.id,
+      driverId: driverProfile.id,
+      kind: 'permit_review',
+      title: `Permit Request Submitted · ${referenceId}`,
+      body: `Your ${permitType} request for ${cleanPlate} is pending Operations review. It activates after approval.`,
+    });
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'citation',
+      severity: 'info',
+      title: `New Permit Request · ${referenceId}`,
+      titleAr: `طلب تصريح جديد · ${referenceId}`,
+      message: `${driverProfile.fullName} requested ${permitType} for ${cleanPlate} (${zoneId})${safeAttachments.length > 0 ? ` · ${safeAttachments.length} attachment(s)` : ''}.`,
+      messageAr: `طلب تصريح ${permitType} للمركبة ${cleanPlate} بانتظار المراجعة.`,
+      plate: cleanPlate,
+      zoneId,
+      entityId: referenceId,
+    });
 
     pushEvent({
       source: 'Payments',
       direction: 'inbound',
-      eventType: 'driver.permit.issued',
-      summary: `${driverProfile.fullName} activated ${permitType} for ${cleanPlate} (${validDays}d · AED ${totalAed.toFixed(2)})`,
-      payload: { plate: cleanPlate, permitType, zoneId, validDays, totalAed },
+      eventType: 'driver.permit.requested',
+      summary: `${driverProfile.fullName} submitted ${permitType} request ${referenceId} for ${cleanPlate} (pending review)`,
+      payload: { referenceId, plate: cleanPlate, permitType, zoneId, validDays, totalAed, attachmentsCount: safeAttachments.length },
       severity: 'info',
     });
 
     savePersistedWorkspaceState();
     broadcastState();
-    res.json({ ok: true, permit: permitRecord, receipt, driverState: computeDriverState(driverProfile.id) });
+    res.status(201).json({ ok: true, permit: permitRecord, receipt, driverState: computeDriverState(driverProfile.id) });
+  });
+
+  app.post('/api/driver/permits/:id/resubmit', (req, res) => {
+    const permitId = String(req.params.id || '').trim();
+    const { driverId, note, attachments } = (req.body || {}) as {
+      driverId?: string;
+      note?: string;
+      attachments?: Array<{ name: string; dataUrl: string }>;
+    };
+    const driverProfile = getActiveDriverProfile(driverId);
+    const permit = paymentsPermits.find((p) => p.id === permitId || p.referenceId === permitId);
+    if (!permit) return res.status(404).json({ error: 'Permit request not found' });
+    if (permit.driverId && permit.driverId !== driverProfile.id) {
+      return res.status(403).json({ error: 'You cannot modify another customer permit request.' });
+    }
+    if (permit.status !== 'returned') {
+      return res.status(409).json({ error: 'Only returned permit requests can be resubmitted.' });
+    }
+    const extraAttachments = sanitizeUploadedAttachments(attachments);
+    if (extraAttachments.length > 0) {
+      permit.attachments = [...(permit.attachments || []), ...extraAttachments].slice(-3);
+    }
+    permit.status = 'pending_review';
+    permit.reviewNotes = note ? String(note).trim().slice(0, 300) : permit.reviewNotes;
+    permit.submittedAt = nowIso();
+
+    emitPortalNotification({
+      targetRoles: ['admin', 'ops'],
+      category: 'citation',
+      severity: 'info',
+      title: `Permit Resubmitted · ${permit.referenceId || permit.id}`,
+      titleAr: `إعادة إرسال طلب تصريح · ${permit.referenceId || permit.id}`,
+      message: `${driverProfile.fullName} resubmitted ${permit.type} for ${permit.plate}.`,
+      messageAr: `تمت إعادة إرسال طلب التصريح ${permit.plate} للمراجعة.`,
+      plate: permit.plate,
+      zoneId: permit.zoneId,
+      entityId: permit.referenceId || permit.id,
+    });
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({ ok: true, permit, driverState: computeDriverState(driverProfile.id) });
   });
 
   // UC-55: Toggle Auto-Renew on an existing permit

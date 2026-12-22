@@ -22,6 +22,7 @@ import type { InspectionCase, ParkingHubState, PaymentPermitRecord } from '../ty
 import { UaeLicensePlate } from './UaePlateAndDossier';
 import { PaidPlatesRegisterTab } from './PaidPlatesRegisterTab';
 import { isRtlLanguage, pickLang, type Language } from '../i18n/translations';
+import { getShortProcedureBadge } from '../data/abuDhabiViolations2017';
 import { authFetch } from '../utils/authClient';
 
 interface PermitsBillingViewProps {
@@ -71,6 +72,64 @@ export function PermitsBillingView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [refundBusyId, setRefundBusyId] = useState<string | null>(null);
   const [refundNotice, setRefundNotice] = useState<string | null>(null);
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const [reviewDraft, setReviewDraft] = useState<{
+    permit: PaymentPermitRecord;
+    decision: 'return' | 'reject';
+    reason: string;
+  } | null>(null);
+
+  const isSafeAttachmentUrl = (url: string) =>
+    /^data:(image\/(jpeg|jpg|png|webp)|application\/pdf);base64,/i.test(url);
+
+  const handleReviewPermit = async (
+    permit: PaymentPermitRecord,
+    decision: 'approve' | 'return' | 'reject',
+    reason?: string
+  ) => {
+    const key = permit.id || permit.referenceId || permit.plate;
+    if ((decision === 'return' || decision === 'reject') && (!reason || reason.trim().length < 3)) {
+      setReviewNotice(
+        pickLang(lang, {
+          en: 'Please provide a reason (at least 3 characters) before returning or rejecting.',
+          ar: 'يرجى إدخال سبب لا يقل عن 3 أحرف قبل الإعادة أو الرفض.',
+          ur: 'واپس یا مسترد کرنے سے پہلے کم از کم 3 حروف کی وجہ درج کریں۔',
+          ru: 'Укажите причину (минимум 3 символа).',
+        })
+      );
+      return;
+    }
+    setBusyId(`review-${key}`);
+    setReviewNotice(null);
+    try {
+      const res = await authFetch(`/api/hub/permits/${encodeURIComponent(key)}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decision,
+          reason: reason?.trim() || undefined,
+          actor: operatorName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Permit review failed');
+      setReviewDraft(null);
+      setReviewNotice(
+        `${permit.referenceId || permit.plate}: ${
+          decision === 'approve'
+            ? pickLang(lang, { en: 'Approved & Activated', ar: 'تم الاعتماد والتفعيل', ur: 'منظور', ru: 'Одобрено' })
+            : decision === 'return'
+              ? pickLang(lang, { en: 'Returned for completion', ar: 'أُعيد لاستكمال المتطلبات', ur: 'واپس کیا گیا', ru: 'Возвращено' })
+              : pickLang(lang, { en: 'Rejected', ar: 'مرفوض', ur: 'مسترد', ru: 'Отклонено' })
+        }`
+      );
+      await onRefreshState?.();
+    } catch (err) {
+      setReviewNotice(err instanceof Error ? err.message : 'Unable to review permit');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleRefundReceipt = async (receiptId: string) => {
     setRefundBusyId(receiptId);
@@ -84,7 +143,7 @@ export function PermitsBillingView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Refund failed');
       setRefundNotice(
-        `Refunded ${data.receipt?.referenceCode} (AED ${Number(data.receipt?.totalAed || 0).toFixed(2)})${
+        `Refunded ${data.receipt?.referenceCode}${data.refundRef ? ` · ${data.refundRef}` : ''} (AED ${Number(data.receipt?.totalAed || 0).toFixed(2)})${
           data.walletCreditedAed > 0 ? ' · Credited to ParkPay Wallet' : ''
         }`
       );
@@ -139,11 +198,18 @@ export function PermitsBillingView({
     return state.paymentsPermits
       .filter((p) => (zoneFilter === 'ALL' ? true : p.zoneId === zoneFilter))
       .filter((p) => (typeFilter === 'ALL' ? true : p.type === typeFilter))
-      .filter((p) => !q || p.plate.toUpperCase().includes(q) || p.type.toUpperCase().includes(q));
+      .filter(
+        (p) =>
+          !q ||
+          p.plate.toUpperCase().includes(q) ||
+          p.type.toUpperCase().includes(q) ||
+          (p.referenceId || '').toUpperCase().includes(q)
+      );
   }, [state.paymentsPermits, search, zoneFilter, typeFilter]);
 
   const stats = useMemo(() => {
     const activePermits = state.paymentsPermits.filter((p) => p.status === 'active').length;
+    const pendingPermits = state.paymentsPermits.filter((p) => p.status === 'pending_review').length;
     const unpaidCitations = state.cases.filter(
       (c) =>
         (c.stage === 'confirmed' || c.stage === 'awaiting_review') &&
@@ -160,6 +226,7 @@ export function PermitsBillingView({
     );
     return {
       activePermits,
+      pendingPermits,
       unpaidCount: unpaidCitations.length,
       unpaidSumAed,
       settledSumAed,
@@ -269,12 +336,24 @@ export function PermitsBillingView({
               {stats.activePermits} / {state.paymentsPermits.length}
             </div>
             <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              {pickLang(lang, {
-                en: 'Resident, Company, POD & EV Passes',
-                ar: 'تصاريح مقيمين، شركات، همم، وEV',
-                ur: 'رہائشی، کمپنی، POD اور EV پاس',
-                ru: 'Резиденты, компании, МГН и EV',
-              })}
+              {stats.pendingPermits > 0 ? (
+                <span className="font-bold text-amber-600 dark:text-amber-400">
+                  {stats.pendingPermits}{' '}
+                  {pickLang(lang, {
+                    en: 'pending review',
+                    ar: 'قيد المراجعة',
+                    ur: 'زیر جائزہ',
+                    ru: 'на проверке',
+                  })}
+                </span>
+              ) : (
+                pickLang(lang, {
+                  en: 'Resident, Company, POD & EV Passes',
+                  ar: 'تصاريح مقيمين، شركات، همم، وEV',
+                  ur: 'رہائشی، کمپنی، POD اور EV پاس',
+                  ru: 'Резиденты, компании, МГН и EV',
+                })
+              )}
             </div>
           </div>
         </motion.div>
@@ -537,8 +616,26 @@ export function PermitsBillingView({
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                                  {c.violationType}
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                                  <span>{c.violationType}</span>
+                                  {c.violationCode && (
+                                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0054A6]/10 text-[#0054A6] dark:text-sky-300">
+                                      {c.violationCode}
+                                    </span>
+                                  )}
+                                  {(c.towPolicy || c.addsParkingFees || c.requiresHolderRequest) && (
+                                    <span className="text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                                      · {getShortProcedureBadge(
+                                        {
+                                          towPolicy: c.towPolicy,
+                                          towDelayHours: c.towingDelayHours,
+                                          addsParkingFees: c.addsParkingFees,
+                                          requiresHolderRequest: c.requiresHolderRequest,
+                                        },
+                                        lang === 'ar'
+                                      )}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
 
@@ -658,6 +755,76 @@ export function PermitsBillingView({
                   )}
                 </div>
 
+                {reviewNotice && (
+                  <div className="px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-xs font-semibold text-sky-900 dark:text-sky-200 flex items-center justify-between gap-2">
+                    <span>{reviewNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setReviewNotice(null)}
+                      className="text-sky-700 dark:text-sky-300 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {reviewDraft && (
+                  <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 space-y-2">
+                    <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                      {reviewDraft.decision === 'return'
+                        ? pickLang(lang, {
+                            en: `Return permit ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} for completion`,
+                            ar: `إعادة التصريح ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} لاستكمال المتطلبات`,
+                            ur: `پرمٹ ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} واپس کریں`,
+                            ru: `Вернуть заявку ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
+                          })
+                        : pickLang(lang, {
+                            en: `Reject permit ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
+                            ar: `رفض التصريح ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
+                            ur: `پرمٹ ${reviewDraft.permit.referenceId || reviewDraft.permit.plate} مسترد کریں`,
+                            ru: `Отклонить заявку ${reviewDraft.permit.referenceId || reviewDraft.permit.plate}`,
+                          })}
+                    </div>
+                    <input
+                      type="text"
+                      value={reviewDraft.reason}
+                      onChange={(e) => setReviewDraft({ ...reviewDraft, reason: e.target.value })}
+                      placeholder={pickLang(lang, {
+                        en: 'Enter reason / missing document details...',
+                        ar: 'أدخل السبب أو المستندات المطلوبة...',
+                        ur: 'وجہ درج کریں...',
+                        ru: 'Укажите причину...',
+                      })}
+                      className="w-full px-3 py-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setReviewDraft(null)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-200/80 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                      >
+                        {pickLang(lang, { en: 'Cancel', ar: 'إلغاء', ur: 'منسوخ', ru: 'Отмена' })}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() =>
+                          handleReviewPermit(reviewDraft.permit, reviewDraft.decision, reviewDraft.reason)
+                        }
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer disabled:opacity-50 ${
+                          reviewDraft.decision === 'return'
+                            ? 'bg-amber-600 hover:bg-amber-700'
+                            : 'bg-rose-600 hover:bg-rose-700'
+                        }`}
+                      >
+                        {reviewDraft.decision === 'return'
+                          ? pickLang(lang, { en: 'Confirm Return', ar: 'تأكيد الإعادة', ur: 'تصدیق کریں', ru: 'Вернуть' })
+                          : pickLang(lang, { en: 'Confirm Reject', ar: 'تأكيد الرفض', ur: 'مسترد کریں', ru: 'Отклонить' })}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
                   <table className="w-full text-start border-collapse text-xs">
                     <thead>
@@ -683,57 +850,118 @@ export function PermitsBillingView({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                      {filteredPermits.map((p) => (
-                        <tr
-                          key={p.plate}
-                          className="hover:bg-sky-50/40 dark:hover:bg-slate-800/40 transition-colors"
-                        >
-                          <td className="py-2.5 px-3">
-                            <UaeLicensePlate plate={p.plate} size="sm" />
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-100">
-                            {p.type}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-[#0054A6] dark:text-sky-300">
-                            {p.zoneId}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
-                            {new Date(p.validUntil).toLocaleString()}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                p.status === 'active'
-                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                              }`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  p.status === 'active' ? 'bg-emerald-500' : 'bg-rose-500'
-                                }`}
-                              />
-                              <span>{p.status === 'active' ? 'Active' : 'Expired'}</span>
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-end">
-                            <button
-                              type="button"
-                              disabled={busyId === p.plate}
-                              onClick={() => handleTogglePermitStatus(p)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
-                                p.status === 'active'
-                                  ? 'bg-rose-500/12 hover:bg-rose-600 text-rose-700 hover:text-white dark:text-rose-300'
-                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                              }`}
-                            >
-                              {p.status === 'active'
-                                ? pickLang(lang, { en: 'Revoke', ar: 'إلغاء', ur: 'منسوخ', ru: 'Отозвать' })
-                                : pickLang(lang, { en: 'Renew 30d', ar: 'تجديد 30ي', ur: 'تجدید 30د', ru: 'Продлить' })}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredPermits.map((p) => {
+                        const rowKey = p.id || p.referenceId || `${p.plate}-${p.type}`;
+                        const statusStyle =
+                          p.status === 'active'
+                            ? { wrap: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500', label: pickLang(lang, { en: 'Active', ar: 'فعّال', ur: 'فعال', ru: 'Активен' }) }
+                            : p.status === 'pending_review'
+                              ? { wrap: 'bg-amber-500/15 text-amber-800 dark:text-amber-300', dot: 'bg-amber-500', label: pickLang(lang, { en: 'Pending Review', ar: 'قيد المراجعة', ur: 'زیر جائزہ', ru: 'На проверке' }) }
+                              : p.status === 'returned'
+                                ? { wrap: 'bg-sky-500/15 text-sky-800 dark:text-sky-300', dot: 'bg-sky-500', label: pickLang(lang, { en: 'Returned', ar: 'معاد للاستكمال', ur: 'واپس', ru: 'Возвращено' }) }
+                                : p.status === 'rejected'
+                                  ? { wrap: 'bg-rose-600/15 text-rose-800 dark:text-rose-300', dot: 'bg-rose-600', label: pickLang(lang, { en: 'Rejected', ar: 'مرفوض', ur: 'مسترد', ru: 'Отклонено' }) }
+                                  : { wrap: 'bg-rose-500/15 text-rose-700 dark:text-rose-300', dot: 'bg-rose-500', label: pickLang(lang, { en: 'Expired', ar: 'منتهي', ur: 'ختم', ru: 'Истек' }) };
+                        const safeFiles = (p.attachments || []).filter((a) => isSafeAttachmentUrl(a.dataUrl));
+                        return (
+                          <tr
+                            key={rowKey}
+                            className="hover:bg-sky-50/40 dark:hover:bg-slate-800/40 transition-colors"
+                          >
+                            <td className="py-2.5 px-3">
+                              <UaeLicensePlate plate={p.plate} size="sm" />
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-slate-800 dark:text-slate-100">{p.type}</div>
+                              {p.referenceId && (
+                                <div className="font-mono text-[10px] text-slate-500">{p.referenceId}</div>
+                              )}
+                              {safeFiles.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {safeFiles.map((att, ai) => (
+                                    <a
+                                      key={`${rowKey}-att-${ai}`}
+                                      href={att.dataUrl}
+                                      download={att.name}
+                                      className="text-[10px] font-semibold text-[#0054A6] dark:text-sky-300 underline"
+                                    >
+                                      {att.name}
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                              {p.reviewNotes && (
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-[220px] truncate" title={p.reviewNotes}>
+                                  {p.reviewNotes}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-[#0054A6] dark:text-sky-300">
+                              {p.zoneId}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                              {new Date(p.validUntil).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${statusStyle.wrap}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
+                                <span>{statusStyle.label}</span>
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-end">
+                              {p.status === 'pending_review' ? (
+                                <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `review-${p.id || p.referenceId || p.plate}`}
+                                    onClick={() => handleReviewPermit(p, 'approve')}
+                                    className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {pickLang(lang, { en: 'Approve', ar: 'اعتماد', ur: 'منظور', ru: 'Одобрить' })}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyId !== null}
+                                    onClick={() => setReviewDraft({ permit: p, decision: 'return', reason: '' })}
+                                    className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-600 text-amber-800 hover:text-white dark:text-amber-300 text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {pickLang(lang, { en: 'Return', ar: 'إعادة', ur: 'واپس', ru: 'Вернуть' })}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyId !== null}
+                                    onClick={() => setReviewDraft({ permit: p, decision: 'reject', reason: '' })}
+                                    className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-700 hover:text-white dark:text-rose-300 text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {pickLang(lang, { en: 'Reject', ar: 'رفض', ur: 'مسترد', ru: 'Отклонить' })}
+                                  </button>
+                                </div>
+                              ) : p.status === 'active' || p.status === 'expired' ? (
+                                <button
+                                  type="button"
+                                  disabled={busyId === p.plate}
+                                  onClick={() => handleTogglePermitStatus(p)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                                    p.status === 'active'
+                                      ? 'bg-rose-500/12 hover:bg-rose-600 text-rose-700 hover:text-white dark:text-rose-300'
+                                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  }`}
+                                >
+                                  {p.status === 'active'
+                                    ? pickLang(lang, { en: 'Revoke', ar: 'إلغاء', ur: 'منسوخ', ru: 'Отозвать' })
+                                    : pickLang(lang, { en: 'Renew 30d', ar: 'تجديد 30ي', ur: 'تجدید 30د', ru: 'Продлить' })}
+                                </button>
+                              ) : (
+                                <span className="text-[10.5px] font-semibold text-slate-400">
+                                  {p.status === 'returned'
+                                    ? pickLang(lang, { en: 'Awaiting Driver', ar: 'بانتظار العميل', ur: 'منتظر', ru: 'Ожидает' })
+                                    : pickLang(lang, { en: 'Closed', ar: 'مغلق', ur: 'بند', ru: 'Закрыто' })}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

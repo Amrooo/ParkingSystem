@@ -40,7 +40,12 @@ import type {
   ParkingSpace,
   ParkingZone,
   UnitScanRoundCoverage,
+  ViolationRuleConfig,
 } from '../types/parkingHub';
+import {
+  ABU_DHABI_VIOLATIONS_2017,
+  getShortProcedureBadge,
+} from '../data/abuDhabiViolations2017';
 import { authFetch } from '../utils/authClient';
 import { compressImageFileToDataUrl, stampEvidencePhoto } from '../utils/stampEvidencePhoto';
 import { SaaedLogo } from './BrandLogos';
@@ -264,6 +269,33 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [scanDetails, setScanDetails] = useState<PlateScanResult | null>(null);
   const [checkResult, setCheckResult] = useState<any | null>(null);
   const [fineType, setFineType] = useState('Non-payment');
+  const [violationCatalog, setViolationCatalog] = useState<ViolationRuleConfig[]>(ABU_DHABI_VIOLATIONS_2017);
+  const [selectedRuleCode, setSelectedRuleCode] = useState<string>('AD-01');
+  const [holderRequestConfirmed, setHolderRequestConfirmed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/hub/violations/catalog')
+      .then((r) => r.json())
+      .then((d) => {
+        if (active && Array.isArray(d?.catalog) && d.catalog.length > 0) {
+          setViolationCatalog(d.catalog);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const enabledRules = useMemo(
+    () => violationCatalog.filter((r) => r.enabled),
+    [violationCatalog]
+  );
+  const activeSelectedRule = useMemo(
+    () => enabledRules.find((r) => r.code === selectedRuleCode),
+    [enabledRules, selectedRuleCode]
+  );
   const [rawFinePhoto, setRawFinePhoto] = useState<string>('');
   const [finePhotoCapturedAt, setFinePhotoCapturedAt] = useState<string>('');
   const [finePhoto, setFinePhoto] = useState<string>('');
@@ -1446,7 +1478,9 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           plate: formattedCheckPlate,
           zoneId: checkZoneId,
           spaceId: checkSpaceId,
-          violationType: effectiveViolationType,
+          violationType: activeSelectedRule ? activeSelectedRule.linkedViolationType : effectiveViolationType,
+          violationCode: activeSelectedRule?.code,
+          holderRequestConfirmed: activeSelectedRule?.requiresHolderRequest ? holderRequestConfirmed : undefined,
           note: fineNote,
           imageUrl: effectiveImageUrl,
         }),
@@ -4431,13 +4465,19 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   <div className="space-y-2.5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
-                        value={fineType}
-                        onChange={(e) => setFineType(e.target.value)}
+                        value={selectedRuleCode}
+                        onChange={(e) => {
+                          const code = e.target.value;
+                          setSelectedRuleCode(code);
+                          setHolderRequestConfirmed(false);
+                          const rule = enabledRules.find((r) => r.code === code);
+                          if (rule) setFineType(rule.linkedViolationType);
+                        }}
                         className="h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
                       >
-                        {violationChips.map((vc) => (
-                          <option key={vc.value} value={vc.value}>
-                            {isRtl ? vc.labelAr : vc.labelEn} ({vc.aed} AED)
+                        {enabledRules.map((rule) => (
+                          <option key={rule.code} value={rule.code}>
+                            {rule.code} · {isRtl ? rule.titleAr.slice(0, 42) : rule.titleEn.slice(0, 42)} ({rule.fineAed} AED)
                           </option>
                         ))}
                       </select>
@@ -4449,6 +4489,31 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                         className="h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
                       />
                     </div>
+                    {activeSelectedRule && (
+                      <div className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-[#0054A6] dark:text-sky-300">
+                          {activeSelectedRule.code} · AED {activeSelectedRule.fineAed}
+                        </span>
+                        <span className="text-rose-700 dark:text-rose-300">
+                          {getShortProcedureBadge(activeSelectedRule, isRtl)}
+                        </span>
+                      </div>
+                    )}
+                    {activeSelectedRule?.requiresHolderRequest && (
+                      <label className="flex items-start gap-2 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300/70 text-[11px] font-semibold text-amber-900 dark:text-amber-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={holderRequestConfirmed}
+                          onChange={(e) => setHolderRequestConfirmed(e.target.checked)}
+                          className="mt-0.5 accent-amber-600"
+                        />
+                        <span>
+                          {isRtl
+                            ? 'أؤكد تلقي طلب من صاحب تصريح الحجز والتحقق منه قبل إصدار هذه المخالفة.'
+                            : 'I confirm a request was received and verified from the reserved-permit holder.'}
+                        </span>
+                      </label>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2">
                       <button
@@ -4739,21 +4804,47 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               </div>
 
               <div className="p-4 space-y-3 overflow-y-auto">
-                <div>
+                <div className="space-y-1.5">
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    {pickLang(lang, { en: 'Violation Type', ar: 'نوع المخالفة' })}
+                    {pickLang(lang, { en: 'Violation Rule (Synced from Configurator)', ar: 'بند المخالفة (مربوط بإعدادات النظام)' })}
                   </label>
                   <select
-                    value={fineType}
-                    onChange={(e) => setFineType(e.target.value)}
+                    value={selectedRuleCode}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setSelectedRuleCode(code);
+                      setHolderRequestConfirmed(false);
+                      const rule = enabledRules.find((r) => r.code === code);
+                      if (rule) setFineType(rule.linkedViolationType);
+                    }}
                     className="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white"
                   >
-                    {violationChips.map((vc) => (
-                      <option key={vc.value} value={vc.value}>
-                        {isRtl ? vc.labelAr : vc.labelEn} · AED {vc.aed}
+                    {enabledRules.map((rule) => (
+                      <option key={rule.code} value={rule.code}>
+                        {rule.code} · {isRtl ? rule.titleAr.slice(0, 44) : rule.titleEn.slice(0, 44)} · AED {rule.fineAed}
                       </option>
                     ))}
                   </select>
+                  {activeSelectedRule && (
+                    <div className="text-[10.5px] font-semibold text-rose-700 dark:text-rose-300">
+                      {getShortProcedureBadge(activeSelectedRule, isRtl)}
+                    </div>
+                  )}
+                  {activeSelectedRule?.requiresHolderRequest && (
+                    <label className="flex items-start gap-2 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300/70 text-[11px] font-semibold text-amber-900 dark:text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={holderRequestConfirmed}
+                        onChange={(e) => setHolderRequestConfirmed(e.target.checked)}
+                        className="mt-0.5 accent-amber-600"
+                      />
+                      <span>
+                        {isRtl
+                          ? 'أؤكد التحقق من طلب صاحب تصريح الحجز.'
+                          : 'Verified request received from reserved-permit holder.'}
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">

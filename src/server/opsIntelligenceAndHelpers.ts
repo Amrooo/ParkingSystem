@@ -160,6 +160,7 @@ export function computeOpsRecommendations(params: {
 export function buildPlate360Lookup(params: {
   query: string;
   zoneId?: string;
+  spaceType?: ParkingSpace['type'];
   zones: ParkingZone[];
   spaces: ParkingSpace[];
   anprReads: AnprRead[];
@@ -189,7 +190,7 @@ export function buildPlate360Lookup(params: {
     params.cases.find((c) => matchesPlate(c.plate))?.zoneId ||
     params.zones[0]?.id ||
     'PZ_K11';
-  const resolvedSpaceType = matchedSpaces[0]?.type || 'Standard';
+  const resolvedSpaceType = params.spaceType || matchedSpaces[0]?.type || 'Standard';
 
   const liveStatus = evaluatePlateStatus({
     plate: canonicalPlate,

@@ -115,7 +115,8 @@ export function payCitationFine(payload: {
   paymentMethod: DriverReceipt['paymentMethod'];
   cardNumber?: string;
   otpCode?: string;
-}): Promise<{ ok: boolean; receipt: DriverReceipt; driverState: DriverBootstrapPayload }> {
+  idempotencyKey?: string;
+}): Promise<{ ok: boolean; receipt: DriverReceipt; idempotentReplay?: boolean; driverState: DriverBootstrapPayload }> {
   return requestJson('/api/driver/pay-fine', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -164,7 +165,8 @@ export function disputeCitationFine(payload: {
   driverId?: string;
   caseId: string;
   reason: string;
-}): Promise<{ ok: boolean; driverState: DriverBootstrapPayload }> {
+  attachments?: Array<{ name: string; dataUrl: string }>;
+}): Promise<{ ok: boolean; appealRef?: string; driverState: DriverBootstrapPayload }> {
   return requestJson('/api/driver/dispute-fine', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -178,8 +180,26 @@ export function purchaseDriverPermit(payload: {
   zoneId: string;
   days?: number;
   paymentMethod: DriverReceipt['paymentMethod'];
-}): Promise<{ ok: boolean; receipt: DriverReceipt; driverState: DriverBootstrapPayload }> {
+  attachments?: Array<{ name: string; dataUrl: string }>;
+}): Promise<{
+  ok: boolean;
+  permit: { id?: string; referenceId?: string; status: string };
+  receipt: DriverReceipt;
+  driverState: DriverBootstrapPayload;
+}> {
   return requestJson('/api/driver/permits/purchase', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resubmitDriverPermit(payload: {
+  driverId?: string;
+  permitId: string;
+  note?: string;
+  attachments?: Array<{ name: string; dataUrl: string }>;
+}): Promise<{ ok: boolean; permit: { id?: string; referenceId?: string; status: string }; driverState: DriverBootstrapPayload }> {
+  return requestJson(`/api/driver/permits/${encodeURIComponent(payload.permitId)}/resubmit`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });

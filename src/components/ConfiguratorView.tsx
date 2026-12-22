@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ParkingHubState, ParkingSystemConfig } from '../types/parkingHub';
+import { ViolationScheduleEditor } from './ViolationScheduleEditor';
 import {
   LANGUAGE_OPTIONS,
   TRANSLATIONS,
@@ -275,6 +276,21 @@ function computeConfigDiffs(
         after: `${draft.fines[ff.key]}${ff.suffix}`,
       });
     }
+  }
+
+  const baseCat = base.violationCatalog || [];
+  const draftCat = draft.violationCatalog || [];
+  if (JSON.stringify(baseCat) !== JSON.stringify(draftCat)) {
+    diffs.push({
+      label: pickLang(lang, {
+        en: 'Violation Schedule Rules',
+        ar: 'بنود جدول المخالفات',
+        ur: 'خلاف ورزی فہرست',
+        ru: 'Каталог нарушений',
+      }),
+      before: `${baseCat.filter((r) => r.enabled).length}/${baseCat.length} active`,
+      after: `${draftCat.filter((r) => r.enabled).length}/${draftCat.length} active`,
+    });
   }
 
   if (base.enforcement.initialGraceMin !== draft.enforcement.initialGraceMin) {
@@ -1369,6 +1385,7 @@ export function ConfiguratorView({
 
           {/* SECTION 2: VIOLATIONS & FINES LEDGER */}
           {section === 'fines' && (
+            <>
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
               <div className="xl:col-span-8 p-[1.5px] rounded-2xl bg-gradient-to-br from-rose-300/70 via-white to-amber-300/65 dark:from-rose-500/40 dark:via-slate-800 dark:to-amber-500/35">
                 <div className="rounded-[14.5px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl divide-y divide-slate-200/70 dark:divide-slate-800">
@@ -1566,6 +1583,10 @@ export function ConfiguratorView({
                 </div>
               </div>
             </div>
+            <div className="mt-3.5">
+              <ViolationScheduleEditor draft={draft} lang={lang} onChange={setDraft} />
+            </div>
+            </>
           )}
 
           {/* SECTION 3: GRACE TIMELINE, ANPR & RMS */}
