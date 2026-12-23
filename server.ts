@@ -11904,16 +11904,7 @@ async function startServer() {
       }
     }
 
-    const status = evaluatePlateStatus({
-      plate: cleanPlate,
-      zoneId: resolvedZoneId,
-      spaceType: spaceType || 'Standard',
-      zones,
-      paymentsPermits,
-      activeConfig: getActiveConfig(),
-    });
-
-    // Always sync inspected vehicle, status, and stamped photo onto the bay so Admin & Operations Digital Twin reflects it live
+    // Look up the real database bay FIRST so Restricted / POD / EV rules always come from the DB (never stale client state)
     const authInspector = getAuthUser(req);
     const checkedSpace = spaces.find(
       (s) =>
@@ -11923,6 +11914,22 @@ async function startServer() {
         s.code === resolvedSpaceId ||
         (s.zoneId === resolvedZoneId && s.plate && plateFingerprint(s.plate) === plateFingerprint(cleanPlate))
     );
+
+    const authoritativeSpaceType =
+      (checkedSpace?.type as string) === 'Restricted' || spaceType === 'Restricted'
+        ? 'Restricted'
+        : checkedSpace?.type === 'POD' || checkedSpace?.type === 'EV'
+          ? checkedSpace.type
+          : spaceType || 'Standard';
+
+    const status = evaluatePlateStatus({
+      plate: cleanPlate,
+      zoneId: resolvedZoneId,
+      spaceType: authoritativeSpaceType,
+      zones,
+      paymentsPermits,
+      activeConfig: getActiveConfig(),
+    });
     const effectiveSpaceCode = checkedSpace?.code || checkedSpace?.id || resolvedSpaceId;
     // Check if this vehicle ALREADY had a grace period in this zone (open or expired) — never suggest a 2nd grace period!
     const existingFollowUp = fieldFollowUps.find(

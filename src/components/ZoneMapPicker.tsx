@@ -1894,34 +1894,43 @@ export function YandexGeoNetworkMap({
           typeof s.lng === 'number'
       );
       if (targetSp && typeof targetSp.lat === 'number' && typeof targetSp.lng === 'number') {
+        const isTargetRestricted = (targetSp.type as string) === 'Restricted';
+        const pinPrimary = isTargetRestricted ? '#E11D48' : '#0054A6';
+        const pinGrad = isTargetRestricted
+          ? 'linear-gradient(145deg,#F43F5E 0%,#E11D48 65%,#9F1239 100%)'
+          : 'linear-gradient(145deg,#0EA5E9 0%,#0054A6 65%,#0B3C6D 100%)';
+        const pinIconGlyph = isTargetRestricted ? '⊘' : 'P';
+        const pinLabelText = isTargetRestricted
+          ? `${escapeHtml(targetSp.code)} · NO PARKING`
+          : escapeHtml(targetSp.code);
         const pinHtml = `
-          <div style="position:relative;width:56px;height:72px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:auto;cursor:pointer;">
+          <div style="position:relative;width:110px;height:96px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:auto;cursor:pointer;">
             <style>
               @keyframes saaedPinBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
               @keyframes saaedPinPulse { 0% { transform: scale(0.75); opacity: 0.9; } 100% { transform: scale(2.1); opacity: 0; } }
             </style>
-            <div style="display:flex;flex-direction:column;align-items:center;animation:saaedPinBob 1.8s ease-in-out infinite;filter:drop-shadow(0 6px 10px rgba(0,84,166,0.45));">
-              <div style="width:34px;height:34px;border-radius:12px;background:linear-gradient(145deg,#0EA5E9 0%,#0054A6 65%,#0B3C6D 100%);border:2.5px solid #FFFFFF;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-family:'Plus Jakarta Sans',sans-serif;font-weight:900;font-size:18px;letter-spacing:-0.02em;line-height:1;">
-                P
+            <div style="display:flex;flex-direction:column;align-items:center;animation:saaedPinBob 1.8s ease-in-out infinite;filter:drop-shadow(0 6px 12px rgba(15,23,42,0.45));">
+              <div style="width:36px;height:36px;border-radius:12px;background:${pinGrad};border:2.5px solid #FFFFFF;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-family:'Plus Jakarta Sans',sans-serif;font-weight:900;font-size:18px;letter-spacing:-0.02em;line-height:1;">
+                ${pinIconGlyph}
               </div>
-              <div style="margin-top:-1px;padding:1px 6px;border-radius:9999px;background:#0F2942;border:1.5px solid #FFFFFF;color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 2px 5px rgba(15,23,42,0.35);">
-                ${escapeHtml(targetSp.code)}
+              <div style="margin-top:2px;padding:2px 7px;border-radius:9999px;background:${isTargetRestricted ? '#9F1239' : '#0F2942'};border:1.5px solid #FFFFFF;color:#FFFFFF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 3px 8px rgba(15,23,42,0.4);">
+                ${pinLabelText}
               </div>
-              <div style="width:3px;height:14px;background:linear-gradient(180deg,#0054A6,#38BDF8);border-radius:9999px;box-shadow:0 0 0 1px rgba(255,255,255,0.85);"></div>
+              <div style="width:3px;height:28px;background:${pinGrad};border-radius:9999px;box-shadow:0 0 0 1px rgba(255,255,255,0.85);"></div>
             </div>
             <div style="position:relative;width:12px;height:12px;margin-top:-2px;display:flex;align-items:center;justify-content:center;">
-              <span style="position:absolute;inset:0;border-radius:9999px;background:#0EA5E9;animation:saaedPinPulse 1.6s ease-out infinite;"></span>
-              <span style="position:relative;width:9px;height:9px;border-radius:9999px;background:#0054A6;border:2px solid #FFFFFF;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></span>
+              <span style="position:absolute;inset:0;border-radius:9999px;background:${pinPrimary};animation:saaedPinPulse 1.6s ease-out infinite;"></span>
+              <span style="position:relative;width:9px;height:9px;border-radius:9999px;background:${pinPrimary};border:2px solid #FFFFFF;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></span>
             </div>
           </div>
         `;
         const pinMarker = L.marker([targetSp.lat, targetSp.lng], {
-          zIndexOffset: 2500,
+          zIndexOffset: 5000,
           icon: L.divIcon({
             className: 'saaed-located-vehicle-pin',
             html: pinHtml,
-            iconSize: [56, 72],
-            iconAnchor: [28, 66],
+            iconSize: [110, 96],
+            iconAnchor: [55, 90],
           }),
         })
           .bindTooltip(buildSlotTooltipHtml(targetSp), slotTooltipOpts)

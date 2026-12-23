@@ -308,6 +308,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [extractingPlateFromPhoto, setExtractingPlateFromPhoto] = useState<boolean>(false);
   const [vehicleCamOpen, setVehicleCamOpen] = useState<boolean>(false);
   const vehicleCamOpenRef = React.useRef<boolean>(false);
+  const lastServerAssignedZoneRef = React.useRef<string | null>(null);
   vehicleCamOpenRef.current = vehicleCamOpen;
   const nativeCameraInputRef = React.useRef<HTMLInputElement | null>(null);
   const clearObsCamModeRef = React.useRef<boolean>(false);
@@ -618,14 +619,37 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       if (data.finesConfig) {
         setFinesConfig(data.finesConfig);
       }
+      const serverAssignedZoneId: string | undefined = data.inspector?.zoneId || undefined;
+      const serverAssignedZoneObj = serverAssignedZoneId
+        ? nextZones.find((z) => z.id === serverAssignedZoneId || z.code === serverAssignedZoneId)
+        : undefined;
+      const serverAssignedAreaId: string | undefined =
+        data.inspector?.areaId || serverAssignedZoneObj?.areaId || undefined;
+      const assignmentChanged = Boolean(
+        serverAssignedZoneId && serverAssignedZoneId !== lastServerAssignedZoneRef.current
+      );
+      if (assignmentChanged) {
+        lastServerAssignedZoneRef.current = serverAssignedZoneId!;
+      }
+
       setSelectedAreaId((prev) => {
+        if (assignmentChanged && serverAssignedAreaId && nextAreas.some((a) => a.id === serverAssignedAreaId)) {
+          return serverAssignedAreaId;
+        }
         if (prev === 'ALL') return 'ALL';
         if (prev && nextAreas.some((a) => a.id === prev)) return prev;
+        if (serverAssignedAreaId && nextAreas.some((a) => a.id === serverAssignedAreaId)) {
+          return serverAssignedAreaId;
+        }
         const pilot = nextAreas.find((a) => a.id === 'PA-04' || /pilot/i.test(a.name));
         return pilot?.id || nextAreas[0]?.id || 'ALL';
       });
       setCheckZoneId((prev) => {
+        if (assignmentChanged && serverAssignedZoneObj) {
+          return serverAssignedZoneObj.id;
+        }
         if (prev && nextZones.some((z) => z.id === prev)) return prev;
+        if (serverAssignedZoneObj) return serverAssignedZoneObj.id;
         const preferred =
           nextZones.find((z) => nextSpaces.some((s) => s.zoneId === z.id && s.status !== 'free')) ||
           nextZones[0];
@@ -786,7 +810,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     return () => window.clearInterval(id);
   }, [shiftStartMs, inspector?.status]);
 
-  // Compute geofence compliance (10m radius around assigned area/slots; Moscow Pilot PA-04/PZ_A1 exempted)
+  // Compute geofence compliance (2 km radius around assigned area/slots; Moscow Pilot PA-04/PZ_A1 exempted)
   const activeAssignedArea = useMemo(
     () => parkingAreas.find((a) => a.id === selectedAreaId) || parkingAreas[0],
     [parkingAreas, selectedAreaId]
@@ -826,7 +850,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
     const rounded = Math.round(minDist);
     return {
       isExemptMoscow: false,
-      isWithinRadius: rounded <= 10,
+      isWithinRadius: rounded <= 2000,
       distanceMeters: rounded,
       gpsStatus: 'located',
       userCoords: userGpsCoords,
@@ -969,12 +993,29 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           );
           return;
         }
+        if (
+          (data.status?.zeroGrace ||
+            effectiveSpaceType === 'Restricted' ||
+            data.status?.fineType === 'Restricted zone') &&
+          effectivePhoto &&
+          data.status?.fineType === 'Restricted zone'
+        ) {
+          showToast(
+            'ok',
+            pickLang(lang, {
+              en: 'Restricted zone violation detected — Immediate fine sent to Admin & Operations.',
+              ar: 'تم رصد وقوف في منطقة محظورة — تم إرسال مخالفة فورية للإدارة والعمليات.',
+            })
+          );
+          await handleIssueFine(effectivePhoto, 'Restricted zone');
+          return;
+        }
         if (data.status?.zeroGrace && effectivePhoto) {
           showToast(
             'ok',
             pickLang(lang, {
-              en: `${data.status.fineType || 'Restricted zone'} detected — Review details before submitting a violation.`,
-              ar: `تم رصد ${data.status.fineType || 'منطقة محظورة'} — راجع التفاصيل قبل إصدار المخالفة.`,
+              en: `${data.status.fineType || 'Rule violation'} detected — Review details before submitting a violation.`,
+              ar: `تم رصد ${data.status.fineType || 'مخالفة'} — راجع التفاصيل قبل إصدار المخالفة.`,
             })
           );
         }
@@ -2454,7 +2495,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           {/* ===================== TAB 2: SMART TABLET/MOBILE PLATE SCAN WORKSTATION ===================== */}
           {tab === 'check' && (
             <div className="space-y-3.5">
-              {/* Geofence View-Only Banner (Shown when outside 10m of non-Moscow assigned area) */}
+              {/* Geofence View-Only Banner (Shown when outside 2 km of non-Moscow assigned area) */}
               {isViewOnlyMode && (
                 <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -2462,14 +2503,14 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     <div className="min-w-0">
                       <div className="text-xs font-extrabold text-amber-950 dark:text-amber-200">
                         {pickLang(lang, {
-                          en: 'View-Only Mode — Outside Assigned Parking Area (10m Geofence)',
-                          ar: 'وضع العرض فقط — خارج نطاق 10 أمتار من منطقة المواقف المخصصة',
+                          en: 'View-Only Mode — Outside Assigned Parking Area (2 km Geofence)',
+                          ar: 'وضع العرض فقط — خارج نطاق 2 كم من منطقة المواقف المخصصة',
                         })}
                       </div>
                       <div className="text-[11px] text-amber-800 dark:text-amber-300">
                         {pickLang(lang, {
-                          en: `You can view tasks, map & instructions, but inspection/inquiry is locked until you are within 10m of ${activeAssignedArea?.name || 'the area'}${geofence.distanceMeters !== null ? ` (currently ${geofence.distanceMeters}m away)` : ''}.`,
-                          ar: `يمكنك استعراض المهام والخريطة فقط؛ التفتيش والاستعلام مغلق حتى تتواجد ضمن 10 أمتار من ${activeAssignedArea?.nameAr || activeAssignedArea?.name || 'المنطقة'}.`,
+                          en: `You can view tasks, map & instructions, but inspection/inquiry is locked until you are within 2 km of ${activeAssignedArea?.name || 'the area'}${geofence.distanceMeters !== null ? ` (currently ${(geofence.distanceMeters / 1000).toFixed(2)} km away)` : ''}.`,
+                          ar: `يمكنك استعراض المهام والخريطة فقط؛ التفتيش والاستعلام مغلق حتى تتواجد ضمن 2 كم من ${activeAssignedArea?.nameAr || activeAssignedArea?.name || 'المنطقة'}.`,
                         })}
                       </div>
                     </div>
@@ -4930,6 +4971,13 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     onChange={(e) => {
                       const code = e.target.value;
                       setCheckSpaceId(code);
+                      const matched = spacesInSelectedZone.find((s) => s.code === code || s.id === code);
+                      if (matched) {
+                        const t = matched.type as string;
+                        setCheckSpaceType(
+                          t === 'Restricted' || t === 'POD' || t === 'EV' ? (t as 'Restricted' | 'POD' | 'EV') : 'Standard'
+                        );
+                      }
                     }}
                     className="h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-extrabold"
                   >

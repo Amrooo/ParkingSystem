@@ -2657,7 +2657,57 @@ export function DigitalTwinView({
                         </div>
                       </div>
 
-                      {/* Clean Hairline Key-Value Telemetry Rows (Zero Wrapping, Zero Scrollbar) */}
+                      {/* Clean Hairline Key-Value Telemetry Rows (Red Restricted Area Card!) */}
+                      {(selectedSpace.type as string) === 'Restricted' ? (
+                        <>
+                          <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 space-y-2 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-extrabold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5">
+                                <ShieldAlert className="w-4 h-4 shrink-0" />
+                                <span>{isAr ? 'منطقة محظورة (ممنوع الوقوف)' : 'Restricted Area — No Parking'}</span>
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-rose-200/80 dark:border-rose-800/60">
+                              <span className="text-rose-700/80 dark:text-rose-300/80 font-semibold">
+                                {isAr ? 'وجود مركبة:' : 'Vehicle Detection:'}
+                              </span>
+                              {selectedSpace.plate || selectedSpace.status !== 'free' ? (
+                                <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-extrabold text-[11px]">
+                                  {isAr ? 'تم رصد مركبة — مخالفة فورية' : 'Vehicle Detected — Violation'}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-extrabold text-[11px]">
+                                  {isAr ? 'خالية — لا توجد مركبة' : 'Clear — No Vehicle'}
+                                </span>
+                              )}
+                            </div>
+                            {selectedSpace.plate && (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-rose-700/80 dark:text-rose-300/80 font-semibold">
+                                  {t.recognizedPlate}:
+                                </span>
+                                <UaeLicensePlate plate={selectedSpace.plate} size="sm" />
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-rose-700/80 dark:text-rose-300/80 font-semibold">
+                                {isAr ? 'المراقبة:' : 'Monitoring:'}
+                              </span>
+                              <span className="font-mono font-bold text-rose-900 dark:text-rose-200">
+                                {selectedSpace.sourceId} · {isAr ? 'بدون مهلة سماح' : 'Zero-Grace Zone'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="bg-rose-600 text-white rounded-2xl p-2.5 flex items-center justify-between gap-2 shadow-sm text-xs font-extrabold">
+                            <span>{isAr ? '⊘ ممنوع الوقوف — غير مخصص كموقف' : '⊘ NO PARKING · Not a Paid Slot'}</span>
+                            <span className="px-2 py-0.5 rounded-lg bg-white/20 text-[10.5px]">
+                              {isAr ? 'مخالفة فورية' : 'Zero Grace'}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
                       <div className="space-y-1.5 text-xs">
                         <div className="flex items-center justify-between gap-2 py-0.5">
                           <span className="text-slate-500 dark:text-slate-400">
@@ -2803,6 +2853,8 @@ export function DigitalTwinView({
                           </button>
                         )}
                       </div>
+                        </>
+                      )}
 
                       {/* Compact Single-Row Secondary Actions */}
                       <div className="grid grid-cols-2 gap-2 pt-0.5">
