@@ -5395,6 +5395,50 @@ async function startServer() {
   reconcileWorkspacePlateAndPhotoConsistency();
   reconcileSpatialVehicleBboxes();
   expireStaleWaitingChecks();
+  // Track active sessions notified at <=10 minutes remaining so each ticket gets exactly one alert per expiry window
+  const notifiedExpiringSessions = new Set<string>();
+  const checkExpiringParkingTickets = () => {
+    const nowMs = Date.now();
+    const tenMinMs = 10 * 60_000;
+    let emitted = 0;
+    for (const p of paymentsPermits) {
+      if (p.type !== 'Active Session' || p.status !== 'active' || !p.validUntil) continue;
+      const endMs = new Date(p.validUntil).getTime();
+      if (!Number.isFinite(endMs)) continue;
+      const remainingMs = endMs - nowMs;
+      const alertKey = `${p.id}|${Math.floor(endMs / 60_000)}`;
+      if (remainingMs > tenMinMs) {
+        // Session was renewed past 10 minutes — allow future alert for the new expiry window
+        continue;
+      }
+      if (remainingMs > 0 && remainingMs <= tenMinMs && !notifiedExpiringSessions.has(alertKey)) {
+        notifiedExpiringSessions.add(alertKey);
+        const minsLeft = Math.max(1, Math.ceil(remainingMs / 60_000));
+        const zoneName = zones.find((z) => z.id === p.zoneId)?.name || p.zoneId || 'Parking Zone';
+        emitDriverNotice({
+          plate: p.plate,
+          kind: 'session_expiring' as any,
+          title: `Parking Ticket Expiring in ${minsLeft}m · ${p.plate}`,
+          body: `Your parking session at ${zoneName} expires in ~${minsLeft} min. Tap to renew now and avoid an overstay fine.`,
+          receiptId: p.id,
+        });
+        void sendCustomerWebPush({
+          plate: p.plate,
+          title: `Renew Parking Ticket · ${minsLeft}m left`,
+          body: `${p.plate} at ${zoneName} expires in ~${minsLeft} min. Tap to extend your ticket.`,
+          url: '/customer',
+          tag: `renew-${p.id}`,
+        });
+        emitted++;
+      }
+    }
+    if (emitted > 0) {
+      broadcastState();
+    }
+  };
+  checkExpiringParkingTickets();
+  setInterval(checkExpiringParkingTickets, 30_000);
+
   setInterval(() => {
     const expired = expireStaleWaitingChecks();
     if (expired.expiredCases > 0 || expired.expiredFollowUps > 0) {
@@ -13689,6 +13733,126 @@ async function startServer() {
       entity: targetEntity,
       createdSpaces,
       rmsSync,
+      state: computeState(),
+    });
+  });
+
+  app.post('/api/hub/zones/:zoneId/slots/sync', requireRoles('admin', 'ops'), (req, res) => {
+    const { zoneId } = req.params;
+    const zone = zones.find((z) => z.id === zoneId);
+    if (!zone) return res.status(404).json({ ok: false, error: `Parking zone not found: ${zoneId}` });
+
+    const {
+      zoneName,
+      zoneAddress,
+      polygon,
+      slots,
+      mode = 'replace',
+    } = (req.body || {}) as {
+      zoneName?: string;
+      zoneAddress?: string;
+      polygon?: Array<{ lat: number; lng: number }>;
+      slots?: Array<{
+        id?: string;
+        code: string;
+        type: ParkingSpace['type'];
+        lat: number;
+        lng: number;
+        angle?: number;
+        polygon?: Array<{ lat: number; lng: number }>;
+      }>;
+      mode?: 'merge' | 'replace';
+    };
+
+    if (typeof zoneName === 'string' && zoneName.trim()) {
+      zone.name = zoneName.trim().slice(0, 120);
+    }
+    if (typeof zoneAddress === 'string' && zoneAddress.trim()) {
+      zone.address = zoneAddress.trim().slice(0, 180);
+    }
+    if (Array.isArray(polygon) && polygon.length >= 3) {
+      zone.polygon = polygon.map((p) => ({
+        lat: +Number(p.lat).toFixed(6),
+        lng: +Number(p.lng).toFixed(6),
+      }));
+      const avgLat = zone.polygon.reduce((acc, p) => acc + p.lat, 0) / zone.polygon.length;
+      const avgLng = zone.polygon.reduce((acc, p) => acc + p.lng, 0) / zone.polygon.length;
+      zone.lat = +avgLat.toFixed(6);
+      zone.lng = +avgLng.toFixed(6);
+    }
+
+    const incomingSlots = Array.isArray(slots) ? slots : [];
+    const existingZoneSpaces = spaces.filter((s) => s.zoneId === zone.id);
+    const updatedZoneSpaces: ParkingSpace[] = [];
+
+    if (mode === 'merge') {
+      updatedZoneSpaces.push(...existingZoneSpaces);
+    }
+
+    for (let i = 0; i < incomingSlots.length; i++) {
+      const s = incomingSlots[i];
+      const cleanCode = String(s.code || `PU_${i + 1}`).trim();
+      const matched = existingZoneSpaces.find(
+        (ex) => (s.id && ex.id === s.id) || ex.code === cleanCode
+      );
+      if (matched) {
+        matched.code = cleanCode;
+        matched.type = s.type || matched.type;
+        matched.lat = +Number(s.lat).toFixed(6);
+        matched.lng = +Number(s.lng).toFixed(6);
+        matched.angle = typeof s.angle === 'number' ? s.angle : matched.angle;
+        if (Array.isArray(s.polygon) && s.polygon.length >= 3) {
+          matched.vehicleBbox = s.polygon.map((p) => ({
+            lat: +Number(p.lat).toFixed(6),
+            lng: +Number(p.lng).toFixed(6),
+          }));
+        }
+        if (mode === 'replace') {
+          updatedZoneSpaces.push(matched);
+        }
+      } else {
+        const created: ParkingSpace = {
+          id: s.id || `${zone.id}-${cleanCode}-${Date.now().toString().slice(-4)}-${i}`,
+          code: cleanCode,
+          zoneId: zone.id,
+          type: s.type || 'Standard',
+          status: 'free',
+          x: 40 + (i % 10) * 60,
+          y: 60 + Math.floor(i / 10) * 90,
+          w: 48,
+          h: 76,
+          angle: typeof s.angle === 'number' ? s.angle : 0,
+          lat: +Number(s.lat).toFixed(6),
+          lng: +Number(s.lng).toFixed(6),
+          plate: null,
+          vehicleType: null,
+          motionState: 'empty',
+          paymentStatus: 'unpaid',
+          lastObservedAt: nowIso(),
+          sourceSystem: 'Sensor',
+          sourceId: 'AREA-EDITOR',
+          confidence: 1,
+          vehicleBbox:
+            Array.isArray(s.polygon) && s.polygon.length >= 3
+              ? s.polygon.map((p) => ({ lat: +Number(p.lat).toFixed(6), lng: +Number(p.lng).toFixed(6) }))
+              : undefined,
+        };
+        updatedZoneSpaces.push(created);
+      }
+    }
+
+    // Replace this zone's spaces cleanly in global array
+    for (let i = spaces.length - 1; i >= 0; i--) {
+      if (spaces[i].zoneId === zone.id) spaces.splice(i, 1);
+    }
+    spaces.push(...updatedZoneSpaces);
+
+    savePersistedWorkspaceState();
+    broadcastState();
+    res.json({
+      ok: true,
+      zone,
+      totalSpaces: updatedZoneSpaces.length,
       state: computeState(),
     });
   });

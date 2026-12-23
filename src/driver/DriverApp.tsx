@@ -4336,18 +4336,67 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           )}
                         </div>
                         <div className="space-y-1.5">
-                          {(data.notices || []).slice(0, 4).map((ntc) => (
-                            <div
-                              key={ntc.id}
-                              className={`rounded-2xl px-3 py-2 text-xs border ${ntc.readAt
-                                ? 'bg-white/70 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800'
-                                : 'bg-white dark:bg-slate-900 border-sky-300 dark:border-sky-700 shadow-2xs'
-                                }`}
-                            >
-                              <div className="font-bold text-slate-900 dark:text-white">{ntc.title}</div>
-                              <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">{ntc.body}</div>
-                            </div>
-                          ))}
+                          {(data.notices || []).slice(0, 4).map((ntc) => {
+                            const isTowingNotice = /(tow|towing|truck|recovery|roadside|ونش|سحب|TOW-)/i.test(
+                              `${ntc.title || ''} ${ntc.body || ''}`
+                            );
+                            const isRenewNotice =
+                              !isTowingNotice &&
+                              /(expir|renew|extend|overstay|تنتهي|تجديد|تمديد)/i.test(
+                                `${ntc.title || ''} ${ntc.body || ''} ${(ntc as any).kind || ''}`
+                              );
+                            const isClickable = isTowingNotice || isRenewNotice;
+                            return (
+                              <button
+                                key={ntc.id}
+                                type="button"
+                                onClick={() => {
+                                  if (isTowingNotice) {
+                                    setShowMyRequestsModal(true);
+                                    setMyRequestsLoading(true);
+                                    fetch(`/api/towing/requests?driverId=${encodeURIComponent(activeDriverId)}`)
+                                      .then((r) => (r.ok ? r.json() : null))
+                                      .then((json) => {
+                                        if (Array.isArray(json?.requests)) setMyRequestsTowing(json.requests);
+                                      })
+                                      .catch(() => {})
+                                      .finally(() => setMyRequestsLoading(false));
+                                  } else if (isRenewNotice) {
+                                    setActiveTab('home');
+                                    setToast({
+                                      kind: 'success',
+                                      text: isAr
+                                        ? 'تم فتح مواقفك النشطة — اضغط تمديد لتجديد التذكرة.'
+                                        : 'Opened your active ticket — tap Extend / Add Time to renew.',
+                                    });
+                                  }
+                                }}
+                                className={`w-full text-start rounded-2xl px-3 py-2 text-xs border transition-all ${
+                                  isClickable ? 'cursor-pointer hover:border-[#0054A6] hover:shadow-xs' : 'cursor-default'
+                                } ${ntc.readAt
+                                  ? 'bg-white/70 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800'
+                                  : isRenewNotice
+                                    ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 shadow-2xs'
+                                    : 'bg-white dark:bg-slate-900 border-sky-300 dark:border-sky-700 shadow-2xs'
+                                  }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="font-bold text-slate-900 dark:text-white">{ntc.title}</div>
+                                  {isTowingNotice && (
+                                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#0054A6]/10 text-[#0054A6] dark:text-sky-300 text-[9.5px] font-extrabold">
+                                      {isAr ? 'عرض الحالة ←' : 'View Status →'}
+                                    </span>
+                                  )}
+                                  {isRenewNotice && (
+                                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-extrabold">
+                                      {isAr ? 'تجديد ←' : 'Renew →'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">{ntc.body}</div>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}

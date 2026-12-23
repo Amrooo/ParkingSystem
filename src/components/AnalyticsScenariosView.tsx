@@ -4,14 +4,16 @@ import {
   Check,
   FileSpreadsheet,
   MapPin,
+  Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
-import type { ParkingHubState, ScenarioInput, ScenarioResult, UserRole } from '../types/parkingHub';
+import type { ParkingHubState, ParkingZone, ScenarioInput, ScenarioResult, UserRole } from '../types/parkingHub';
 import { TRANSLATIONS, pickLang, type Language } from '../i18n/translations';
 import { VehiclesRegistryGrid } from './VehiclesRegistryGrid';
 import { CityIntelligenceSection } from './CityIntelligenceSection';
 import { FleetResourceManager } from './FleetResourceManager';
+import { ZoneSlotEditorModal } from './ZoneSlotEditorModal';
 import { exportDashboardToExcel } from '../utils/exportExcel';
 import { authFetch } from '../utils/authClient';
 
@@ -53,6 +55,8 @@ export function AnalyticsScenariosView({
   const [reassignBusyZoneId, setReassignBusyZoneId] = useState<string | null>(null);
   const [dispatchBusyId, setDispatchBusyId] = useState<string | null>(null);
   const [dispatchToast, setDispatchToast] = useState<string | null>(null);
+  const [editingZone, setEditingZone] = useState<ParkingZone | null>(null);
+  const [editorToast, setEditorToast] = useState<string | null>(null);
 
   const handleDispatchNearest = async (recId: string, zoneId: string, reason: string) => {
     setDispatchBusyId(recId);
@@ -562,6 +566,17 @@ export function AnalyticsScenariosView({
 
                       <td className="py-2.5 px-3 text-end">
                         <div className="inline-flex items-center gap-1.5">
+                          {zoneObj && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingZone(zoneObj)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0054A6]/10 hover:bg-[#0054A6] hover:text-white text-[#0054A6] dark:text-sky-300 text-[10.5px] font-bold transition-colors cursor-pointer"
+                              title={isAr ? 'تعديل المنطقة ورسم المواقف' : 'Modify area, geofence & parking slots'}
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>{isAr ? 'تعديل' : 'Edit / Slots'}</span>
+                            </button>
+                          )}
                           {onFocusZoneInTwin && (
                             <button
                               type="button"
@@ -594,52 +609,6 @@ export function AnalyticsScenariosView({
         </div>
       </div>
 
-      {/* Actionable Live Ops Alerts & Nearest-Patrol Dispatch */}
-      {(state.opsRecommendations || []).length > 0 && (
-        <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-[#111827]/92 p-4 shadow-xs space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-              {isAr ? 'توصيات غرفة العمليات المباشرة' : 'Live Operations Recommendations'}
-            </h3>
-            {dispatchToast && (
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                {dispatchToast}
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            {(state.opsRecommendations || []).slice(0, 3).map((rec) => {
-              const tone =
-                rec.severity === 'critical'
-                  ? 'border-rose-200 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/25'
-                  : rec.severity === 'warning'
-                  ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/25'
-                  : 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/25';
-              return (
-                <div key={rec.id} className={`rounded-2xl border p-3 flex flex-col justify-between gap-2 ${tone}`}>
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">{rec.title}</div>
-                    <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">{rec.detail}</p>
-                  </div>
-                  {rec.actionable && rec.zoneId && (
-                    <button
-                      type="button"
-                      disabled={dispatchBusyId === rec.id}
-                      onClick={() => handleDispatchNearest(rec.id, rec.zoneId!, rec.title)}
-                      className="self-start rounded-lg bg-[#0054A6] hover:bg-[#004488] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50"
-                    >
-                      {dispatchBusyId === rec.id
-                        ? isAr ? 'جارٍ التوجيه...' : 'Dispatching...'
-                        : isAr ? 'توجيه أقرب دورية' : 'Dispatch Nearest Patrol'}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Fleet & Field Resources Command (Robots · Inspectors · Patrols) */}
       <FleetResourceManager
         state={fullState || state}
@@ -654,6 +623,27 @@ export function AnalyticsScenariosView({
         intelligence={state.cityIntelligence}
         lang={lang}
         onFocusZone={onFocusZoneInTwin}
+      />
+
+      {editorToast && (
+        <div className="fixed bottom-6 end-6 z-[1600] px-4 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-2xl">
+          {editorToast}
+        </div>
+      )}
+
+      <ZoneSlotEditorModal
+        open={Boolean(editingZone)}
+        zone={editingZone}
+        initialSpaces={
+          editingZone ? state.spaces.filter((s) => s.zoneId === editingZone.id) : []
+        }
+        lang={lang}
+        onClose={() => setEditingZone(null)}
+        onSaved={(msg) => {
+          setEditorToast(msg);
+          window.setTimeout(() => setEditorToast(null), 4000);
+          void onRefreshState?.();
+        }}
       />
 
       {/* Advanced Paginated Vehicles Registry Grid (Date, Time & Numbers Filters) */}

@@ -674,8 +674,8 @@ export function AssetsManagementDashboardView({
             <Icon3DAssetsGear className="w-10 h-10 shrink-0 drop-shadow-sm" />
             <h2 className="text-base sm:text-lg font-extrabold text-[#0F2942] dark:text-white">
               {pickLang(lang, {
-                en: 'Assets Management',
-                ar: 'إدارة الأصول والأسطول',
+                en: 'Parking Assets Management',
+                ar: 'إدارة أصول المواقف',
               })}
             </h2>
           </div>
@@ -1347,7 +1347,7 @@ export function AssetsManagementDashboardView({
             </form>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {assets.map((a) => (
               <motion.div
                 key={a.id}
@@ -1355,7 +1355,7 @@ export function AssetsManagementDashboardView({
                 className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden flex flex-col"
               >
                 {/* Asset Photo Banner + Quick Attach Photo */}
-                <div className="relative h-28 bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center overflow-hidden">
+                <div className="relative h-36 bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center overflow-hidden">
                   {a.photoUrl ? (
                     <img src={a.photoUrl} alt={a.name} className="w-full h-full object-cover" />
                   ) : (

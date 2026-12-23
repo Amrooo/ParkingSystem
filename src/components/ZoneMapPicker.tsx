@@ -254,8 +254,8 @@ function distributeBaysInPolygon(
   center: LatLngPoint,
   bayCount: number,
   bayMix?: BayMixCounts
-): Array<{ lat: number; lng: number; type: keyof BayMixCounts }> {
-  const queue = buildBayTypeQueue(bayMix, bayCount).slice(0, 40);
+): Array<{ lat: number; lng: number; type: keyof BayMixCounts; polygon?: LatLngPoint[] }> {
+  const queue = buildBayTypeQueue(bayMix, bayCount).slice(0, 60);
   if (queue.length === 0) return [];
 
   if (polygon.length < 3) {
@@ -271,53 +271,117 @@ function distributeBaysInPolygon(
     });
   }
 
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let minLng = Infinity;
-  let maxLng = -Infinity;
-  for (const p of polygon) {
-    if (p.lat < minLat) minLat = p.lat;
-    if (p.lat > maxLat) maxLat = p.lat;
-    if (p.lng < minLng) minLng = p.lng;
-    if (p.lng > maxLng) maxLng = p.lng;
+  // Convert polygon to local meters around centroid
+  const originLat = polygon.reduce((s, p) => s + p.lat, 0) / polygon.length;
+  const originLng = polygon.reduce((s, p) => s + p.lng, 0) / polygon.length;
+  const mPerLat = 111320;
+  const mPerLng = 111320 * Math.cos((originLat * Math.PI) / 180);
+
+  const localPoly = polygon.map((p) => ({
+    x: (p.lng - originLng) * mPerLng,
+    y: (p.lat - originLat) * mPerLat,
+  }));
+
+  // Find longest polygon edge to align parking rows EXACTLY with the drawn parking lane
+  let longestLen = 0;
+  let edgeAngle = 0;
+  for (let i = 0; i < localPoly.length; i++) {
+    const a = localPoly[i];
+    const b = localPoly[(i + 1) % localPoly.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len > longestLen) {
+      longestLen = len;
+      edgeAngle = Math.atan2(dy, dx);
+    }
   }
 
-  // Sample interior candidate points with comfortable padding from perimeter
-  const latSpan = maxLat - minLat;
-  const lngSpan = maxLng - minLng;
-  const gridSteps = Math.max(5, Math.ceil(Math.sqrt(queue.length * 2.4)));
-  const candidates: LatLngPoint[] = [];
+  const cosT = Math.cos(-edgeAngle);
+  const sinT = Math.sin(-edgeAngle);
+  const cosB = Math.cos(edgeAngle);
+  const sinB = Math.sin(edgeAngle);
 
-  for (let r = 0; r < gridSteps; r++) {
-    const fLat = (r + 0.5) / gridSteps;
-    const pLat = minLat + fLat * latSpan;
-    for (let c = 0; c < gridSteps; c++) {
-      const fLng = (c + 0.5) / gridSteps;
-      const pLng = minLng + fLng * lngSpan;
-      const pt = { lat: +pLat.toFixed(6), lng: +pLng.toFixed(6) };
-      if (isPointInPolygon(pt, polygon)) {
-        candidates.push(pt);
+  const toUV = (p: { x: number; y: number }) => ({
+    u: p.x * cosT - p.y * sinT,
+    v: p.x * sinT + p.y * cosT,
+  });
+  const toLatLng = (u: number, v: number): LatLngPoint => {
+    const x = u * cosB - v * sinB;
+    const y = u * sinB + v * cosB;
+    return {
+      lat: +(originLat + y / mPerLat).toFixed(6),
+      lng: +(originLng + x / mPerLng).toFixed(6),
+    };
+  };
+
+  const uvPoly = localPoly.map(toUV);
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const p of uvPoly) {
+    if (p.u < minU) minU = p.u;
+    if (p.u > maxU) maxU = p.u;
+    if (p.v < minV) minV = p.v;
+    if (p.v > maxV) maxV = p.v;
+  }
+
+  const spanU = Math.max(4, maxU - minU);
+  const spanV = Math.max(3, maxV - minV);
+
+  // Pick row count along the width (V) based on real lane geometry
+  const rowCount = spanV < 7.5 ? 1 : spanV < 17.5 ? 2 : Math.max(2, Math.min(4, Math.floor(spanV / 6.5)));
+  const colsPerRow = Math.max(1, Math.ceil(queue.length / rowCount));
+  const bayW = Math.min(2.6, Math.max(2.0, (spanU / Math.max(1, colsPerRow)) * 0.88));
+  const bayH = Math.min(5.0, Math.max(3.2, (spanV / rowCount) * 0.78));
+
+  const candidates: Array<{ u: number; v: number }> = [];
+  for (let r = 0; r < rowCount; r++) {
+    const vPos =
+      rowCount === 1
+        ? (minV + maxV) / 2
+        : minV + ((r + 0.5) / rowCount) * spanV;
+    const padU = Math.min(bayW * 0.55, spanU * 0.08);
+    const usableU = Math.max(1, spanU - padU * 2);
+    for (let c = 0; c < colsPerRow; c++) {
+      const uPos =
+        colsPerRow === 1
+          ? (minU + maxU) / 2
+          : minU + padU + (c / (colsPerRow - 1)) * usableU;
+      const centerPt = toLatLng(uPos, vPos);
+      if (isPointInPolygon(centerPt, polygon)) {
+        candidates.push({ u: uPos, v: vPos });
       }
     }
   }
 
-  if (candidates.length === 0) return [];
+  // Fallback to evenly spaced interior points if tight polygon clipped edges
+  if (candidates.length === 0) {
+    for (let i = 0; i < queue.length; i++) {
+      const u = minU + ((i + 0.5) / queue.length) * spanU;
+      candidates.push({ u, v: (minV + maxV) / 2 });
+    }
+  }
 
-  // Select evenly spaced candidates inside polygon to match requested bays
-  const result: Array<{ lat: number; lng: number; type: keyof BayMixCounts }> = [];
   const takeCount = Math.min(queue.length, candidates.length);
+  const result: Array<{ lat: number; lng: number; type: keyof BayMixCounts; polygon?: LatLngPoint[] }> = [];
   for (let i = 0; i < takeCount; i++) {
-    const idx =
-      takeCount === 1
-        ? Math.floor(candidates.length / 2)
-        : Math.min(
-            candidates.length - 1,
-            Math.round((i / Math.max(1, takeCount - 1)) * (candidates.length - 1))
-          );
+    const { u, v } = candidates[i];
+    const centerPt = toLatLng(u, v);
+    const hw = bayW / 2;
+    const hh = bayH / 2;
+    const rectPoly = [
+      toLatLng(u - hw, v - hh),
+      toLatLng(u + hw, v - hh),
+      toLatLng(u + hw, v + hh),
+      toLatLng(u - hw, v + hh),
+    ];
     result.push({
-      lat: candidates[idx].lat,
-      lng: candidates[idx].lng,
+      lat: centerPt.lat,
+      lng: centerPt.lng,
       type: queue[i],
+      polygon: rectPoly,
     });
   }
   return result;
@@ -389,6 +453,7 @@ export interface ImportedSiteSlot {
   type: SpaceType;
   lat: number;
   lng: number;
+  polygon?: LatLngPoint[];
   confidence?: number;
 }
 
@@ -428,6 +493,8 @@ interface ZoneMapPickerProps {
   gpkgLayers?: GpkgMapLayer[];
   hiddenLayerNames?: string[];
   focusLayerRequest?: { tableName: string; nonce: number } | null;
+  slotDrawEnabled?: boolean;
+  onDrawSlotClick?: (pt: LatLngPoint) => void;
   entityColorHex?: string;
   lang?: Language;
 }
@@ -449,6 +516,8 @@ export function ZoneMapPicker({
   gpkgLayers,
   hiddenLayerNames = [],
   focusLayerRequest,
+  slotDrawEnabled = false,
+  onDrawSlotClick,
   entityColorHex = '#0054A6',
   lang = 'en',
 }: ZoneMapPickerProps) {
@@ -478,6 +547,10 @@ export function ZoneMapPicker({
   onChangeCenterRef.current = onChangeCenter;
   const onChangePolygonRef = useRef(onChangePolygon);
   onChangePolygonRef.current = onChangePolygon;
+  const slotDrawEnabledRef = useRef(slotDrawEnabled);
+  slotDrawEnabledRef.current = slotDrawEnabled;
+  const onDrawSlotClickRef = useRef(onDrawSlotClick);
+  onDrawSlotClickRef.current = onDrawSlotClick;
   const onChangeParcelModeRef = useRef(onChangeParcelMode);
   onChangeParcelModeRef.current = onChangeParcelMode;
 
@@ -507,13 +580,19 @@ export function ZoneMapPicker({
                 : slot.type === 'Loading'
                   ? 'loading'
                   : 'standard';
-        return { lat: slot.lat, lng: slot.lng, type: mappedType, code: slot.code };
+        return {
+          lat: slot.lat,
+          lng: slot.lng,
+          type: mappedType,
+          code: slot.code,
+          polygon: slot.polygon,
+        };
       });
     }
     if (!pickedCenter && pickedPolygon.length < 3) return [];
     const fallbackCenter = pickedCenter || pickedPolygon[0];
     return distributeBaysInPolygon(pickedPolygon, fallbackCenter, plannedBayCount, bayMix).map(
-      (b, idx) => ({ ...b, code: `B${idx + 1}` })
+      (b, idx) => ({ ...b, code: `B${idx + 1}`, polygon: b.polygon })
     );
   }, [importedSlots, slotsLayerHidden, pickedPolygon, pickedCenter, plannedBayCount, bayMix]);
 
@@ -578,6 +657,10 @@ export function ZoneMapPicker({
         lat: +e.latlng.lat.toFixed(6),
         lng: +e.latlng.lng.toFixed(6),
       };
+      if (slotDrawEnabledRef.current && onDrawSlotClickRef.current) {
+        onDrawSlotClickRef.current(pt);
+        return;
+      }
       if (drawActiveRef.current) {
         const current = pickedPolyRef.current;
         // Close shape automatically if user clicks near Corner 1 when >= 3 vertices exist
@@ -841,15 +924,29 @@ export function ZoneMapPicker({
 
     // Color-coded parking bay dots laid inside the actual polygon (with hover bay code tooltip)
     for (const bay of interiorBays) {
-      L.circleMarker([bay.lat, bay.lng], {
-        radius: zoomLevel >= 19 ? 5.2 : 3.8,
-        color: '#FFFFFF',
-        weight: 1.3,
-        fillColor: BAY_DOT_COLORS[bay.type],
-        fillOpacity: 0.96,
-      })
-        .bindTooltip(`${escapeHtml(bay.code)} · ${bay.type.toUpperCase()}`, { direction: 'top' })
-        .addTo(layer);
+      if (bay.polygon && bay.polygon.length >= 3) {
+        L.polygon(
+          bay.polygon.map((p) => [p.lat, p.lng] as [number, number]),
+          {
+            color: BAY_DOT_COLORS[bay.type],
+            weight: 2,
+            fillColor: BAY_DOT_COLORS[bay.type],
+            fillOpacity: 0.45,
+          }
+        )
+          .bindTooltip(`${escapeHtml(bay.code)} · ${bay.type.toUpperCase()}`, { direction: 'top' })
+          .addTo(layer);
+      } else {
+        L.circleMarker([bay.lat, bay.lng], {
+          radius: zoomLevel >= 19 ? 5.2 : 3.8,
+          color: '#FFFFFF',
+          weight: 1.3,
+          fillColor: BAY_DOT_COLORS[bay.type],
+          fillOpacity: 0.96,
+        })
+          .bindTooltip(`${escapeHtml(bay.code)} · ${bay.type.toUpperCase()}`, { direction: 'top' })
+          .addTo(layer);
+      }
     }
 
     // Draggable Corner Vertex Handles (hidden cleanly if user toggled off boundary layer)

@@ -363,23 +363,63 @@ export function TowingRequestStepper({
             <div key="towing-gmaps-picker" ref={mapDivRef} className="w-full h-full" />
           </div>
 
-          <input
-            type="text"
-            value={pickupAddress}
-            onChange={(e) => setPickupAddress(e.target.value)}
-            placeholder={isAr ? 'وصف موقع الاستلام...' : 'Pickup landmark / address...'}
-            className="w-full h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-          />
+          {/* Clean From → To Route Card */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-2.5">
+            <div className="flex items-start gap-2.5">
+              <div className="flex flex-col items-center pt-2 shrink-0">
+                <span className="w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20" />
+                <span className="w-0.5 h-8 bg-slate-300 dark:bg-slate-600 my-1" />
+                <span className="w-3 h-3 rounded-full bg-rose-500 ring-4 ring-rose-500/20" />
+              </div>
+              <div className="flex-1 space-y-2 min-w-0">
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 mb-0.5">
+                    {isAr ? 'من (موقع الاستلام)' : 'From — Pickup Location'}
+                  </label>
+                  <input
+                    type="text"
+                    value={pickupAddress}
+                    onChange={(e) => setPickupAddress(e.target.value)}
+                    placeholder={isAr ? 'وصف موقع الاستلام...' : 'Pickup landmark / address...'}
+                    className="w-full h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-400 mb-0.5">
+                    {isAr ? 'إلى (وجهة السحب / التسليم)' : 'To — Drop-off Destination'}
+                  </label>
+                  <input
+                    type="text"
+                    value={dropoffAddress}
+                    onChange={(e) => setDropoffAddress(e.target.value)}
+                    placeholder={isAr ? 'أدخل الوجهة أو الورشة...' : 'Enter destination workshop, home or address...'}
+                    className="w-full h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold outline-none focus:border-rose-500"
+                  />
+                </div>
+              </div>
+            </div>
 
-          {serviceKey === 'towing' && (
-            <input
-              type="text"
-              value={dropoffAddress}
-              onChange={(e) => setDropoffAddress(e.target.value)}
-              placeholder={isAr ? 'وجهة السحب / الورشة (اختياري)...' : 'Drop-off workshop / destination (optional)...'}
-              className="w-full h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-            />
-          )}
+            {/* Quick Destination Presets */}
+            <div className="flex flex-wrap gap-1.5 ps-5">
+              {(isAr
+                ? ['المنزل', 'أقرب ورشة صيانة', 'مركز الخدمة المعتمد', 'ساحة ساعد للحجز']
+                : ['Home Address', 'Nearest Workshop', 'Authorized Service Center', 'SAAED Recovery Yard']
+              ).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setDropoffAddress(preset)}
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                    dropoffAddress === preset
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-rose-400'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <input
             type="text"

@@ -197,6 +197,65 @@ export function ParkingAreaBuilderModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importedSlots, setImportedSlots] = useState<ImportedSiteSlot[]>([]);
+  const [slotDrawEnabled, setSlotDrawEnabled] = useState(false);
+  const [slotOrientation, setSlotOrientation] = useState<'vertical' | 'parallel' | 'side'>('vertical');
+  const [slotDrawType, setSlotDrawType] = useState<'Standard' | 'EV' | 'POD' | 'Premium' | 'Restricted'>('Standard');
+  const [slotDrawAngle, setSlotDrawAngle] = useState<number>(0);
+
+  const buildHandDrawnSlotPolygon = (
+    center: LatLngPoint,
+    orientation: 'vertical' | 'parallel' | 'side',
+    baseAngleDeg: number
+  ): LatLngPoint[] => {
+    // Realistic UAE parking bay dimensions (meters)
+    const widthM = orientation === 'parallel' ? 5.8 : 2.5;
+    const heightM = orientation === 'parallel' ? 2.3 : 5.0;
+    const effectiveAngleDeg = baseAngleDeg + (orientation === 'side' ? 45 : 0);
+    const rad = (effectiveAngleDeg * Math.PI) / 180;
+    const cosA = Math.cos(rad);
+    const sinA = Math.sin(rad);
+    const mPerLat = 111320;
+    const mPerLng = 111320 * Math.cos((center.lat * Math.PI) / 180);
+    const hw = widthM / 2;
+    const hh = heightM / 2;
+    const corners: Array<[number, number]> = [
+      [-hw, -hh],
+      [hw, -hh],
+      [hw, hh],
+      [-hw, hh],
+    ];
+    return corners.map(([dx, dy]) => {
+      const rx = dx * cosA - dy * sinA;
+      const ry = dx * sinA + dy * cosA;
+      return {
+        lat: +(center.lat + ry / mPerLat).toFixed(6),
+        lng: +(center.lng + rx / mPerLng).toFixed(6),
+      };
+    });
+  };
+
+  const handleDrawSlotClick = (pt: LatLngPoint) => {
+    const prefix =
+      slotDrawType === 'EV'
+        ? 'EV'
+        : slotDrawType === 'POD'
+          ? 'PD'
+          : slotDrawType === 'Restricted'
+            ? 'RZ'
+            : slotDrawType === 'Premium'
+              ? 'PR'
+              : 'PU';
+    const nextNum = importedSlots.filter((s) => s.type === slotDrawType).length + 1;
+    const code = `${prefix}_${nextNum}`;
+    const newSlot: ImportedSiteSlot = {
+      code,
+      type: slotDrawType,
+      lat: pt.lat,
+      lng: pt.lng,
+      polygon: buildHandDrawnSlotPolygon(pt, slotOrientation, slotDrawAngle),
+    };
+    setImportedSlots((prev) => [...prev, newSlot]);
+  };
   const [gpkgLayers, setGpkgLayers] = useState<GpkgMapLayer[]>([]);
   const [extractedViolations, setExtractedViolations] = useState<
     Array<{
@@ -1175,6 +1234,105 @@ export function ParkingAreaBuilderModal({
                     </div>
                   </div>
 
+                  {/* Hand-Draw Rectangular Parking Slots Toolbar */}
+                  <div className="rounded-xl border border-sky-200/80 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSlotDrawEnabled((v) => !v)}
+                        className={`h-8 px-3 rounded-lg font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                          slotDrawEnabled
+                            ? 'bg-[#0054A6] text-white shadow-sm ring-2 ring-[#0054A6]/30'
+                            : 'bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <Pentagon className="w-3.5 h-3.5" />
+                        <span>
+                          {slotDrawEnabled
+                            ? isAr ? 'جارٍ رسم المواقف (اضغط على الخريطة)' : 'Drawing Slots (Click Map)'
+                            : isAr ? 'رسم المواقف يدوياً' : 'Draw Slots by Hand'}
+                        </span>
+                      </button>
+
+                      {slotDrawEnabled && (
+                        <>
+                          {([
+                            ['vertical', isAr ? 'عمودي' : 'Vertical'],
+                            ['parallel', isAr ? 'موازي' : 'Parallel'],
+                            ['side', isAr ? 'مائل 45°' : 'Side 45°'],
+                          ] as const).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setSlotOrientation(key)}
+                              className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                                slotOrientation === key
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                          <select
+                            value={slotDrawType}
+                            onChange={(e) => setSlotDrawType(e.target.value as any)}
+                            className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold cursor-pointer"
+                          >
+                            <option value="Standard">{isAr ? 'عادي' : 'Standard'}</option>
+                            <option value="EV">EV</option>
+                            <option value="POD">POD</option>
+                            <option value="Premium">{isAr ? 'مميز' : 'Premium'}</option>
+                            <option value="Restricted">{isAr ? 'ممنوع' : 'Restricted'}</option>
+                          </select>
+                          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => setSlotDrawAngle((a) => (a - 15 + 360) % 360)}
+                              className="h-8 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold cursor-pointer"
+                              title="Rotate -15°"
+                            >
+                              -15°
+                            </button>
+                            <span className="px-1.5 font-mono text-[10.5px] font-bold text-slate-500">
+                              {slotDrawAngle}°
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSlotDrawAngle((a) => (a + 15) % 360)}
+                              className="h-8 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold cursor-pointer"
+                              title="Rotate +15°"
+                            >
+                              +15°
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {importedSlots.length > 0 && (
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] font-extrabold text-[#0054A6]">
+                          {importedSlots.length} {isAr ? 'موقف' : 'slots'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setImportedSlots((prev) => prev.slice(0, -1))}
+                          className="h-7 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold cursor-pointer"
+                        >
+                          {isAr ? 'تراجع' : 'Undo'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImportedSlots([])}
+                          className="h-7 px-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 border border-rose-200 dark:border-rose-800 text-[10.5px] font-bold cursor-pointer"
+                        >
+                          {isAr ? 'مسح' : 'Clear'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <ZoneMapPicker
                     zones={state.zones}
                     entities={entities}
@@ -1182,6 +1340,8 @@ export function ParkingAreaBuilderModal({
                     pickedPolygon={pickedPolygon}
                     parcelMode={parcelMode}
                     parcelAngle={parcelAngle}
+                    slotDrawEnabled={slotDrawEnabled}
+                    onDrawSlotClick={handleDrawSlotClick}
                     onChangeParcelMode={(nextMode) => {
                       setParcelMode(nextMode);
                       if (nextMode === 'auto' && importedSlots.length > 0) {

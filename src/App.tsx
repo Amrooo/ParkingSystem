@@ -1259,7 +1259,7 @@ export default function App() {
                   id: 'assets_management' as const,
                   code: 'RMS' as const,
                   badgeCode: 'AST',
-                  label: pickLang(lang, { en: 'Assets Management', ar: 'إدارة الأصول' }),
+                  label: pickLang(lang, { en: 'Parking Assets Management', ar: 'إدارة أصول المواقف' }),
                   sub: pickLang(lang, {
                     en: `Robots (${sidebarStats.activeRobots}/${sidebarStats.totalRobots}), Patrols & Drones`,
                     ar: `روبوتات RMS، دوريات، درونز وأصول`,
