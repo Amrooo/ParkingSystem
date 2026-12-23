@@ -505,15 +505,22 @@ export default function App() {
     }
   };
 
-  const handleSignOut = async () => {
-    try {
-      await authFetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore network error on sign out
-    }
+  const handleSignOut = () => {
+    const activeToken = getAuthToken();
     clearAuthSession();
+    try {
+      window.sessionStorage.removeItem('saaed_inspector_draft_v1');
+    } catch {
+      // ignore
+    }
     setOperator(null);
     setActiveTab('digital_twin');
+    if (activeToken) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}` },
+      }).catch(() => {});
+    }
     try {
       window.history.replaceState(null, '', '/');
     } catch {
@@ -1115,21 +1122,6 @@ export default function App() {
               />
             )}
 
-            {allowedTabSet.has('robots') && (
-              <SubsystemEmblem
-                compact
-                collapsed={sidebarCollapsed}
-                code="RMS"
-                title={t.navRobots}
-                liveStat={`${sidebarStats.activeRobots}/${sidebarStats.totalRobots} ${t.activeLabel} · ${t.batLabel} ${sidebarStats.avgBattery}%`}
-                isActive={activeTab === 'robots'}
-                onClick={() => {
-                  setActiveTab('robots');
-                  setSidebarOpen(false);
-                }}
-              />
-            )}
-
             {allowedTabSet.has('cameras_anpr') && (
               <SubsystemEmblem
                 compact
@@ -1232,12 +1224,12 @@ export default function App() {
                 },
                 {
                   id: 'assets_management' as const,
-                  code: 'HUB' as const,
+                  code: 'RMS' as const,
                   badgeCode: 'AST',
                   label: pickLang(lang, { en: 'Assets Management', ar: 'إدارة الأصول' }),
                   sub: pickLang(lang, {
-                    en: 'Registry, Codes & Repairs',
-                    ar: 'الترميز والبلاغات والصيانة',
+                    en: `Robots (${sidebarStats.activeRobots}/${sidebarStats.totalRobots}), Patrols & Drones`,
+                    ar: `روبوتات RMS، دوريات، درونز وأصول`,
                   }),
                   activeCardBg: 'bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#14B8A6] border-teal-300/40 shadow-[0_8px_22px_rgba(13,148,136,0.36)]',
                   badgeTextOnWhite: 'bg-white text-[#0F766E]',
@@ -1750,10 +1742,12 @@ export default function App() {
                   />
                 )}
                 {effectiveTab === 'robots' && allowedTabSet.has('robots') && (
-                  <RobotsRmsView
+                  <AssetsManagementDashboardView
                     state={scopedHubState}
                     lang={lang}
+                    initialSubTab="robots"
                     onDispatchRobot={handleDispatchRobot}
+                    onToast={(tone, msg) => showToast(tone, msg)}
                   />
                 )}
                 {effectiveTab === 'cameras_anpr' && allowedTabSet.has('cameras_anpr') && (
@@ -1813,7 +1807,10 @@ export default function App() {
                 )}
                 {effectiveTab === 'assets_management' && allowedTabSet.has('assets_management') && (
                   <AssetsManagementDashboardView
+                    state={scopedHubState}
                     lang={lang}
+                    initialSubTab="robots"
+                    onDispatchRobot={handleDispatchRobot}
                     onToast={(tone, msg) => showToast(tone, msg)}
                   />
                 )}

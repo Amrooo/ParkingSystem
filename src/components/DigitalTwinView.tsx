@@ -330,11 +330,17 @@ export function DigitalTwinView({
       });
     });
 
-    // 2. Field Inspectors (positioned near their zone)
-    (state.fieldInspectors || []).slice(0, 2).forEach((ins, idx) => {
+    // 2. Field Inspectors (strictly maximum 2 inspectors per parking zone)
+    const inspectorsByZoneCount = new Map<string, number>();
+    for (const ins of state.fieldInspectors || []) {
       const iz = state.zones.find((z) => z.id === ins.zoneId) || primaryZone;
-      const lat = (iz?.lat ?? baseLat) + 0.00018 * (idx === 0 ? 1 : -1);
-      const lng = (iz?.lng ?? baseLng) + 0.00022 * (idx + 1);
+      if (!iz) continue;
+      if (zoneFilter !== 'ALL' && iz.id !== zoneFilter) continue;
+      const count = inspectorsByZoneCount.get(iz.id) || 0;
+      if (count >= 2) continue;
+      inspectorsByZoneCount.set(iz.id, count + 1);
+      const lat = (iz.lat ?? baseLat) + 0.00014 * (count === 0 ? 1 : -1);
+      const lng = (iz.lng ?? baseLng) + 0.00016 * (count === 0 ? 1 : -0.8);
       items.push({
         kind: 'inspector',
         id: ins.id,
@@ -342,9 +348,9 @@ export function DigitalTwinView({
         status: ins.status,
         lat,
         lng,
-        zoneId: iz?.id,
+        zoneId: iz.id,
       });
-    });
+    }
 
     // 3. Mobile ANPR Patrol SUV
     if (primaryZone) {
@@ -3103,9 +3109,9 @@ export function DigitalTwinView({
 
           const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols' | 'drone', size = 40) => {
             const srcMap: Record<'inspectors' | 'robots' | 'patrols' | 'drone', { src: string; alt: string }> = {
-              inspectors: { src: '/assets/icons/dispatch-inspector-3d.png?v=2', alt: 'Field Inspector' },
+              inspectors: { src: '/assets/icons/inspector-human-3d.png?v=1', alt: 'Field Inspector' },
               robots: { src: '/assets/icons/dispatch-robot-3d.png?v=2', alt: 'Patrol Robot' },
-              patrols: { src: '/assets/icons/dispatch-patrol-3d.png?v=2', alt: 'Smart ANPR Patrol' },
+              patrols: { src: '/assets/icons/dispatch-patrol-3d.png?v=3', alt: 'Smart ANPR Patrol' },
               drone: { src: '/assets/icons/dispatch-drone-3d.png?v=1', alt: 'Inspection Drone' },
             };
             const item = srcMap[kind];

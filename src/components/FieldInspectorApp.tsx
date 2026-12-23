@@ -77,6 +77,7 @@ import {
   Icon3DCameraLens,
   Icon3DClockGrace,
   Icon3DFineTicket,
+  Icon3DInspectorFace,
   Icon3DParkingPin,
   Icon3DShieldCheck,
   Icon3DTasksBoard,
@@ -545,7 +546,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const isAlreadyVerified = Boolean(checkResult && lastVerifiedKey && lastVerifiedKey === currentCheckKey);
 
   useEffect(() => {
-    if (!checkResult || checkResult.compliant) {
+    if (checkResult?.compliant) {
       setProposePanelOpen(false);
     }
   }, [checkResult]);
@@ -1174,6 +1175,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       void runPlateComplianceCheck(task.plate, {
         zoneId: task.zoneId ?? undefined,
         spaceId: task.spaceId ?? undefined,
+        openFollowUp: false,
       });
     } else {
       setTab('check');
@@ -1707,7 +1709,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
       {
         id: 'grace',
         icon: Icon3DClockGrace,
-        label: pickLang(lang, { en: '5m Grace', ar: 'المهلة' }),
+        label: pickLang(lang, { en: 'Grace', ar: 'المهلة' }),
         count: followUps.length,
         urgent: expiredFollowUpsCount > 0,
       },
@@ -1747,6 +1749,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               )}
             </button>
             <SaaedLogo className="h-6 sm:h-7 shrink-0 hidden sm:block" tone="brand" />
+            <Icon3DInspectorFace className="w-8 h-8 shrink-0 drop-shadow-xs" />
             <div className="min-w-0 leading-tight">
               <div className="text-xs sm:text-sm font-extrabold text-[#0F2942] dark:text-white truncate">
                 {isRtl ? user.fullNameAr : user.fullName}
@@ -1785,8 +1788,9 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               type="button"
               disabled={isViewOnlyMode}
               onClick={() => {
+                resetForNextVehicle();
                 setTab('check');
-                openDeviceCamera(false);
+                setScanPopupOpen(true);
               }}
               className="hidden sm:inline-flex min-h-[40px] px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
@@ -1887,7 +1891,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 <Icon3DClockGrace className="w-8 h-8 shrink-0 drop-shadow-sm" />
                 <div className="min-w-0">
                   <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-                    {pickLang(lang, { en: '5m Grace', ar: 'مهلة 5د' })}
+                    {pickLang(lang, { en: 'Grace', ar: 'المهلة' })}
                   </div>
                   <div className="text-lg font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400 leading-tight">
                     {followUps.length}
@@ -1963,8 +1967,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 <Clock className="w-4 h-4 animate-pulse shrink-0" />
                 <span>
                   {pickLang(lang, {
-                    en: `${expiredFollowUpsCount} vehicle(s) finished 10-min grace — Tap to re-inspect`,
-                    ar: `${expiredFollowUpsCount} مركبة انتهت مهلتها (5 دقائق) — اضغط لإعادة الفحص`,
+                    en: `${expiredFollowUpsCount} vehicle(s) finished grace period — Tap to re-inspect`,
+                    ar: `${expiredFollowUpsCount} مركبة انتهت مهلة السماح لها — اضغط لإعادة الفحص`,
                   })}
                 </span>
               </span>
@@ -2002,16 +2006,10 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       <div>
                         <h2 className="text-sm font-extrabold text-amber-950 dark:text-amber-200">
                           {pickLang(lang, {
-                            en: 'Returned by Control Room for Evidence',
-                            ar: 'مخالفات مُعادة من غرفة العمليات لاستكمال الأدلة',
+                            en: 'Returned for Evidence',
+                            ar: 'مخالفات مُعادة لاستكمال الأدلة',
                           })}
                         </h2>
-                        <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                          {pickLang(lang, {
-                            en: 'Attach updated photo/note and resubmit for auditor approval.',
-                            ar: 'أرفق صورة أو ملاحظة محدثة وأعد إرسالها للمدقق.',
-                          })}
-                        </p>
                       </div>
                     </div>
                     <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300">
@@ -2125,14 +2123,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h1 className="text-lg font-extrabold text-[#0F2942] dark:text-white">
-                    {pickLang(lang, { en: 'Dispatched Vehicle Tasks', ar: 'مهام تفتيش المركبات الموجهة' })}
+                    {pickLang(lang, { en: 'Dispatched Tasks', ar: 'المهام الموجهة' })}
                   </h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {pickLang(lang, {
-                      en: 'Unified vehicle-case inspection view · Live sync with Operations dispatch queue',
-                      ar: 'نفس تجربة فحص حالات المركبات · مزامنة مباشرة مع توجيه غرفة العمليات',
-                    })}
-                  </p>
                 </div>
                 <button
                   type="button"
@@ -2690,94 +2682,6 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 )}
               </div>
 
-              {/* Smart 3-Step Enforcement Progress Bar */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl px-3.5 py-2.5 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Icon3DCameraLens className="w-8 h-8 shrink-0" />
-                  <div className="min-w-0">
-                    <h1 className="text-sm sm:text-base font-extrabold text-[#0F2942] dark:text-white truncate">
-                      {pickLang(lang, { en: 'Smart Plate Inspection', ar: 'التفتيش الذكي للوحات' })}
-                    </h1>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {pickLang(lang, {
-                        en: 'Take Photo → Auto-Fill Emirate Plate → Verify → 5m Grace or Audit',
-                        ar: 'صوّر المركبة ← استخراج تلقائي للوحة ← تحقق ← مهلة 5د أو تدقيق',
-                      })}
-                    </p>
-                  </div>
-                </div>
-                {(() => {
-                  const step1Done = Boolean(formattedCheckPlate && (finePhoto || checkResult));
-                  const step2Done = Boolean(checkResult);
-                  const fuCd = activeFollowUpForCheckedPlate
-                    ? formatGraceCountdown(activeFollowUpForCheckedPlate.dueAt, nowMs)
-                    : null;
-                  const step3IsGrace = Boolean(
-                    checkResult && !checkResult.compliant && !checkResult.zeroGrace && fuCd && fuCd.remainingSec > 0
-                  );
-                  const step3IsCompliant = Boolean(checkResult?.compliant);
-                  const step3IsViolation = Boolean(checkResult && !checkResult.compliant && !step3IsGrace);
-                  const step3Label = step3IsCompliant
-                    ? pickLang(lang, { en: 'Compliant', ar: 'ملتزم' })
-                    : step3IsGrace
-                      ? pickLang(lang, { en: '5m Grace', ar: 'مهلة 5د' })
-                      : step3IsViolation
-                        ? pickLang(lang, { en: 'Violation', ar: 'مخالفة' })
-                        : pickLang(lang, { en: 'Action', ar: 'إجراء' });
-
-                  return (
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-bold">
-                      <button
-                        type="button"
-                        disabled={isViewOnlyMode}
-                        onClick={() => setScanPopupOpen(true)}
-                        className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer disabled:opacity-50 ${step1Done
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-[#0054A6] text-white'
-                          }`}
-                      >
-                        1. {pickLang(lang, { en: 'Plate', ar: 'اللوحة' })} {step1Done ? '✓' : ''}
-                      </button>
-                      <span className="text-slate-300">→</span>
-                      <button
-                        type="button"
-                        disabled={!checkResult && !formattedCheckPlate}
-                        onClick={() => {
-                          if (checkResult) setInquiryModalOpen(true);
-                          else setScanPopupOpen(true);
-                        }}
-                        className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer disabled:cursor-default ${step2Done
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : step1Done
-                            ? 'bg-[#0054A6] text-white'
-                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                          }`}
-                      >
-                        2. {pickLang(lang, { en: 'Verify', ar: 'تحقق' })} {step2Done ? '✓' : ''}
-                      </button>
-                      <span className="text-slate-300">→</span>
-                      <button
-                        type="button"
-                        disabled={!checkResult}
-                        onClick={() => {
-                          if (checkResult) setInquiryModalOpen(true);
-                        }}
-                        className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer disabled:cursor-default ${step3IsCompliant
-                          ? 'bg-emerald-600 text-white'
-                          : step3IsGrace
-                            ? 'bg-amber-500 text-white'
-                            : step3IsViolation
-                              ? 'bg-rose-600 text-white'
-                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                          }`}
-                      >
-                        3. {step3Label}
-                      </button>
-                    </div>
-                  );
-                })()}
-              </div>
-
               {/* Pre-Scan Task Mode Selector + Clean Centered Smart Scan Launcher */}
               <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
                 <div>
@@ -2953,6 +2857,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     zoneId: rec.zoneId,
                     spaceId: rec.spaceId,
                     spaceType: rec.spaceType,
+                    openFollowUp: false,
                   });
                 } else {
                   setCheckResult(null);
@@ -2963,23 +2868,15 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             />
           )}
 
-          {/* ===================== TAB 3: DEDICATED 10-MIN GRACE FOLLOW-UP RADAR ===================== */}
+          {/* ===================== TAB 3: DEDICATED GRACE PERIOD FOLLOW-UP ===================== */}
           {tab === 'grace' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/80 dark:border-slate-800">
                 <div className="flex items-center gap-3">
-                  <Icon3DClockGrace className="w-10 h-10 shrink-0" />
-                  <div>
-                    <h1 className="text-base font-extrabold text-[#0F2942] dark:text-white">
-                      {pickLang(lang, { en: '10-Minute Grace Follow-Up Radar', ar: 'رادار متابعة مهلة الـ 10 دقائق' })}
-                    </h1>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {pickLang(lang, {
-                        en: 'Expired timers are pinned first. Re-inspect to verify payment or submit for audit.',
-                        ar: 'المركبات المنتهية مهلتها تظهر أولاً. أعد الفحص للتحقق من الدفع أو الإرسال للتدقيق.',
-                      })}
-                    </p>
-                  </div>
+                  <Icon3DClockGrace className="w-9 h-9 shrink-0" />
+                  <h1 className="text-base font-extrabold text-[#0F2942] dark:text-white">
+                    {pickLang(lang, { en: 'Grace Period Follow-Up', ar: 'متابعة مهلة السماح' })}
+                  </h1>
                 </div>
                 <span className="font-mono text-sm font-extrabold px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 tabular-nums">
                   {sortedFollowUps.length}
@@ -2990,75 +2887,77 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                 <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 border border-slate-200/80 dark:border-slate-800 text-center space-y-2">
                   <Icon3DShieldCheck className="w-12 h-12 mx-auto" />
                   <div className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                    {pickLang(lang, { en: 'No active 10-minute grace timers', ar: 'لا توجد مهلات متابعة نشطة حالياً' })}
+                    {pickLang(lang, { en: 'No active grace timers', ar: 'لا توجد مهلات متابعة نشطة حالياً' })}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {pickLang(lang, {
-                      en: 'Scan an unpaid vehicle to start a 10-minute grace countdown.',
-                      ar: 'قم بفحص مركبة غير مدفوعة لبدء عدّاد مهلة الـ 10 دقائق.',
-                    })}
-                  </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {sortedFollowUps.map((fu) => {
                     const cd = formatGraceCountdown(fu.dueAt, nowMs);
                     const expired = cd.remainingSec <= 0;
+                    const matchedSp =
+                      spaces.find(
+                        (s) =>
+                          (s.code === fu.spaceId || s.id === fu.spaceId) &&
+                          (!fu.zoneId || s.zoneId === fu.zoneId)
+                      ) || spaces.find((s) => s.code === fu.spaceId);
+                    const matchedZone = zones.find((z) => z.id === fu.zoneId);
+                    const destLat = matchedSp?.lat ?? matchedZone?.lat ?? activeAssignedArea?.lat;
+                    const destLng = matchedSp?.lng ?? matchedZone?.lng ?? activeAssignedArea?.lng;
                     return (
                       <div
                         key={fu.id}
-                        className={`p-4 rounded-2xl border space-y-3 shadow-2xs ${expired
-                          ? 'bg-gradient-to-br from-rose-50 to-white dark:from-rose-950/35 dark:to-slate-900 border-rose-300 dark:border-rose-800'
-                          : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
-                          }`}
+                        className={`p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 border-s-4 shadow-2xs space-y-2.5 ${
+                          expired ? 'border-s-rose-500' : 'border-s-amber-500'
+                        }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             {fu.initialPhotoUrl ? (
                               <img
                                 src={fu.initialPhotoUrl}
                                 alt={fu.plate}
-                                className="w-16 h-12 object-cover rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-950"
+                                className="w-12 h-10 object-cover rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-950"
                               />
                             ) : (
-                              <div className="w-16 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                              <div className="w-12 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
                                 <Camera className="w-4 h-4" />
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-mono text-sm font-black text-slate-900 dark:text-white truncate">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
                                   {fu.plate}
                                 </span>
-                                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 font-mono text-[10px] font-bold text-[#0054A6] dark:text-sky-400">
-                                  {fu.caseId || fu.id}
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[9.5px] font-bold text-slate-500 dark:text-slate-400">
+                                  {fu.zoneId} · {fu.spaceId}
                                 </span>
                               </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
-                                {fu.zoneId} / {fu.spaceId}
+                              <div className="text-[10px] font-mono text-slate-400 truncate">
+                                {fu.caseId || fu.id}
                               </div>
                             </div>
                           </div>
-                          <div
-                            className={`text-end font-mono text-lg font-black tabular-nums shrink-0 ${expired ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'
-                              }`}
+                          <span
+                            className={`px-2 py-1 rounded-lg font-mono text-xs font-black tabular-nums shrink-0 ${
+                              expired
+                                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400'
+                            }`}
                           >
-                            {cd.label}
-                            <div className="text-[10px] font-sans font-bold">
-                              {expired
-                                ? pickLang(lang, { en: 'Ready to Re-Inspect', ar: 'جاهز لإعادة الفحص' })
-                                : pickLang(lang, { en: 'Grace Remaining', ar: 'متبقي من المهلة' })}
-                            </div>
-                          </div>
+                            {expired ? pickLang(lang, { en: 'Ready', ar: 'جاهز' }) : cd.label}
+                          </span>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+
+                        <div className="h-1 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all duration-1000 ${expired ? 'bg-rose-600' : 'bg-amber-500'
-                              }`}
+                            className={`h-full rounded-full transition-all duration-1000 ${expired ? 'bg-rose-500' : 'bg-amber-500'}`}
                             style={{ width: `${expired ? 100 : cd.pctRemaining}%` }}
                           />
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+
+                        {/* Single Compact Action Row */}
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -3068,84 +2967,88 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                               setPlateNumber(parsed.number !== '—' ? parsed.number : '');
                               setCheckZoneId(fu.zoneId);
                               setCheckSpaceId(fu.spaceId);
+                              setCheckedCaseId(fu.caseId || fu.id);
                               setReinspectFollowUpId(fu.id);
                               setReinspectPresence('');
                               setRawFinePhoto('');
                               setFinePhotoCapturedAt('');
                               setFinePhoto('');
-                              void runPlateComplianceCheck(fu.plate, { zoneId: fu.zoneId, spaceId: fu.spaceId });
+                              setCheckResult({
+                                plate: fu.plate,
+                                compliant: false,
+                                zeroGrace: false,
+                                graceMinutes: 5,
+                                summary: expired
+                                  ? pickLang(lang, {
+                                      en: 'Grace period completed — capture fresh photo to confirm presence or vacate bay.',
+                                      ar: 'انتهت مهلة السماح — التقط صورة جديدة لتأكيد وجود المركبة أو خلو الموقف.',
+                                    })
+                                  : pickLang(lang, {
+                                      en: 'Vehicle currently in active grace period.',
+                                      ar: 'المركبة حالياً ضمن مهلة السماح.',
+                                    }),
+                                fineType: 'Non-payment',
+                                fineAed: 150,
+                              });
+                              setInquiryModalOpen(true);
+                              void runPlateComplianceCheck(fu.plate, {
+                                zoneId: fu.zoneId,
+                                spaceId: fu.spaceId,
+                                openFollowUp: false,
+                              });
                             }}
-                            className={`w-full min-h-[44px] px-3 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all ${expired
-                              ? 'bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-105 shadow-sm'
-                              : 'bg-[#0054A6] hover:bg-[#004488]'
-                              }`}
+                            className="flex-1 h-9 px-3 rounded-xl bg-[#0B2239] hover:bg-[#0054A6] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <ScanLine className="w-4 h-4" />
-                            <span>
-                              {pickLang(lang, {
-                                en: 'Re-Inspect (Photo Required)',
-                                ar: 'إعادة فحص (صورة إلزامية)',
-                              })}
-                            </span>
+                            <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{pickLang(lang, { en: 'Re-Inspect', ar: 'إعادة فحص' })}</span>
                           </button>
 
-                          {(() => {
-                            const matchedSp =
-                              spaces.find(
-                                (s) =>
-                                  (s.code === fu.spaceId || s.id === fu.spaceId) &&
-                                  (!fu.zoneId || s.zoneId === fu.zoneId)
-                              ) || spaces.find((s) => s.code === fu.spaceId);
-                            const matchedZone = zones.find((z) => z.id === fu.zoneId);
-                            const destLat = matchedSp?.lat ?? matchedZone?.lat ?? activeAssignedArea?.lat;
-                            const destLng = matchedSp?.lng ?? matchedZone?.lng ?? activeAssignedArea?.lng;
-                            return (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (matchedZone?.areaId) setSelectedAreaId(matchedZone.areaId);
-                                    setCheckZoneId(fu.zoneId);
-                                    setCheckSpaceId(fu.spaceId);
-                                    setLocatedSpaceId(matchedSp?.id || fu.spaceId);
-                                    setAreaViewMode('map');
-                                    setShowAreaMap(true);
-                                    setTab('check');
-                                    setTimeout(() => {
-                                      document
-                                        .getElementById('inspector-area-map-card')
-                                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                    }, 120);
-                                  }}
-                                  className="flex-1 min-h-[44px] px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                                >
-                                  <MapPin className="w-4 h-4 shrink-0" />
-                                  <span>{pickLang(lang, { en: 'Locate on Map', ar: 'الموقع على الخريطة' })}</span>
-                                </button>
-                                {typeof destLat === 'number' && typeof destLng === 'number' && (
-                                  <a
-                                    href={`https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=walking`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={pickLang(lang, { en: 'Walking GPS Directions to Bay', ar: 'توجيه مشي GPS إلى الموقف' })}
-                                    className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center cursor-pointer transition-all shrink-0"
-                                  >
-                                    <Navigation className="w-4 h-4" />
-                                  </a>
-                                )}
-                              </div>
-                            );
-                          })()}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (matchedZone?.areaId) setSelectedAreaId(matchedZone.areaId);
+                              setCheckZoneId(fu.zoneId);
+                              setCheckSpaceId(fu.spaceId);
+                              setLocatedSpaceId(matchedSp?.id || fu.spaceId);
+                              setAreaViewMode('map');
+                              setShowAreaMap(true);
+                              setTab('check');
+                              setTimeout(() => {
+                                document
+                                  .getElementById('inspector-area-map-card')
+                                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              }, 120);
+                            }}
+                            title={pickLang(lang, { en: 'Locate on Map', ar: 'الموقع على الخريطة' })}
+                            className="h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-sky-100 dark:bg-slate-800 dark:hover:bg-sky-950/60 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                          >
+                            <MapPin className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400" />
+                            <span className="hidden sm:inline">{pickLang(lang, { en: 'Map', ar: 'خريطة' })}</span>
+                          </button>
+
+                          {typeof destLat === 'number' && typeof destLng === 'number' && (
+                            <a
+                              href={`https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=walking`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={pickLang(lang, { en: 'Directions', ar: 'التوجيه' })}
+                              className="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={busy || isViewOnlyMode}
+                            onClick={() => openClearObservationModal(fu)}
+                            title={pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الملاحظة' })}
+                            className="h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-400 text-slate-500 dark:text-slate-400 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 shrink-0"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">{pickLang(lang, { en: 'Clear', ar: 'إغلاق' })}</span>
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busy || isViewOnlyMode}
-                          onClick={() => openClearObservationModal(fu)}
-                          className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white dark:bg-emerald-950/40 dark:hover:bg-emerald-600 dark:text-emerald-300 dark:hover:text-white border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-45"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>{pickLang(lang, { en: 'Clear Observation', ar: 'إغلاق الملاحظة' })}</span>
-                        </button>
                       </div>
                     );
                   })}
@@ -3194,36 +3097,27 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
             ];
 
             return (
-              <div className="space-y-4">
-                <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div>
-                      <h1 className="text-lg font-extrabold text-[#0F2942] dark:text-white">
-                        {pickLang(lang, {
-                          en: 'Shift Log & Operations Audit Decisions',
-                          ar: 'سجل المناوبة وقرارات تدقيق العمليات',
-                        })}
-                      </h1>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {approvedCitations.length} {pickLang(lang, { en: 'approved', ar: 'معتمدة' })} ·{' '}
-                        {rejectedCitations.length} {pickLang(lang, { en: 'rejected', ar: 'مرفوضة' })} ·{' '}
-                        {pendingCitations.length} {pickLang(lang, { en: 'under review', ar: 'قيد المراجعة' })} ·{' '}
-                        {slotScanLogs.length} {pickLang(lang, { en: 'slot scans', ar: 'مواقف ممسوحة' })} ·{' '}
-                        {myHistory.length} {pickLang(lang, { en: 'closed tasks', ar: 'مهام مغلقة' })}
-                      </p>
-                    </div>
+              <div className="space-y-3">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 space-y-2.5 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h1 className="text-base font-extrabold text-[#0F2942] dark:text-white tracking-tight">
+                      {pickLang(lang, {
+                        en: 'Shift Log',
+                        ar: 'سجل المناوبة',
+                      })}
+                    </h1>
 
-                    {/* Dedicated 2-Tab Switcher: Audit Cases vs Paginated Inspected Slot Scans */}
-                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                    {/* Compact 2-Pill Switcher: Cases vs Slot Scans */}
+                    <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0">
                       <button
                         type="button"
                         onClick={() => setLogFilter('all')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${logFilter !== 'scans'
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${logFilter !== 'scans'
                           ? 'bg-white dark:bg-slate-900 text-[#0054A6] dark:text-sky-400 shadow-2xs'
                           : 'text-slate-600 dark:text-slate-300'
                           }`}
                       >
-                        {pickLang(lang, { en: 'Cases & Audit', ar: 'الحالات والتدقيق' })} ({recentCitations.length})
+                        {pickLang(lang, { en: 'Cases', ar: 'الحالات' })} ({recentCitations.length})
                       </button>
                       <button
                         type="button"
@@ -3231,85 +3125,74 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                           setLogFilter('scans');
                           setScanLogPage(0);
                         }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${logFilter === 'scans'
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-all ${logFilter === 'scans'
                           ? 'bg-emerald-600 text-white shadow-2xs'
                           : 'text-slate-600 dark:text-slate-300'
                           }`}
                       >
-                        {pickLang(lang, { en: 'Inspected Slot Scans', ar: 'سجل مسح المواقف' })} ({slotScanLogs.length})
+                        {pickLang(lang, { en: 'Scans', ar: 'المسح' })} ({slotScanLogs.length})
                       </button>
                     </div>
                   </div>
 
-                  {/* Compact Dropdown Filters: Case Status + Violation Type (Replaces bulky tab rows) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    <div>
-                      <label className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                        {pickLang(lang, { en: 'Case Type / Audit Status', ar: 'نوع الحالة / قرار التدقيق' })}
-                      </label>
-                      <div className="relative">
-                        <select
-                          value={logFilter}
-                          onChange={(e) =>
-                            setLogFilter(e.target.value as 'all' | 'approved' | 'rejected' | 'pending' | 'tasks' | 'scans')
-                          }
-                          className="w-full h-[40px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
-                        >
-                          <option value="all">
-                            {pickLang(lang, { en: 'All Cases, Scans & Tasks', ar: 'جميع الحالات والمسح والمهام' })} (
-                            {recentCitations.length + slotScanLogs.length + myHistory.length})
-                          </option>
-                          <option value="scans">
-                            {pickLang(lang, { en: 'Inspected Slot Scans', ar: 'سجل مسح المواقف' })} (
-                            {slotScanLogs.length})
-                          </option>
-                          <option value="approved">
-                            {pickLang(lang, { en: 'Approved / Confirmed', ar: 'معتمدة من العمليات' })} (
-                            {approvedCitations.length})
-                          </option>
-                          <option value="rejected">
-                            {pickLang(lang, { en: 'Rejected Cases', ar: 'المخالفات المرفوضة' })} (
-                            {rejectedCitations.length})
-                          </option>
-                          <option value="pending">
-                            {pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' })} ({pendingCitations.length})
-                          </option>
-                          <option value="tasks">
-                            {pickLang(lang, { en: 'Closed Tasks', ar: 'المهام المغلقة' })} ({myHistory.length})
-                          </option>
-                        </select>
-                        <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
-                      </div>
+                  {/* Single-Row Compact Inline Filters */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="relative">
+                      <select
+                        aria-label={pickLang(lang, { en: 'Audit Status', ar: 'حالة التدقيق' })}
+                        value={logFilter}
+                        onChange={(e) =>
+                          setLogFilter(e.target.value as 'all' | 'approved' | 'rejected' | 'pending' | 'tasks' | 'scans')
+                        }
+                        className="w-full h-9 appearance-none ps-2.5 pe-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11.5px] font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
+                      >
+                        <option value="all">
+                          {pickLang(lang, { en: 'All', ar: 'الكل' })} (
+                          {recentCitations.length + slotScanLogs.length + myHistory.length})
+                        </option>
+                        <option value="approved">
+                          {pickLang(lang, { en: 'Approved', ar: 'معتمدة' })} ({approvedCitations.length})
+                        </option>
+                        <option value="rejected">
+                          {pickLang(lang, { en: 'Rejected', ar: 'مرفوضة' })} ({rejectedCitations.length})
+                        </option>
+                        <option value="pending">
+                          {pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' })} ({pendingCitations.length})
+                        </option>
+                        <option value="tasks">
+                          {pickLang(lang, { en: 'Closed Tasks', ar: 'مهام مغلقة' })} ({myHistory.length})
+                        </option>
+                        <option value="scans">
+                          {pickLang(lang, { en: 'Slot Scans', ar: 'مسح المواقف' })} ({slotScanLogs.length})
+                        </option>
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400" />
                     </div>
 
                     {logFilter !== 'tasks' && (
-                      <div>
-                        <label className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                          {pickLang(lang, { en: 'Violation Type', ar: 'نوع المخالفة' })}
-                        </label>
-                        <div className="relative">
-                          <select
-                            value={logViolationTypeFilter}
-                            onChange={(e) =>
-                              setLogViolationTypeFilter(e.target.value as 'ALL' | InspectionCase['violationType'])
-                            }
-                            className="w-full h-[40px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
-                          >
-                            <option value="ALL">
-                              {pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' })} (
-                              {statusFilteredCitations.length})
-                            </option>
-                            {violationTypeList.map((vt) => {
-                              const vtCount = statusFilteredCitations.filter((c) => c.violationType === vt).length;
-                              return (
-                                <option key={vt} value={vt}>
-                                  {vt} ({vtCount})
-                                </option>
-                              );
-                            })}
-                          </select>
-                          <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
-                        </div>
+                      <div className="relative">
+                        <select
+                          aria-label={pickLang(lang, { en: 'Violation Type', ar: 'نوع المخالفة' })}
+                          value={logViolationTypeFilter}
+                          onChange={(e) =>
+                            setLogViolationTypeFilter(e.target.value as 'ALL' | InspectionCase['violationType'])
+                          }
+                          className="w-full h-9 appearance-none ps-2.5 pe-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11.5px] font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
+                        >
+                          <option value="ALL">
+                            {pickLang(lang, { en: 'All Violations', ar: 'كل المخالفات' })} (
+                            {statusFilteredCitations.length})
+                          </option>
+                          {violationTypeList.map((vt) => {
+                            const vtCount = statusFilteredCitations.filter((c) => c.violationType === vt).length;
+                            return (
+                              <option key={vt} value={vt}>
+                                {vt} ({vtCount})
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400" />
                       </div>
                     )}
                   </div>
@@ -3416,13 +3299,31 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                   </div>
                 )}
 
-                {/* Responsive Grid of Field Citations (Approved / Rejected / Under Review) */}
+                {/* Clean 2-Per-Row Grid of Field Citations */}
                 {visibleCitations.length > 0 && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {visibleCitations.map((c) => {
                       const isRejected = c.stage === 'rejected';
                       const isApproved = c.stage === 'confirmed';
                       const settled = c.settlementStatus && c.settlementStatus !== 'unpaid';
+                      const photoUrl = c.initialObservation?.imageUrl || c.repeatObservation?.imageUrl;
+                      const photoCount =
+                        (c.initialObservation?.imageUrl ? 1 : 0) +
+                        (c.repeatObservation?.imageUrl &&
+                        c.repeatObservation.imageUrl !== c.initialObservation?.imageUrl
+                          ? 1
+                          : 0);
+                      const rawTimestamp =
+                        c.decisionAt || c.repeatObservation?.timestamp || c.initialObservation?.timestamp;
+                      const uaeTimestamp = rawTimestamp
+                        ? new Date(rawTimestamp).toLocaleString(lang === 'ar' ? 'ar-AE' : 'en-GB', {
+                            timeZone: 'Asia/Dubai',
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '';
                       return (
                         <div
                           key={c.id}
@@ -3435,108 +3336,83 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                               setSelectedLogCase(c);
                             }
                           }}
-                          className={`bg-white dark:bg-slate-900 rounded-2xl p-4 border space-y-2.5 shadow-2xs hover:shadow-md hover:border-[#0054A6] transition-all cursor-pointer ${isRejected
-                            ? 'border-slate-300 dark:border-slate-700'
+                          className={`group bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 border-s-4 flex flex-col justify-between gap-2 shadow-2xs hover:shadow-md hover:border-[#0054A6]/60 active:scale-[0.99] transition-all cursor-pointer ${isRejected
+                            ? 'border-s-slate-400 dark:border-s-slate-600'
                             : isApproved
-                              ? 'border-emerald-200/90 dark:border-emerald-800/70'
-                              : 'border-amber-200/90 dark:border-amber-800/70'
+                              ? 'border-s-emerald-500'
+                              : 'border-s-amber-500'
                             }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-2 font-mono">
-                              <span className="font-extrabold text-[#0054A6] dark:text-sky-400">{c.id}</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-extrabold text-slate-900 dark:text-white">{c.plate}</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-slate-500">
-                                {c.zoneId} / {c.spaceId}
-                              </span>
-                            </div>
-
+                          {/* Top Row: Case ID + Status Pill */}
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-mono text-[10px] font-bold text-[#0054A6] dark:text-sky-400 truncate">
+                              {c.id}
+                            </span>
                             {isRejected ? (
-                              <span className="px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-extrabold">
-                                {pickLang(lang, { en: 'Rejected Violation', ar: 'مخالفة مرفوضة' })}
+                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9.5px] font-extrabold">
+                                {pickLang(lang, { en: 'Rejected', ar: 'مرفوضة' })}
                               </span>
                             ) : isApproved ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-extrabold font-mono tabular-nums">
-                                <span>{pickLang(lang, { en: 'Approved', ar: 'معتمدة' })}</span>
-                                <span>·</span>
-                                <span>AED {c.fineAed}</span>
-                                <span>·</span>
-                                <span>
-                                  {settled
-                                    ? c.settlementStatus === 'waived'
-                                      ? pickLang(lang, { en: 'Waived', ar: 'معفاة' })
-                                      : pickLang(lang, { en: 'Paid', ar: 'مدفوعة' })
-                                    : pickLang(lang, { en: 'Unpaid', ar: 'غير مدفوعة' })}
-                                </span>
+                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-extrabold">
+                                {settled
+                                  ? c.settlementStatus === 'waived'
+                                    ? pickLang(lang, { en: 'Waived', ar: 'معفاة' })
+                                    : pickLang(lang, { en: 'Paid', ar: 'مدفوعة' })
+                                  : pickLang(lang, { en: 'Approved', ar: 'معتمدة' })}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-extrabold font-mono tabular-nums">
-                                <span>
-                                  {c.stage === 'disputed'
-                                    ? pickLang(lang, { en: 'Disputed', ar: 'معترض عليها' })
-                                    : c.stage === 'returned'
-                                      ? pickLang(lang, { en: 'Returned', ar: 'مُعادة' })
-                                      : pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' })}
-                                </span>
-                                <span>·</span>
-                                <span>AED {c.fineAed}</span>
+                              <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[9.5px] font-extrabold">
+                                {c.stage === 'disputed'
+                                  ? pickLang(lang, { en: 'Disputed', ar: 'معترض' })
+                                  : c.stage === 'returned'
+                                    ? pickLang(lang, { en: 'Returned', ar: 'مُعادة' })
+                                    : pickLang(lang, { en: 'Review', ar: 'مراجعة' })}
                               </span>
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="px-2 py-0.5 rounded-md bg-rose-500/12 text-rose-700 dark:text-rose-300 font-extrabold text-[11px]">
+                          {/* Plate & Bay */}
+                          <div className="min-w-0">
+                            <div className="font-mono text-[13px] font-black text-slate-900 dark:text-white tracking-tight truncate">
+                              {c.plate}
+                            </div>
+                            <div className="font-mono text-[10px] text-slate-400 dark:text-slate-500 truncate">
+                              {c.zoneId} · {c.spaceId}
+                            </div>
+                          </div>
+
+                          {/* Violation Type + Fine */}
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 font-extrabold text-[10px] truncate">
                               {c.violationType}
                             </span>
-                            {c.notes && (
-                              <span className="text-slate-600 dark:text-slate-400 truncate">{c.notes}</span>
+                            {!isRejected && (
+                              <span className="shrink-0 font-mono text-[10.5px] font-extrabold text-slate-700 dark:text-slate-200 tabular-nums">
+                                AED {c.fineAed}
+                              </span>
                             )}
                           </div>
 
-                          {isRejected && c.decisionBy && (
-                            <div className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-[11px] text-slate-600 dark:text-slate-300">
-                              <span className="font-bold">
-                                {pickLang(lang, { en: 'Operations Review:', ar: 'قرار العمليات:' })}
-                              </span>{' '}
-                              {c.decisionBy} — {c.notes || pickLang(lang, { en: 'Rejected by Operations (no fine issued)', ar: 'مرفوضة من غرفة العمليات (بدون غرامة)' })}
+                          {/* Compact Optional Thumbnail */}
+                          {photoUrl && (
+                            <div className="relative rounded-lg overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-950">
+                              <img
+                                src={photoUrl}
+                                alt={`Evidence ${c.id}`}
+                                className="w-full h-20 object-cover"
+                              />
+                              {photoCount > 1 && (
+                                <span className="absolute bottom-1 end-1 px-1.5 py-0.5 rounded bg-slate-900/80 text-white font-mono text-[9px] font-bold">
+                                  +{photoCount - 1}
+                                </span>
+                              )}
                             </div>
                           )}
 
-                          {/* Per-Violation Dedicated Evidence Photos */}
-                          {(c.initialObservation?.imageUrl || c.repeatObservation?.imageUrl) && (
-                            <div
-                              className={`grid gap-2 ${c.initialObservation?.imageUrl && c.repeatObservation?.imageUrl
-                                ? 'grid-cols-2'
-                                : 'grid-cols-1'
-                                }`}
-                            >
-                              {c.initialObservation?.imageUrl && (
-                                <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950">
-                                  <img
-                                    src={c.initialObservation.imageUrl}
-                                    alt={`Evidence ${c.id}`}
-                                    className="w-full h-36 object-cover"
-                                  />
-                                  <span className="absolute bottom-1.5 start-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9px] font-bold">
-                                    {c.id} · {pickLang(lang, { en: 'Evidence', ar: 'إثبات' })}
-                                  </span>
-                                </div>
-                              )}
-                              {c.repeatObservation?.imageUrl &&
-                                c.repeatObservation.imageUrl !== c.initialObservation?.imageUrl && (
-                                  <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-950">
-                                    <img
-                                      src={c.repeatObservation.imageUrl}
-                                      alt={`Repeat Evidence ${c.id}`}
-                                      className="w-full h-36 object-cover"
-                                    />
-                                    <span className="absolute bottom-1.5 start-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white font-mono text-[9px] font-bold">
-                                      {c.id} · {pickLang(lang, { en: 'Re-Inspect', ar: 'إعادة الفحص' })}
-                                    </span>
-                                  </div>
-                                )}
+                          {/* Footer: UAE Date & Time */}
+                          {uaeTimestamp && (
+                            <div className="pt-1 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[9.5px] font-mono text-slate-400 dark:text-slate-500">
+                              <span className="truncate">{uaeTimestamp}</span>
                             </div>
                           )}
                         </div>

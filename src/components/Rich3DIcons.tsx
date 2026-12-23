@@ -238,103 +238,15 @@ export function Icon3DTasksBoard({ className = 'w-9 h-9' }: Icon3DProps) {
   );
 }
 
-/** Glossy 3D Flatbed Recovery Tow Truck Icon (SAAED Roadside & Towing) */
+/** Realistic 3D Flatbed Recovery Tow Truck Icon (SAAED Roadside & Towing) */
 export function Icon3DTowingTruck({ className = 'w-9 h-9' }: Icon3DProps) {
   return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id="towCab" x1="34" y1="16" x2="58" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38BDF8" />
-          <stop offset="52%" stopColor="#0284C7" />
-          <stop offset="100%" stopColor="#0B3C6D" />
-        </linearGradient>
-        <linearGradient id="towBed" x1="6" y1="24" x2="40" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FBBF24" />
-          <stop offset="55%" stopColor="#F59E0B" />
-          <stop offset="100%" stopColor="#B45309" />
-        </linearGradient>
-        <linearGradient id="towArm" x1="12" y1="12" x2="36" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FDE68A" />
-          <stop offset="100%" stopColor="#D97706" />
-        </linearGradient>
-        <linearGradient id="towGlass" x1="40" y1="20" x2="55" y2="33" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#E0F2FE" />
-          <stop offset="100%" stopColor="#7DD3FC" />
-        </linearGradient>
-        <linearGradient id="towChassis" x1="6" y1="40" x2="58" y2="48" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#334155" />
-          <stop offset="100%" stopColor="#0F172A" />
-        </linearGradient>
-        <radialGradient id="towBeacon" cx="50%" cy="40%" r="55%">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="65%" stopColor="#F59E0B" />
-          <stop offset="100%" stopColor="#EA580C" />
-        </radialGradient>
-        <filter id="towShadow" x="-10%" y="-10%" width="125%" height="130%">
-          <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#0F2942" floodOpacity="0.28" />
-        </filter>
-      </defs>
-
-      {/* Soft Ground Shadow */}
-      <ellipse cx="32" cy="54.5" rx="24" ry="3.8" fill="#0F2942" opacity="0.18" />
-
-      <g filter="url(#towShadow)">
-        {/* Hydraulic Boom Crane & Hook */}
-        <path
-          d="M34 36 L20 17 C18.8 15.4 16.5 15.2 15.2 16.6 L13.5 18.4"
-          stroke="url(#towArm)"
-          strokeWidth="4.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <line x1="14" y1="19" x2="14" y2="28" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-        <path
-          d="M14 28 C14 31 11.2 31.5 11.2 29.2"
-          stroke="#E2E8F0"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-
-        {/* Amber Flatbed Deck */}
-        <rect x="6" y="34" width="32" height="9" rx="3" fill="url(#towBed)" />
-        <rect x="7.5" y="35.2" width="29" height="2.4" rx="1.2" fill="#FEF3C7" opacity="0.65" />
-
-        {/* Glossy Blue Truck Cab */}
-        <path
-          d="M36 22 C36 19.2 38.2 17 41 17 H49.2 C51.4 17 53.4 18.3 54.3 20.3 L58.4 29.4 C58.8 30.3 59 31.3 59 32.3 V42 C59 43.7 57.7 45 56 45 H36 V22 Z"
-          fill="url(#towCab)"
-        />
-        {/* Specular Cab Roof Highlight */}
-        <path d="M39 19 H49.5 C50.5 19 51.3 19.6 51.7 20.5" stroke="#BAE6FD" strokeWidth="1.8" strokeLinecap="round" opacity="0.75" />
-
-        {/* Windshield */}
-        <path
-          d="M41.5 21 H49.2 C50.3 21 51.3 21.7 51.8 22.7 L54.6 29 H41.5 V21 Z"
-          fill="url(#towGlass)"
-        />
-        <path d="M43 22.5 L47.5 27.5" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
-
-        {/* Glowing Emergency Beacon Light */}
-        <rect x="42" y="12.5" width="7" height="4.5" rx="2.2" fill="url(#towBeacon)" />
-        <circle cx="45.5" cy="14.2" r="1.2" fill="#FFFFFF" opacity="0.85" />
-
-        {/* Chassis & Bumper */}
-        <rect x="6" y="42" width="53" height="5" rx="2.5" fill="url(#towChassis)" />
-        <rect x="55" y="34" width="4" height="4" rx="1.2" fill="#FEF08A" />
-
-        {/* Rear & Front 3D Wheels */}
-        <g>
-          <circle cx="18" cy="47" r="6.8" fill="#0F172A" />
-          <circle cx="18" cy="47" r="3.6" fill="#CBD5E1" />
-          <circle cx="18" cy="47" r="1.5" fill="#0284C7" />
-        </g>
-        <g>
-          <circle cx="47" cy="47" r="6.8" fill="#0F172A" />
-          <circle cx="47" cy="47" r="3.6" fill="#CBD5E1" />
-          <circle cx="47" cy="47" r="1.5" fill="#0284C7" />
-        </g>
-      </g>
-    </svg>
+    <img
+      src="/assets/icons/dispatch-towing-3d.png?v=1"
+      alt="Towing Truck"
+      className={`${className} object-contain rounded-xl bg-white p-0.5 shrink-0`}
+      draggable={false}
+    />
   );
 }
 
@@ -395,5 +307,103 @@ export function Icon3DAssetsGear({ className = 'w-8 h-8' }: Icon3DProps) {
       />
       <circle cx="36.2" cy="27.8" r="2.8" fill="#0D9488" />
     </svg>
+  );
+}
+
+/** Glossy 3D Autonomous Patrol Robot Icon */
+export function Icon3DRobotUnit({ className = 'w-6 h-6' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="robBody" x1="12" y1="12" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="55%" stopColor="#059669" />
+          <stop offset="100%" stopColor="#065F46" />
+        </linearGradient>
+        <linearGradient id="robVisor" x1="18" y1="22" x2="46" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0F172A" />
+          <stop offset="100%" stopColor="#1E293B" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="57" rx="18" ry="3" fill="#0F2942" opacity="0.2" />
+      <line x1="32" y1="8" x2="32" y2="15" stroke="#10B981" strokeWidth="3.5" strokeLinecap="round" />
+      <circle cx="32" cy="7.5" r="3.5" fill="#6EE7B7" />
+      <rect x="13" y="15" width="38" height="32" rx="12" fill="url(#robBody)" />
+      <rect x="18" y="22" width="28" height="14" rx="7" fill="url(#robVisor)" />
+      <circle cx="26" cy="29" r="3.2" fill="#38BDF8" />
+      <circle cx="38" cy="29" r="3.2" fill="#38BDF8" />
+      <rect x="25" y="40" width="14" height="3" rx="1.5" fill="#A7F3D0" opacity="0.85" />
+      <rect x="20" y="47" width="8" height="6" rx="3" fill="#0F172A" />
+      <rect x="36" y="47" width="8" height="6" rx="3" fill="#0F172A" />
+    </svg>
+  );
+}
+
+/** Glossy 3D ANPR Patrol SUV Icon */
+export function Icon3DPatrolCar({ className = 'w-6 h-6' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="patBody" x1="8" y1="22" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="55%" stopColor="#0054A6" />
+          <stop offset="100%" stopColor="#0B2239" />
+        </linearGradient>
+        <linearGradient id="patGlass" x1="18" y1="20" x2="46" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E0F2FE" />
+          <stop offset="100%" stopColor="#7DD3FC" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="54" rx="24" ry="3.5" fill="#0F2942" opacity="0.2" />
+      <rect x="25" y="13" width="14" height="5" rx="2.5" fill="#F59E0B" />
+      <rect x="26" y="13" width="6" height="5" rx="2.5" fill="#EF4444" />
+      <rect x="33" y="13" width="6" height="5" rx="2.5" fill="#38BDF8" />
+      <path d="M14 29 L19 19 C20 17.5 21.8 17 24 17 H40 C42.2 17 44 17.5 45 19 L50 29 H14 Z" fill="url(#patGlass)" />
+      <rect x="8" y="28" width="48" height="17" rx="6" fill="url(#patBody)" />
+      <rect x="11" y="34" width="6" height="4" rx="1.5" fill="#FEF08A" />
+      <rect x="47" y="34" width="6" height="4" rx="1.5" fill="#FEF08A" />
+      <rect x="22" y="34" width="20" height="4" rx="2" fill="#FFFFFF" opacity="0.85" />
+      <circle cx="19" cy="46" r="6" fill="#0F172A" />
+      <circle cx="19" cy="46" r="2.8" fill="#CBD5E1" />
+      <circle cx="45" cy="46" r="6" fill="#0F172A" />
+      <circle cx="45" cy="46" r="2.8" fill="#CBD5E1" />
+    </svg>
+  );
+}
+
+/** Glossy 3D Autonomous Aerial Drone Icon */
+export function Icon3DAerialDrone({ className = 'w-6 h-6' }: Icon3DProps) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="drnHub" x1="18" y1="22" x2="46" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#818CF8" />
+          <stop offset="60%" stopColor="#4F46E5" />
+          <stop offset="100%" stopColor="#312E81" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="56" rx="16" ry="2.8" fill="#312E81" opacity="0.18" />
+      <line x1="14" y1="20" x2="50" y2="44" stroke="#64748B" strokeWidth="4" strokeLinecap="round" />
+      <line x1="50" y1="20" x2="14" y2="44" stroke="#64748B" strokeWidth="4" strokeLinecap="round" />
+      <ellipse cx="14" cy="19" rx="9" ry="3" fill="#A5B4FC" stroke="#4F46E5" strokeWidth="1.5" />
+      <ellipse cx="50" cy="19" rx="9" ry="3" fill="#A5B4FC" stroke="#4F46E5" strokeWidth="1.5" />
+      <ellipse cx="14" cy="44" rx="9" ry="3" fill="#A5B4FC" stroke="#4F46E5" strokeWidth="1.5" />
+      <ellipse cx="50" cy="44" rx="9" ry="3" fill="#A5B4FC" stroke="#4F46E5" strokeWidth="1.5" />
+      <rect x="21" y="23" width="22" height="18" rx="7" fill="url(#drnHub)" />
+      <circle cx="32" cy="32" r="5" fill="#0F172A" stroke="#C7D2FE" strokeWidth="2" />
+      <circle cx="32" cy="32" r="2" fill="#38BDF8" />
+    </svg>
+  );
+}
+
+/** Photorealistic 3D Human Uniformed Field Inspector Icon (Unified across all portals) */
+export function Icon3DInspectorFace({ className = 'w-7 h-7' }: Icon3DProps) {
+  return (
+    <img
+      src="/assets/icons/inspector-human-3d.png?v=1"
+      alt="Field Inspector"
+      className={`${className} rounded-full object-cover bg-white select-none pointer-events-none`}
+      draggable={false}
+    />
   );
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { CheckCircle2, MapPin, Navigation, Phone, Truck, Wrench, X } from 'lucide-react';
+import { CheckCircle2, MapPin, Navigation, Phone, Star, Wrench, X } from 'lucide-react';
 import { Icon3DTowingTruck } from '../components/Rich3DIcons';
 
 interface LiveTowingOrder {
@@ -21,6 +21,9 @@ interface LiveTowingOrder {
   dispatchNote?: string | null;
   actionSummary?: string | null;
   etaMin?: number | null;
+  rating?: number | null;
+  ratingComment?: string | null;
+  ratedAt?: string | null;
   updatedAt: string;
 }
 
@@ -56,6 +59,30 @@ export function CustomerTowingOrderBanner({
 }) {
   const [order, setOrder] = useState<LiveTowingOrder | null>(null);
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => getDismissedIds());
+  const [draftStars, setDraftStars] = useState<number>(5);
+  const [draftComment, setDraftComment] = useState<string>('');
+  const [ratingBusy, setRatingBusy] = useState(false);
+
+  const handleSubmitRating = async () => {
+    if (!order || order.status !== 'closed' || ratingBusy) return;
+    setRatingBusy(true);
+    try {
+      const res = await fetch(`/api/driver/towing/${encodeURIComponent(order.id)}/rate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: draftStars, comment: draftComment.trim() || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.request) {
+        setOrder(data.request);
+        setDraftComment('');
+      }
+    } catch {
+      // non-blocking
+    } finally {
+      setRatingBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!driverId) return;
@@ -225,13 +252,89 @@ export function CustomerTowingOrderBanner({
             )}
           </div>
           {order.assignedDriverPhone && (
-            <a
-              href={`tel:${order.assignedDriverPhone}`}
-              className="shrink-0 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>{isAr ? 'اتصال' : 'Call'}</span>
-            </a>
+            order.status === 'closed' ? (
+              <span
+                aria-disabled="true"
+                title={isAr ? 'الطلب مغلق — تم تعطيل الاتصال' : 'Order closed — calling disabled'}
+                className="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-not-allowed opacity-65 select-none"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{isAr ? 'اتصال' : 'Call'}</span>
+              </span>
+            ) : (
+              <a
+                href={`tel:${order.assignedDriverPhone}`}
+                className="shrink-0 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{isAr ? 'اتصال' : 'Call'}</span>
+              </a>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Post-Closure Rating Card */}
+      {order.status === 'closed' && (
+        <div className="p-3 rounded-xl bg-white/95 dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-800/80 space-y-2">
+          {order.rating ? (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-emerald-700 dark:text-emerald-400">
+                {isAr ? 'شكراً لتقييمك الخدمة!' : 'Thanks for rating our service!'}
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-amber-400">
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <Star
+                    key={s}
+                    className={`w-4 h-4 ${s <= (order.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'}`}
+                  />
+                ))}
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
+                  {isAr ? 'قيّم خدمة السحب' : 'Rate Towing Service'}
+                </span>
+                <div className="inline-flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setDraftStars(star)}
+                      className="p-0.5 cursor-pointer transition-transform hover:scale-110"
+                      aria-label={`Rate ${star} stars`}
+                    >
+                      <Star
+                        className={`w-5 h-5 ${
+                          star <= draftStars
+                            ? 'fill-amber-400 text-amber-400'
+                            : 'text-slate-300 dark:text-slate-600'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={draftComment}
+                  onChange={(e) => setDraftComment(e.target.value)}
+                  placeholder={isAr ? 'ملاحظة اختيارية...' : 'Optional feedback...'}
+                  className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] outline-none focus:border-emerald-500"
+                />
+                <button
+                  type="button"
+                  disabled={ratingBusy}
+                  onClick={() => void handleSubmitRating()}
+                  className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {isAr ? 'إرسال' : 'Submit'}
+                </button>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -243,8 +346,15 @@ export function CustomerTowingOrderBanner({
         </span>
         <button
           type="button"
-          onClick={onOpenFullTracker}
-          className="shrink-0 px-2.5 py-1 rounded-lg bg-[#0054A6] hover:bg-[#004488] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+          disabled={order.status === 'closed'}
+          onClick={() => {
+            if (order.status !== 'closed') onOpenFullTracker();
+          }}
+          className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold inline-flex items-center gap-1 ${
+            order.status === 'closed'
+              ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+              : 'bg-[#0054A6] hover:bg-[#004488] text-white cursor-pointer'
+          }`}
         >
           <Navigation className="w-3 h-3" />
           <span>{isAr ? 'تفاصيل التتبع' : 'Track Order'}</span>

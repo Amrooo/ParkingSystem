@@ -67,6 +67,9 @@ export interface TowingServiceRequest {
   actionStartedAt?: string | null;
   completedAt?: string | null;
   rejectionReason?: string | null;
+  rating?: number | null;
+  ratingComment?: string | null;
+  ratedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -589,5 +592,45 @@ export function registerTowingRoutes(
     }
 
     res.json({ ok: true, request: item, fleet: towingFleet });
+  });
+
+  // Customer App: Rate a closed towing service (1–5 stars + optional feedback comment)
+  app.post('/api/driver/towing/:id/rate', (req, res) => {
+    const item = towingRequests.find((r) => r.id === req.params.id);
+    if (!item) return res.status(404).json({ ok: false, error: 'Towing request not found' });
+    if (item.status !== 'closed') {
+      return res.status(400).json({ ok: false, error: 'Only closed towing orders can be rated' });
+    }
+    const { rating, comment } = (req.body || {}) as { rating?: number; comment?: string };
+    const stars = Math.round(Number(rating));
+    if (!Number.isFinite(stars) || stars < 1 || stars > 5) {
+      return res.status(400).json({ ok: false, error: 'Rating must be between 1 and 5 stars' });
+    }
+    const now = new Date().toISOString();
+    item.rating = stars;
+    item.ratingComment = comment ? String(comment).trim().slice(0, 280) : null;
+    item.ratedAt = now;
+    item.updatedAt = now;
+
+    saveTowingRequests();
+    deps.broadcastState();
+
+    deps.emitPortalNotification({
+      targetRoles: ['admin', 'ops', 'towing_manager'],
+      category: 'system',
+      severity: stars <= 2 ? 'high' : 'low',
+      title: `Towing Rated ${stars}/5 ★ · ${item.id}`,
+      titleAr: `تقييم خدمة السحب ${stars}/5 ★ · ${item.id}`,
+      message: item.ratingComment
+        ? `${item.customerName} rated ${item.assignedTruckId || 'Towing'}: "${item.ratingComment}"`
+        : `${item.customerName} rated ${item.assignedTruckId || 'Towing'} service ${stars}/5 stars.`,
+      messageAr: item.ratingComment
+        ? `قيّم ${item.customerName} الخدمة: "${item.ratingComment}"`
+        : `قيّم ${item.customerName} خدمة السحب بـ ${stars} من 5 نجوم.`,
+      plate: item.plate,
+      entityId: item.id,
+    });
+
+    res.json({ ok: true, request: item });
   });
 }

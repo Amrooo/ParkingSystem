@@ -1788,35 +1788,66 @@ export function YandexGeoNetworkMap({
       }
     }
 
-    // Clickable Live Fleet Assets (Robots, Field Inspectors, ANPR Patrols) on Google Maps
+    // Clickable Live Fleet Assets (3D Human Inspector, 3D ANPR Patrol SUV & 3D Robot) on Google Maps
     for (const asset of mapAssets) {
       if (!Number.isFinite(asset.lat) || !Number.isFinite(asset.lng)) continue;
-      const badgeBg =
-        asset.kind === 'robot'
-          ? 'linear-gradient(135deg,#0D9488,#0F766E)'
-          : asset.kind === 'patrol'
-            ? 'linear-gradient(135deg,#0284C7,#0054A6)'
-            : 'linear-gradient(135deg,#4F46E5,#3730A3)';
-      const shortTag =
-        asset.kind === 'robot' ? 'BOT' : asset.kind === 'patrol' ? 'SUV' : 'INS';
       const statusDot =
         asset.status === 'available' || asset.status === 'patrolling' || asset.status === 'idle'
-          ? '#34D399'
-          : '#FBBF24';
-      const assetHtml = `
-        <div style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:9999px;background:${badgeBg};border:2px solid #FFFFFF;color:#FFFFFF;box-shadow:0 6px 14px rgba(15,23,42,0.34);cursor:pointer;white-space:nowrap;font-family:'Plus Jakarta Sans',sans-serif;">
-          <span style="width:7px;height:7px;border-radius:9999px;background:${statusDot};flex-shrink:0;"></span>
-          <span style="font-family:'JetBrains Mono',monospace;font-size:9.5px;font-weight:900;letter-spacing:0.03em;">${shortTag}</span>
-          <span style="font-size:10px;font-weight:800;max-width:86px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(asset.name)}</span>
-        </div>
-      `;
+          ? '#10B981'
+          : '#F59E0B';
+
+      let assetHtml = '';
+      let iconSize: [number, number] = [44, 48];
+      let iconAnchor: [number, number] = [22, 44];
+
+      if (asset.kind === 'inspector') {
+        // Unified Studio 3D Human Uniformed Inspector Pin — Royal Blue Circle Border
+        assetHtml = `
+          <div style="position:relative;width:46px;height:52px;display:flex;flex-direction:column;align-items:center;cursor:pointer;filter:drop-shadow(0 6px 12px rgba(0,84,166,0.38));">
+            <div style="position:relative;width:42px;height:42px;border-radius:9999px;background:#FFFFFF;border:3px solid #0054A6;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:1px;">
+              <img src="/assets/icons/inspector-human-3d.png?v=1" alt="Inspector" style="width:100%;height:100%;object-fit:cover;border-radius:9999px;" />
+              <span style="position:absolute;top:-2px;right:-2px;width:11px;height:11px;border-radius:9999px;background:${statusDot};border:2px solid #FFFFFF;"></span>
+            </div>
+            <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid #0054A6;margin-top:-1px;"></div>
+          </div>
+        `;
+        iconSize = [46, 52];
+        iconAnchor = [23, 51];
+      } else if (asset.kind === 'patrol') {
+        // Studio 3D ANPR Patrol SUV Pin — Distinct Violet/Purple Circle Border
+        assetHtml = `
+          <div style="position:relative;width:46px;height:52px;display:flex;flex-direction:column;align-items:center;cursor:pointer;filter:drop-shadow(0 6px 12px rgba(124,58,237,0.42));">
+            <div style="position:relative;width:42px;height:42px;border-radius:9999px;background:#FFFFFF;border:3px solid #7C3AED;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:3px;">
+              <img src="/assets/icons/dispatch-patrol-3d.png?v=3" alt="Patrol" style="width:100%;height:100%;object-fit:contain;" />
+              <span style="position:absolute;top:-2px;right:-2px;width:11px;height:11px;border-radius:9999px;background:${statusDot};border:2px solid #FFFFFF;"></span>
+            </div>
+            <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid #7C3AED;margin-top:-1px;"></div>
+          </div>
+        `;
+        iconSize = [46, 52];
+        iconAnchor = [23, 51];
+      } else {
+        // Real Studio 3D Autonomous Robot Pin — Emerald Circle Border
+        assetHtml = `
+          <div style="position:relative;width:46px;height:52px;display:flex;flex-direction:column;align-items:center;cursor:pointer;filter:drop-shadow(0 6px 12px rgba(16,185,129,0.4));">
+            <div style="position:relative;width:42px;height:42px;border-radius:9999px;background:#FFFFFF;border:3px solid #10B981;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:3px;">
+              <img src="/assets/icons/dispatch-robot-3d.png?v=2" alt="Robot" style="width:100%;height:100%;object-fit:contain;" />
+              <span style="position:absolute;top:-2px;right:-2px;width:11px;height:11px;border-radius:9999px;background:${statusDot};border:2px solid #FFFFFF;"></span>
+            </div>
+            <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid #10B981;margin-top:-1px;"></div>
+          </div>
+        `;
+        iconSize = [46, 52];
+        iconAnchor = [23, 51];
+      }
+
       const assetMarker = L.marker([asset.lat, asset.lng], {
         zIndexOffset: 2200,
         icon: L.divIcon({
           className: 'saaed-map-asset-pin',
           html: assetHtml,
-          iconSize: [120, 28],
-          iconAnchor: [60, 14],
+          iconSize,
+          iconAnchor,
         }),
       })
         .bindTooltip(

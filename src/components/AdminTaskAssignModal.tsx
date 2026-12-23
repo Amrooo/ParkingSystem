@@ -1,26 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
 import {
   Bot,
   Camera,
   Car,
   CheckCircle2,
   ClipboardCheck,
+  MapPin,
   Radar,
+  Send,
   ShieldAlert,
-  UserCheck,
   X,
 } from 'lucide-react';
 import type { OpsIncident, ParkingHubState } from '../types/parkingHub';
 import { pickLang, type Language } from '../i18n/translations';
 import { authFetch } from '../utils/authClient';
+import { Icon3DInspectorFace, Icon3DTowingTruck } from './Rich3DIcons';
 
 export type AdminTaskActionType = NonNullable<OpsIncident['taskActionType']>;
 export type RobotTaskActionType = 'reinspect' | 'patrol' | 'return_dock';
 export type PatrolTaskActionType = 'patrol_sweep' | 'verify_vehicle' | 'obstruction_clear';
 
 export interface SelectedMapAsset {
-  kind: 'inspector' | 'robot' | 'patrol';
+  kind: 'inspector' | 'robot' | 'patrol' | 'towing';
   id: string;
   name: string;
   zoneId?: string;
@@ -212,10 +215,17 @@ export function AdminTaskAssignModal({
   onAssigned,
 }: AdminTaskAssignModalProps) {
   const isAr = lang === 'ar';
-  const [assetKind, setAssetKind] = useState<'inspector' | 'robot' | 'patrol'>('inspector');
+  const [assetKind, setAssetKind] = useState<'inspector' | 'robot' | 'patrol' | 'towing'>('inspector');
   const [taskKey, setTaskKey] = useState<AdminTaskActionType>('verify_vehicle');
   const [robotTaskKey, setRobotTaskKey] = useState<RobotTaskActionType>('reinspect');
   const [patrolTaskKey, setPatrolTaskKey] = useState<PatrolTaskActionType>('patrol_sweep');
+  const [towingServiceKey, setTowingServiceKey] = useState<'towing' | 'battery' | 'tire' | 'fuel' | 'lockout'>('towing');
+  const [towingTruckId, setTowingTruckId] = useState<string>('TOW-01');
+  const [towingFleet] = useState([
+    { id: 'TOW-01', name: 'TOW-01 · Flatbed Recovery 01', nameAr: 'TOW-01 · ونش مسطّح 01' },
+    { id: 'TOW-02', name: 'TOW-02 · EV Low-Loader 02', nameAr: 'TOW-02 · ونش كهربائي 02' },
+    { id: 'TOW-03', name: 'TOW-03 · Roadside Van 03', nameAr: 'TOW-03 · وحدة مساعدة 03' },
+  ]);
   const [inspectorId, setInspectorId] = useState<string>('');
   const [robotId, setRobotId] = useState<string>('');
   const [patrolId, setPatrolId] = useState<string>('PATROL-01');
@@ -291,6 +301,45 @@ export function AdminTaskAssignModal({
     try {
       const targetSpace = spacesInZone.find((s) => s.code === spaceId || s.id === spaceId);
       const effectivePlate = (plate.trim() || targetSpace?.plate || '').toUpperCase();
+
+      if (assetKind === 'towing') {
+        const zObj = availableZones.find((z) => z.id === effectiveZoneId) || availableZones[0];
+        const spaceObj = spacesInZone.find((s) => s.code === spaceId);
+        const createRes = await authFetch('/api/hub/towing/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plate: plate.trim().toUpperCase() || spaceObj?.plate || 'OPS-TOW-TARGET',
+            serviceKey: towingServiceKey,
+            pickupLat: spaceObj?.lat ?? zObj?.lat ?? 24.4945,
+            pickupLng: spaceObj?.lng ?? zObj?.lng ?? 54.3695,
+            pickupAddress: spaceObj ? `${zObj?.code || effectiveZoneId} · ${spaceObj.code}` : zObj?.name || effectiveZoneId,
+            notes: instructions.trim() || undefined,
+          }),
+        });
+        const created = await createRes.json().catch(() => ({}));
+        if (!createRes.ok || !created?.request?.id) {
+          throw new Error(created?.error || 'Failed to create towing task');
+        }
+        const assignRes = await authFetch(`/api/hub/towing/${encodeURIComponent(created.request.id)}/approve-dispatch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            truckId: towingTruckId,
+            etaMin: 12,
+            dispatchNote: instructions.trim() || undefined,
+          }),
+        });
+        if (!assignRes.ok) throw new Error('Failed to assign towing vehicle');
+        onAssigned?.(
+          pickLang(lang, {
+            en: `Towing vehicle ${towingTruckId} dispatched to ${spaceObj?.code || effectiveZoneId} (${created.request.id}).`,
+            ar: `تم توجيه مركبة السحب ${towingTruckId} إلى ${spaceObj?.code || effectiveZoneId}.`,
+          })
+        );
+        onClose();
+        return;
+      }
 
       if (assetKind === 'robot') {
         if (!effectiveRobotId) throw new Error('No robot selected');
@@ -385,230 +434,238 @@ export function AdminTaskAssignModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[1400] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[1400] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       onClick={() => !submitting && onClose()}
     >
-      <form
+      <motion.form
+        initial={{ opacity: 0, scale: 0.94, y: 14 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 30 }}
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         dir={isAr ? 'rtl' : 'ltr'}
-        className="w-full max-w-2xl max-h-[90dvh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
+        className="w-full max-w-xl max-h-[88dvh] rounded-[26px] bg-white dark:bg-slate-900 shadow-[0_24px_64px_-12px_rgba(11,34,57,0.5)] overflow-hidden flex flex-col"
       >
-        {/* Header */}
-        <div className="shrink-0 px-5 py-3.5 bg-gradient-to-r from-[#0054A6] via-sky-600 to-teal-600 text-white flex items-center justify-between gap-3">
+        {/* Sleek Gradient Header */}
+        <div className="shrink-0 px-5 py-3.5 bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-              {assetKind === 'robot' ? (
-                <Bot className="w-5 h-5 text-white" />
-              ) : assetKind === 'patrol' ? (
-                <Car className="w-5 h-5 text-white" />
-              ) : (
-                <ClipboardCheck className="w-5 h-5 text-white" />
-              )}
+            <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <ClipboardCheck className="w-5 h-5 text-white" />
             </div>
-            <div className="min-w-0">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-100">
-                {pickLang(lang, { en: 'ASSET-AWARE TASK DISPATCH', ar: 'توجيه المهام حسب نوع الوحدة' })}
-              </div>
-              <h2 className="text-sm sm:text-base font-extrabold truncate">
-                {assetKind === 'robot'
-                  ? pickLang(lang, { en: 'Assign Autonomous Robot Mission', ar: 'إسناد مهمة لروبوت ذكي' })
-                  : assetKind === 'patrol'
-                    ? pickLang(lang, { en: 'Dispatch Mobile ANPR Patrol', ar: 'توجيه دورية ANPR المتنقلة' })
-                    : pickLang(lang, { en: 'Assign Task to Field Inspector', ar: 'إسناد مهمة لمفتش ميداني' })}
-              </h2>
-            </div>
+            <h2 className="text-sm sm:text-base font-extrabold tracking-tight truncate">
+              {pickLang(lang, { en: 'Dispatch Mission', ar: 'توجيه وإسناد مهمة' })}
+            </h2>
           </div>
           <button
             type="button"
             disabled={submitting}
             onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Body */}
+        {/* Clean Visual Body (No Walls of Text) */}
         <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
-          {/* Asset Type Switcher */}
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { id: 'inspector' as const, en: 'Field Inspector', ar: 'مفتش ميداني', icon: UserCheck },
-                { id: 'robot' as const, en: 'Autonomous Robot', ar: 'روبوت ذكي', icon: Bot },
-                { id: 'patrol' as const, en: 'ANPR Patrol', ar: 'دورية ANPR', icon: Car },
-              ] as const
-            ).map((a) => {
-              const Icon = a.icon;
+          {/* 1. Studio 3D Unit Type Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              {
+                id: 'inspector' as const,
+                en: 'Inspectors',
+                ar: 'المفتشون',
+                count: inspectors.length,
+                icon: (
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700 shadow-xs overflow-hidden flex items-center justify-center p-0.5">
+                    <Icon3DInspectorFace className="w-full h-full" />
+                  </div>
+                ),
+                ring: 'border-[#0054A6] bg-[#0054A6]/8 dark:bg-sky-950/40 ring-2 ring-[#0054A6]/20',
+              },
+              {
+                id: 'robot' as const,
+                en: 'Robots',
+                ar: 'الروبوتات',
+                count: robots.length,
+                icon: (
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700 shadow-xs overflow-hidden flex items-center justify-center p-0.5">
+                    <img src="/assets/icons/dispatch-robot-3d.png?v=2" alt="Robot" className="w-full h-full object-contain" />
+                  </div>
+                ),
+                ring: 'border-emerald-500 bg-emerald-50/90 dark:bg-emerald-950/40 ring-2 ring-emerald-500/20',
+              },
+              {
+                id: 'patrol' as const,
+                en: 'Patrols',
+                ar: 'الدوريات',
+                count: patrols.length,
+                icon: (
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700 shadow-xs overflow-hidden flex items-center justify-center p-0.5">
+                    <img src="/assets/icons/dispatch-patrol-3d.png?v=3" alt="ANPR Patrol" className="w-full h-full object-contain" />
+                  </div>
+                ),
+                ring: 'border-violet-600 bg-violet-50/90 dark:bg-violet-950/40 ring-2 ring-violet-500/25',
+              },
+              {
+                id: 'towing' as const,
+                en: 'Towing',
+                ar: 'السحب',
+                count: towingFleet.length,
+                icon: (
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700 shadow-xs overflow-hidden flex items-center justify-center p-0.5">
+                    <Icon3DTowingTruck className="w-9 h-9" />
+                  </div>
+                ),
+                ring: 'border-amber-500 bg-amber-50/90 dark:bg-amber-950/40 ring-2 ring-amber-500/20',
+              },
+            ].map((a) => {
               const active = assetKind === a.id;
               return (
-                <button
+                <motion.button
                   key={a.id}
                   type="button"
+                  whileTap={{ scale: 0.97 }}
                   onClick={() => setAssetKind(a.id)}
-                  className={`min-h-[40px] px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                  className={`p-3 rounded-2xl border flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-all ${
                     active
-                      ? 'bg-[#0054A6] border-[#0054A6] text-white shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                      ? a.ring
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 hover:border-slate-300'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{isAr ? a.ar : a.en}</span>
-                </button>
+                  {a.icon}
+                  <span className="text-xs font-extrabold text-slate-900 dark:text-white">{isAr ? a.ar : a.en}</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">{a.count} {isAr ? 'متاح' : 'ready'}</span>
+                </motion.button>
               );
             })}
           </div>
 
-          {/* 1. Asset-Specific Task Templates */}
-          <div className="space-y-2">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {assetKind === 'robot'
-                ? pickLang(lang, { en: '1. Select Robot Mission Type', ar: '1. اختر نوع مهمة الروبوت' })
-                : assetKind === 'patrol'
-                  ? pickLang(lang, { en: '1. Select Patrol Mission Type', ar: '1. اختر نوع مهمة الدورية' })
-                  : pickLang(lang, { en: '1. Select Required Inspector Task', ar: '1. اختر نوع مهمة المفتش' })}
+          {/* 2. Compact Visual Mission Chips */}
+          {assetKind === 'inspector' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ADMIN_TASK_TEMPLATES.map((tpl) => {
+                const active = tpl.key === taskKey;
+                const Icon =
+                  tpl.key === 'verify_vehicle'
+                    ? Car
+                    : tpl.key === 'check_empty'
+                      ? CheckCircle2
+                      : tpl.key === 'pod_audit' || tpl.key === 'obstruction_clear'
+                        ? ShieldAlert
+                        : tpl.key === 'site_patrol'
+                          ? Radar
+                          : Camera;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => {
+                      setTaskKey(tpl.key);
+                      setSeverity(tpl.defaultSeverity);
+                    }}
+                    className={`p-2.5 rounded-xl border text-start flex items-center gap-2 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#0054A6] bg-[#0054A6] text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-sky-300'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-sky-200' : 'text-[#0054A6] dark:text-sky-400'}`} />
+                    <span className="text-[11px] font-extrabold leading-tight line-clamp-2">
+                      {isAr ? tpl.titleAr : tpl.titleEn}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+          )}
 
-            {assetKind === 'inspector' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {ADMIN_TASK_TEMPLATES.map((tpl) => {
-                  const active = tpl.key === taskKey;
-                  const Icon =
-                    tpl.key === 'verify_vehicle'
-                      ? Car
-                      : tpl.key === 'check_empty'
-                        ? CheckCircle2
-                        : tpl.key === 'pod_audit' || tpl.key === 'obstruction_clear'
-                          ? ShieldAlert
-                          : tpl.key === 'site_patrol'
-                            ? Radar
-                            : Camera;
-                  return (
-                    <button
-                      key={tpl.key}
-                      type="button"
-                      onClick={() => {
-                        setTaskKey(tpl.key);
-                        setSeverity(tpl.defaultSeverity);
-                      }}
-                      className={`p-3 rounded-xl border text-start transition-all cursor-pointer ${
-                        active
-                          ? 'border-[#0054A6] bg-sky-50/90 dark:bg-sky-950/50 ring-2 ring-[#0054A6]/20'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 hover:border-sky-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#0054A6]' : 'text-slate-400'}`} />
-                        <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                          {isAr ? tpl.titleAr : tpl.titleEn}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug line-clamp-2">
-                        {isAr ? tpl.descAr : tpl.descEn}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {assetKind === 'robot' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {ROBOT_TASK_TEMPLATES.map((tpl) => {
-                  const active = tpl.key === robotTaskKey;
-                  return (
-                    <button
-                      key={tpl.key}
-                      type="button"
-                      onClick={() => setRobotTaskKey(tpl.key)}
-                      className={`p-3 rounded-xl border text-start transition-all cursor-pointer ${
-                        active
-                          ? 'border-teal-600 bg-teal-50/90 dark:bg-teal-950/45 ring-2 ring-teal-500/20'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 hover:border-teal-300'
-                      }`}
-                    >
-                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        {isAr ? tpl.titleAr : tpl.titleEn}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-                        {isAr ? tpl.descAr : tpl.descEn}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {assetKind === 'patrol' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {PATROL_TASK_TEMPLATES.map((tpl) => {
-                  const active = tpl.key === patrolTaskKey;
-                  return (
-                    <button
-                      key={tpl.key}
-                      type="button"
-                      onClick={() => setPatrolTaskKey(tpl.key)}
-                      className={`p-3 rounded-xl border text-start transition-all cursor-pointer ${
-                        active
-                          ? 'border-[#0054A6] bg-sky-50/90 dark:bg-sky-950/50 ring-2 ring-[#0054A6]/20'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 hover:border-sky-300'
-                      }`}
-                    >
-                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        {isAr ? tpl.titleAr : tpl.titleEn}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-                        {isAr ? tpl.descAr : tpl.descEn}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Workflow Preview Strip */}
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 space-y-1.5">
-            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
-              {pickLang(lang, { en: 'Automated Process Workflow', ar: 'مسار تنفيذ المهمة' })}
+          {assetKind === 'robot' && (
+            <div className="grid grid-cols-3 gap-2">
+              {ROBOT_TASK_TEMPLATES.map((tpl) => {
+                const active = tpl.key === robotTaskKey;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => setRobotTaskKey(tpl.key)}
+                    className={`p-3 rounded-xl border text-center text-xs font-extrabold transition-all cursor-pointer ${
+                      active
+                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {isAr ? tpl.titleAr : tpl.titleEn}
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeProcessSteps.map((step, idx) => (
-                <span
-                  key={idx}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                >
-                  <span className="w-4 h-4 rounded-full bg-[#0054A6] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                    {idx + 1}
-                  </span>
-                  <span>{step}</span>
-                </span>
-              ))}
-            </div>
-          </div>
+          )}
 
-          {/* 2. Target Asset + Location */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {assetKind === 'robot'
-                  ? pickLang(lang, { en: 'Select Autonomous Robot', ar: 'اختر الروبوت' })
-                  : assetKind === 'patrol'
-                    ? pickLang(lang, { en: 'Select Patrol Vehicle', ar: 'اختر الدورية' })
-                    : pickLang(lang, { en: 'Assign to Inspector', ar: 'تعيين إلى المفتش' })}
-              </label>
+          {assetKind === 'patrol' && (
+            <div className="grid grid-cols-3 gap-2">
+              {PATROL_TASK_TEMPLATES.map((tpl) => {
+                const active = tpl.key === patrolTaskKey;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => setPatrolTaskKey(tpl.key)}
+                    className={`p-3 rounded-xl border text-center text-xs font-extrabold transition-all cursor-pointer ${
+                      active
+                        ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {isAr ? tpl.titleAr : tpl.titleEn}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {assetKind === 'towing' && (
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { key: 'towing' as const, en: 'Flatbed Tow', ar: 'سحب وونش' },
+                  { key: 'battery' as const, en: 'Battery Jump', ar: 'شحن بطارية' },
+                  { key: 'tire' as const, en: 'Tire / Roadside', ar: 'إطار / مساعدة' },
+                ] as const
+              ).map((tpl) => {
+                const active = tpl.key === towingServiceKey;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => setTowingServiceKey(tpl.key)}
+                    className={`p-3 rounded-xl border text-center text-xs font-extrabold transition-all cursor-pointer ${
+                      active
+                        ? 'border-amber-500 bg-amber-500 text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {isAr ? tpl.ar : tpl.en}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 3. Unit, Location & Priority Controls */}
+          <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {assetKind === 'robot' ? (
                 <select
                   value={effectiveRobotId}
                   onChange={(e) => setRobotId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+                  className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold outline-none focus:border-[#0054A6]"
                 >
                   {robots.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.name} ({r.status} · {r.battery1}%)
+                      {r.name} · {r.battery1}%
                     </option>
                   ))}
                 </select>
@@ -616,7 +673,7 @@ export function AdminTaskAssignModal({
                 <select
                   value={patrolId}
                   onChange={(e) => setPatrolId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+                  className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold outline-none focus:border-[#0054A6]"
                 >
                   {patrols.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -624,46 +681,53 @@ export function AdminTaskAssignModal({
                     </option>
                   ))}
                 </select>
+              ) : assetKind === 'towing' ? (
+                <select
+                  value={towingTruckId}
+                  onChange={(e) => setTowingTruckId(e.target.value)}
+                  className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold outline-none focus:border-amber-500"
+                >
+                  {towingFleet.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {isAr ? t.nameAr : t.name}
+                    </option>
+                  ))}
+                </select>
               ) : (
                 <select
                   value={effectiveInspectorId}
                   onChange={(e) => setInspectorId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+                  className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold outline-none focus:border-[#0054A6]"
                 >
                   {inspectors.map((ins) => (
                     <option key={ins.id} value={ins.id}>
-                      {isAr ? ins.nameAr || ins.name : ins.name} ({ins.status})
+                      {isAr ? ins.nameAr || ins.name : ins.name} · {ins.status}
                     </option>
                   ))}
                 </select>
               )}
+
+              <div className="relative">
+                <MapPin className="w-3.5 h-3.5 text-[#0054A6] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <select
+                  value={effectiveZoneId}
+                  onChange={(e) => {
+                    setZoneId(e.target.value);
+                    setSpaceId('');
+                  }}
+                  className="w-full h-10 ps-8 pe-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold outline-none focus:border-[#0054A6]"
+                >
+                  {availableZones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.code} — {z.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {pickLang(lang, { en: 'Parking Zone', ar: 'منطقة المواقف' })}
-              </label>
-              <select
-                value={effectiveZoneId}
-                onChange={(e) => {
-                  setZoneId(e.target.value);
-                  setSpaceId('');
-                }}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
-              >
-                {availableZones.map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.code} — {z.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {!(assetKind === 'robot' && robotTaskKey === 'return_dock') && (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  {pickLang(lang, { en: 'Target Slot / Bay (Optional)', ar: 'الموقف المستهدف (اختياري)' })}
-                </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {!(assetKind === 'robot' && robotTaskKey === 'return_dock') && (
                 <select
                   value={spaceId}
                   onChange={(e) => {
@@ -671,33 +735,51 @@ export function AdminTaskAssignModal({
                     const found = spacesInZone.find((s) => s.code === e.target.value);
                     if (found?.plate) setPlate(found.plate);
                   }}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+                  className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold outline-none focus:border-[#0054A6]"
                 >
-                  <option value="">
-                    {pickLang(lang, { en: 'Entire Zone / Any Bay', ar: 'المنطقة بالكامل / أي موقف' })}
-                  </option>
+                  <option value="">{pickLang(lang, { en: 'Entire Zone', ar: 'المنطقة بالكامل' })}</option>
                   {spacesInZone.map((sp) => (
                     <option key={sp.id} value={sp.code}>
-                      {sp.code} ({sp.status}{sp.plate ? ` · ${sp.plate}` : ''})
+                      {sp.code} {sp.plate ? `· ${sp.plate}` : `(${sp.status})`}
                     </option>
                   ))}
                 </select>
-              </div>
-            )}
+              )}
+
+              {assetKind !== 'robot' && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'low' as const, en: 'Low', ar: 'عادي', cls: 'bg-emerald-600 text-white' },
+                      { id: 'medium' as const, en: 'Medium', ar: 'متوسط', cls: 'bg-amber-500 text-white' },
+                      { id: 'high' as const, en: 'Urgent', ar: 'عاجل', cls: 'bg-rose-600 text-white' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSeverity(p.id)}
+                      className={`h-10 rounded-xl text-[11px] font-extrabold cursor-pointer transition-all ${
+                        severity === p.id
+                          ? p.cls
+                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {isAr ? p.ar : p.en}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {assetKind !== 'robot' && (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  {pickLang(lang, { en: 'Specific Instructions', ar: 'تعليمات إضافية' })}
-                </label>
-                <input
-                  type="text"
-                  value={instructions}
-                  onChange={(e) => setInstructions(e.target.value)}
-                  placeholder={pickLang(lang, { en: 'Optional field note...', ar: 'ملاحظة اختيارية...' })}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
-                />
-              </div>
+              <input
+                type="text"
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                placeholder={pickLang(lang, { en: 'Quick note (optional)...', ar: 'ملاحظة سريعة (اختياري)...' })}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:border-[#0054A6]"
+              />
             )}
           </div>
 
@@ -708,34 +790,32 @@ export function AdminTaskAssignModal({
           )}
         </div>
 
-        {/* Sticky Footer */}
-        <div className="shrink-0 px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/95 flex items-center justify-end gap-2">
+        {/* Clean Action Footer */}
+        <div className="shrink-0 px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
           <button
             type="button"
             disabled={submitting}
             onClick={onClose}
-            className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+            className="h-10 px-4 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             {pickLang(lang, { en: 'Cancel', ar: 'إلغاء' })}
           </button>
-          <button
+          <motion.button
             type="submit"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
             disabled={submitting}
-            className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+            className="h-10 px-5 rounded-full bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-2 shadow-md shadow-[#0054A6]/30 cursor-pointer disabled:opacity-50"
           >
-            <UserCheck className="w-4 h-4" />
+            <Send className="w-3.5 h-3.5" />
             <span>
               {submitting
-                ? pickLang(lang, { en: 'Dispatching...', ar: 'جاري التوجيه...' })
-                : assetKind === 'robot'
-                  ? pickLang(lang, { en: 'Send Robot Mission', ar: 'إرسال مهمة للروبوت' })
-                  : assetKind === 'patrol'
-                    ? pickLang(lang, { en: 'Dispatch Patrol Now', ar: 'توجيه الدورية الآن' })
-                    : pickLang(lang, { en: 'Assign Task Now', ar: 'إسناد المهمة الآن' })}
+                ? pickLang(lang, { en: 'Dispatching...', ar: 'جاري الإرسال...' })
+                : pickLang(lang, { en: 'Dispatch Now', ar: 'إرسال المهمة الآن' })}
             </span>
-          </button>
+          </motion.button>
         </div>
-      </form>
+      </motion.form>
     </div>,
     document.body
   );

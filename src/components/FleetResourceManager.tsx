@@ -40,7 +40,7 @@ interface FleetResourceManagerProps {
 const ICON_MAP: Record<ResourceKind, string> = {
   robots: '/assets/icons/dispatch-robot-3d.png?v=2',
   inspectors: '/assets/icons/dispatch-inspector-3d.png?v=2',
-  patrols: '/assets/icons/dispatch-patrol-3d.png?v=2',
+  patrols: '/assets/icons/dispatch-patrol-3d.png?v=3',
 };
 
 const ROBOT_STATUSES: Array<{ value: RobotUnit['status']; labelEn: string; labelAr: string; cls: string }> = [

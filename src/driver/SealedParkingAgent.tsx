@@ -104,7 +104,7 @@ const PAYMENT_OPTIONS: DriverReceipt['paymentMethod'][] = [
 const ABU_DHABI_CENTER: LatLng = { lat: 24.4945, lng: 54.3695 };
 
 const PARKING_DOMAIN_REGEX =
-  /park|parking|bay|slot|zone|area|sector|map|ev|charg|pod|handicap|disab|vip|premium|near|closest|detect|gps|locat|coord|tariff|rate|price|fee|cheap|low|cost|pay|book|reserv|checkout|link|ticket|qr|permit|pass|plate|car|vehicl|hour|hr|hrs|min|advance|corniche|reem|yas|danah|saadiyat|maryah|khalifa|promenade|business|hello|hi|hey|help|موقف|مواقف|باركن|حجز|احجز|دفع|ادفع|رابط|خريطة|موقع|قريب|أقرب|شحن|كهرب|همم|تعرفة|سعر|أرخص|سيارة|مركبة|لوحة|تذكرة|تصريح|ساعة|دقائق|الكورنيش|الريم|ياس|الدانة|السعديات|المارية|خليفة|مرحبا|السلام/i;
+  /park|parking|bay|slot|zone|area|sector|map|ev|charg|pod|handicap|disab|vip|premium|near|closest|detect|gps|locat|coord|tariff|rate|price|fee|cheap|low|cost|pay|book|reserv|checkout|link|ticket|qr|permit|pass|plate|car|vehicl|hour|hr|hrs|min|advance|corniche|reem|yas|danah|saadiyat|maryah|khalifa|promenade|business|hello|hi|hey|help|tow|towing|truck|roadside|battery|tire|fuel|lockout|request|status|active|receipt|order|موقف|مواقف|باركن|حجز|احجز|دفع|ادفع|رابط|خريطة|موقع|قريب|أقرب|شحن|كهرب|همم|تعرفة|سعر|أرخص|سيارة|مركبة|لوحة|تذكرة|تذاكر|تصريح|ساعة|دقائق|الكورنيش|الريم|ياس|الدانة|السعديات|المارية|خليفة|مرحبا|السلام|ونش|سحب|طلب|طلباتي|حالة|بطارية|إطار|وقود|إيصال/i;
 
 const EXTERNAL_SEARCH_BLOCK_REGEX =
   /google|bing|internet|web\s*search|browse|wikipedia|weather|news|stock|crypto|bitcoin|recipe|movie|music|sport|football|politics|chatgpt|openai|translate|طقس|أخبار|انترنت|الإنترنت|جوجل|ويكيبيديا|أسهم|رياضة|مباراة|طبخ/i;
@@ -141,8 +141,19 @@ export function SealedParkingAgent({
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
+  const [towingOrders, setTowingOrders] = useState<any[]>([]);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open || !driverId) return;
+    fetch(`/api/towing/requests?driverId=${encodeURIComponent(driverId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.requests)) setTowingOrders(json.requests);
+      })
+      .catch(() => {});
+  }, [open, driverId]);
 
   useEffect(() => {
     if (defaultPlate && !selectedPlate) {
@@ -254,8 +265,8 @@ export function SealedParkingAgent({
         kind: 'welcome',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: isAr
-          ? 'أهلاً بك في مساعد سعيد الذكي المدمج. أعمل بالكامل داخل التطبيق دون اتصال خارجي بالإنترنت، بصلاحية الموقع الجغرافي فقط لحساب أقرب المناطق والمواقف الشاغرة وتجهيز رابط دفع آمن وفوري.'
-          : 'Welcome to the Sealed In-App Parking AI. I run 100% locally inside your app with zero external internet links — using location-only permission to detect nearby parking areas, link your vehicle & bay details, and prepare an instant checkout link.',
+          ? 'أهلاً بك في SaaedAI. أعمل محلياً بالكامل داخل النظام (0 توكن إنترنت) — أكتشف موقعك GPS لأقترح أقرب المواقف الشاغرة، وأعرض لك حالة تذاكر المواقف وطلبات السحب فوراً.'
+          : 'Welcome to SaaedAI! I run 100% locally inside the system (0 internet tokens) — I detect your GPS location to suggest the nearest available parking and give you instant status on your parking tickets and towing requests.',
         candidates: initialCandidates,
       },
     ]);
@@ -492,6 +503,97 @@ export function SealedParkingAgent({
       }
     }
 
+    // Local System Status: Parking Tickets / Active Sessions
+    const isTicketQuery =
+      /\b(ticket|tickets|receipt|session|sessions|valid|active|expir)\b|تذكرة|تذاكر|إيصال|جلسة|سارية|منتهية/.test(lower);
+    if (isTicketQuery && !lower.includes('book') && !lower.includes('احجز')) {
+      const receipts = (Array.isArray(data.receipts) ? data.receipts : []).filter(
+        (r) => r.kind === 'parking_booking' || r.kind === 'parking_extension'
+      );
+      const getEndMs = (r: DriverReceipt) => {
+        const startMs = new Date(r.startsAt || r.createdAt).getTime();
+        const durMs = (r.durationMinutes || 60) * 60_000;
+        return startMs + durMs;
+      };
+      const getZoneLabel = (zoneId: string | null) =>
+        data.zones.find((z) => z.id === zoneId)?.name || zoneId || '—';
+      const activeReceipts = receipts.filter((r) => !r.refunded && getEndMs(r) > Date.now());
+      if (activeReceipts.length > 0) {
+        const summary = activeReceipts
+          .slice(0, 3)
+          .map((r) => {
+            const minsLeft = Math.max(1, Math.round((getEndMs(r) - Date.now()) / 60000));
+            return isAr
+              ? `• ${r.plate || '—'} — ${getZoneLabel(r.zoneId)} (${r.spaceId || 'AUTO'}) · متبقي ${minsLeft} د · ${r.referenceCode}`
+              : `• ${r.plate || '—'} — ${getZoneLabel(r.zoneId)} (${r.spaceId || 'AUTO'}) · ${minsLeft}m left · ${r.referenceCode}`;
+          })
+          .join('\n');
+        pushUserAndAgent(
+          q,
+          'text',
+          isAr ? `لديك ${activeReceipts.length} تذكرة مواقف سارية الآن:\n${summary}` : `You have ${activeReceipts.length} active parking ticket(s):\n${summary}`
+        );
+      } else if (receipts.length > 0) {
+        const latest = receipts[0];
+        pushUserAndAgent(
+          q,
+          'text',
+          isAr
+            ? `لا توجد تذاكر سارية حالياً. آخر تذكرة: ${latest.plate || '—'} في ${getZoneLabel(latest.zoneId)} (${latest.referenceCode}).`
+            : `No active parking tickets right now. Latest ticket: ${latest.plate || '—'} at ${getZoneLabel(latest.zoneId)} (${latest.referenceCode}).`
+        );
+      } else {
+        pushUserAndAgent(
+          q,
+          'text',
+          isAr
+            ? 'لا توجد لديك أي تذاكر مواقف مسجلة حالياً. هل ترغب في حجز أقرب موقف؟'
+            : 'You have no parking tickets on record yet. Would you like me to find the nearest open bay?'
+        );
+      }
+      return;
+    }
+
+    // Local System Status: Towing & Roadside Requests
+    const isTowingQuery =
+      /\b(tow|towing|truck|roadside|recovery|request|requests|order|battery|tire|fuel|lockout)\b|ونش|سحب|طلب|طلباتي|بطارية|إطار|وقود/.test(lower);
+    if (isTowingQuery) {
+      if (towingOrders.length === 0) {
+        pushUserAndAgent(
+          q,
+          'text',
+          isAr
+            ? 'لا توجد لديك أي طلبات سحب أو دعم طريق حالياً. يمكنك تقديم طلب من قائمة «طلباتي» أو خدمة سحب المركبات.'
+            : 'You have no active or past towing requests right now. You can submit one from Roadside / Towing Services.'
+        );
+      } else {
+        const activeTow = towingOrders.find((r) => !['closed', 'rejected'].includes(r.status));
+        const target = activeTow || towingOrders[0];
+        const stageText =
+          target.status === 'submitted'
+            ? isAr ? '1/6 تقديم · بانتظار الاعتماد' : '1/6 Submitted · Awaiting Approval'
+            : target.status === 'approved'
+              ? isAr ? '2/6 معتمد · جاري تعيين الونش' : '2/6 Approved · Assigning Truck'
+              : target.status === 'assigned'
+                ? isAr ? `3/6 تم الإسناد · الوصول خلال ${target.etaMin ?? 12} د` : `3/6 Assigned · ETA ${target.etaMin ?? 12}m`
+                : target.status === 'arrived'
+                  ? isAr ? '4/6 وصلت مركبة الونش' : '4/6 Truck Arrived'
+                  : target.status === 'in_action'
+                    ? isAr ? '5/6 جاري تنفيذ الخدمة' : '5/6 Service In Action'
+                    : target.status === 'closed'
+                      ? isAr ? '6/6 مغلق ومكتمل ✓' : '6/6 Closed & Completed ✓'
+                      : isAr ? 'مرفوض' : 'Declined';
+        pushUserAndAgent(
+          q,
+          'text',
+          isAr
+            ? `حالة طلب السحب ${target.id} (${target.plate}):\n• المرحلة: ${stageText}\n• الخدمة: ${target.serviceLabelAr}\n• الموقع: ${target.pickupAddress}${target.assignedTruckId ? `\n• الونش: ${target.assignedTruckId} (${target.assignedDriverName || ''})` : ''}`
+            : `Towing Request ${target.id} (${target.plate}):\n• Stage: ${stageText}\n• Service: ${target.serviceLabel}\n• Location: ${target.pickupAddress}${target.assignedTruckId ? `\n• Unit: ${target.assignedTruckId} (${target.assignedDriverName || ''})` : ''}`
+        );
+      }
+      return;
+    }
+
     if (lower.includes('detect') || lower.includes('near') || lower.includes('gps') || lower.includes('location') || lower.includes('موقعي') || lower.includes('أقرب') || lower.includes('قريب')) {
       handleDetectGps();
       return;
@@ -682,14 +784,14 @@ export function SealedParkingAgent({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                        {isAr ? 'مساعد المواقف الآمن (محلي)' : 'Sealed AI Parking Concierge'}
+                        {isAr ? 'ساعد الذكي (SaaedAI)' : 'SaaedAI'}
                       </h2>
                       <Lock className="w-3.5 h-3.5 text-[#4A9F72] shrink-0" />
                     </div>
                     <div className="text-[11px] text-[#3B8B61] dark:text-emerald-400 font-medium truncate">
                       {isAr
-                        ? 'مدمج بدون إنترنت خارجي · صلاحية الموقع فقط'
-                        : 'Offline On-Device Engine · Location-Only Permission'}
+                        ? '0 توكن إنترنت · موقعك وبيانات النظام فقط'
+                        : '0 Internet Tokens · Local GPS & System Data'}
                     </div>
                   </div>
                 </div>
@@ -1126,9 +1228,10 @@ export function SealedParkingAgent({
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {[
                   { label: isAr ? 'أقرب موقف لي' : 'Nearest to me', query: isAr ? 'أقرب موقف لي' : 'Nearest parking to me' },
-                  { label: isAr ? 'احجز أقرب موقف' : 'Book Nearest Now', query: isAr ? 'احجز أقرب موقف الآن' : 'Book nearest parking now' },
-                  { label: isAr ? 'شحن كهربائي EV' : 'EV Chargers', query: isAr ? 'موقف شحن كهربائي EV' : 'Find EV charger bay' },
-                  { label: isAr ? 'أرخص تعرفة' : 'Lowest Rate', query: isAr ? 'أرخص موقف' : 'Cheapest parking area' },
+                  { label: isAr ? 'حالة تذاكري' : 'My Tickets', query: isAr ? 'حالة تذاكري' : 'What is my parking ticket status?' },
+                  { label: isAr ? 'حالة طلب السحب' : 'Towing Status', query: isAr ? 'حالة طلب السحب' : 'What is my towing request status?' },
+                  { label: isAr ? 'احجز أقرب موقف' : 'Book Nearest', query: isAr ? 'احجز أقرب موقف الآن' : 'Book nearest parking now' },
+                  { label: isAr ? 'شحن EV' : 'EV Chargers', query: isAr ? 'موقف شحن كهربائي EV' : 'Find EV charger bay' },
                 ].map((chip) => (
                   <button
                     key={chip.label}

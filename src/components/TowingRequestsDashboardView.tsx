@@ -227,15 +227,10 @@ export function TowingRequestsDashboardView({
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Icon3DTowingTruck className="w-11 h-11 shrink-0 drop-shadow-sm" />
-          <div>
-            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
-              {pickLang(lang, { en: '6-STAGE SUPPORT & TOWING TRACKER', ar: 'متابعة طلبات السحب والدعم (6 مراحل)' })}
-            </div>
-            <h2 className="text-base sm:text-lg font-extrabold text-[#0F2942] dark:text-white">
-              {pickLang(lang, { en: 'Towing & Roadside Requests Grid', ar: 'شبكة طلبات السحب والمساعدة على الطريق' })}
-            </h2>
-          </div>
+          <Icon3DTowingTruck className="w-10 h-10 shrink-0 drop-shadow-sm" />
+          <h2 className="text-base sm:text-lg font-extrabold text-[#0F2942] dark:text-white">
+            {pickLang(lang, { en: 'Towing Requests', ar: 'طلبات السحب والونش' })}
+          </h2>
         </div>
         <div className="flex items-center gap-2">
           <button

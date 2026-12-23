@@ -272,20 +272,15 @@ export function PatrolAnprIntegrationView({
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0F2942] via-[#0054A6] to-[#0284C7] text-white flex items-center justify-center shadow-sm">
-            <Car className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0F2942] via-[#0054A6] to-[#0284C7] text-white flex items-center justify-center shadow-sm">
+            <Car className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
-              {pickLang(lang, { en: 'MOBILE ANPR PATROL CAR INTEGRATION', ar: 'ربط دوريات المسح الذكي وكاميرات ANPR' })}
-            </div>
-            <h2 className="text-base sm:text-lg font-extrabold text-[#0F2942] dark:text-white">
-              {pickLang(lang, {
-                en: 'Auto-Capture Slot Photos, Plate OCR & QR Pass Scanner',
-                ar: 'التصوير التلقائي للمواقف، قراءة اللوحات ومسح رموز QR أثناء الدورية',
-              })}
-            </h2>
-          </div>
+          <h2 className="text-base sm:text-lg font-extrabold text-[#0F2942] dark:text-white">
+            {pickLang(lang, {
+              en: 'Patrol ANPR + QR Scanner',
+              ar: 'دورية المسح الذكي ANPR + QR',
+            })}
+          </h2>
         </div>
         <div className="flex items-center gap-1.5">
           <button

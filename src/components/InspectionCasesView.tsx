@@ -2152,6 +2152,22 @@ export function InspectionCasesView({
                           </span>
                         </div>
 
+                        <div className="flex items-center gap-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                          <Clock className="w-3 h-3 text-[#0054A6] dark:text-sky-400 shrink-0" />
+                          <span className="truncate">
+                            {new Date(item.decisionAt || item.initialObservation.timestamp).toLocaleString(
+                              lang === 'ar' ? 'ar-AE' : 'en-GB',
+                              {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              }
+                            )}
+                          </span>
+                        </div>
+
                         <div className="flex items-center justify-between gap-1.5">
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold truncate ${
@@ -2373,7 +2389,7 @@ export function InspectionCasesView({
                 alt: isAr ? 'روبوت التفتيش الذكي' : 'Autonomous Patrol Robot',
               },
               patrols: {
-                src: '/assets/icons/dispatch-patrol-3d.png?v=2',
+                src: '/assets/icons/dispatch-patrol-3d.png?v=3',
                 alt: isAr ? 'دورية المسح الذكي' : 'Smart ANPR Patrol SUV',
               },
               drone: {

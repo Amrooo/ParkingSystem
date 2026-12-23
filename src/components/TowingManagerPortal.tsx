@@ -91,6 +91,15 @@ interface TowingRequestRecord {
   updatedAt: string;
 }
 
+interface TowingParkingArea {
+  id: string;
+  code: string;
+  name: string;
+  nameAr?: string;
+  lat: number;
+  lng: number;
+}
+
 const SIX_STAGES: Array<{ key: TowingStage; en: string; ar: string }> = [
   { key: 'submitted', en: 'Submitted', ar: 'تقديم' },
   { key: 'approved', en: 'Approved', ar: 'اعتماد' },
@@ -122,6 +131,17 @@ function playIncomingChime() {
   } catch {
     // ignore
   }
+}
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function formatRelativeTime(iso: string, isAr: boolean): string {
@@ -159,6 +179,8 @@ export function TowingManagerPortal({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [requests, setRequests] = useState<TowingRequestRecord[]>([]);
   const [fleet, setFleet] = useState<TowingFleetUnit[]>([]);
+  const [parkingAreas, setParkingAreas] = useState<TowingParkingArea[]>([]);
+  const [selectedAreaId, setSelectedAreaId] = useState<string>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [filterTab, setFilterTab] = useState<'all' | 'pending' | 'active' | 'done' | 'fleet'>('all');
@@ -201,10 +223,24 @@ export function TowingManagerPortal({
 
   const loadQueue = useCallback(async () => {
     try {
-      const res = await authFetch('/api/towing/requests');
+      const [res, hubRes] = await Promise.all([
+        authFetch('/api/towing/requests'),
+        authFetch('/api/hub/state').catch(() => null),
+      ]);
       const data = await res.json();
       const nextReqs: TowingRequestRecord[] = Array.isArray(data?.requests) ? data.requests : [];
       const nextFleet: TowingFleetUnit[] = Array.isArray(data?.fleet) ? data.fleet : [];
+
+      if (hubRes && hubRes.ok) {
+        try {
+          const hubData = await hubRes.json();
+          if (Array.isArray(hubData?.parkingAreas)) {
+            setParkingAreas(hubData.parkingAreas);
+          }
+        } catch {
+          // ignore
+        }
+      }
 
       const currentSubmitted = new Set(nextReqs.filter((r) => r.status === 'submitted').map((r) => r.id));
       if (initialLoadedRef.current) {
@@ -284,20 +320,45 @@ export function TowingManagerPortal({
     setActionSummary(selectedReq.actionSummary || '');
   }, [selectedReq?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const selectedArea = useMemo(
+    () => (selectedAreaId === 'ALL' ? null : parkingAreas.find((a) => a.id === selectedAreaId) || null),
+    [parkingAreas, selectedAreaId]
+  );
+
+  const areaScopedRequests = useMemo(() => {
+    if (!selectedArea) return requests;
+    const areaTokens = [selectedArea.code, selectedArea.name, selectedArea.nameAr]
+      .filter(Boolean)
+      .map((t) => String(t).toLowerCase());
+    return requests.filter((r) => {
+      const addr = `${r.pickupAddress || ''} ${r.dropoffAddress || ''}`.toLowerCase();
+      if (areaTokens.some((tok) => tok.length >= 2 && addr.includes(tok))) return true;
+      if (
+        Number.isFinite(r.pickupLat) &&
+        Number.isFinite(r.pickupLng) &&
+        Number.isFinite(selectedArea.lat) &&
+        Number.isFinite(selectedArea.lng)
+      ) {
+        return haversineMeters(r.pickupLat, r.pickupLng, selectedArea.lat, selectedArea.lng) <= 3500;
+      }
+      return false;
+    });
+  }, [requests, selectedArea]);
+
   const kpis = useMemo(() => {
-    const pending = requests.filter((r) => r.status === 'submitted' || r.status === 'approved').length;
-    const active = requests.filter((r) => ['assigned', 'arrived', 'in_action'].includes(r.status)).length;
-    const closed = requests.filter((r) => r.status === 'closed').length;
+    const pending = areaScopedRequests.filter((r) => r.status === 'submitted' || r.status === 'approved').length;
+    const active = areaScopedRequests.filter((r) => ['assigned', 'arrived', 'in_action'].includes(r.status)).length;
+    const closed = areaScopedRequests.filter((r) => r.status === 'closed').length;
     const availableFleet = fleet.filter((f) => f.status === 'available').length;
-    const revenueAed = requests
+    const revenueAed = areaScopedRequests
       .filter((r) => r.status !== 'rejected')
       .reduce((acc, r) => acc + (Number(r.totalAed) || 0), 0);
     return { pending, active, closed, availableFleet, totalFleet: fleet.length || 3, revenueAed };
-  }, [requests, fleet]);
+  }, [areaScopedRequests, fleet]);
 
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return requests.filter((r) => {
+    return areaScopedRequests.filter((r) => {
       if (requesterFilter !== 'all' && r.requesterType !== requesterFilter) return false;
       if (filterTab === 'pending' && r.status !== 'submitted' && r.status !== 'approved') return false;
       if (filterTab === 'active' && !['assigned', 'arrived', 'in_action'].includes(r.status)) return false;
@@ -311,7 +372,7 @@ export function TowingManagerPortal({
         r.serviceLabel.toLowerCase().includes(q)
       );
     });
-  }, [requests, filterTab, requesterFilter, searchQuery]);
+  }, [areaScopedRequests, filterTab, requesterFilter, searchQuery]);
 
   // Initialize Google Maps Dispatch Board
   useEffect(() => {
@@ -371,7 +432,7 @@ export function TowingManagerPortal({
         };color:#fff;font-size:10px;font-weight:900;white-space:nowrap;border:2px solid ${
           isChosen ? '#FDE047' : '#fff'
         };box-shadow:0 6px 16px rgba(15,41,66,0.42);">
-          <svg width="20" height="20" viewBox="0 0 64 64" fill="none"><rect x="6" y="34" width="32" height="9" rx="3" fill="#FBBF24"/><path d="M36 21C36 18.8 37.8 17 40 17H49.5C51.5 17 53.3 18.2 54.1 20L58.5 30V43H36V21Z" fill="#38BDF8"/><path d="M41 21H49L53.5 29H41V21Z" fill="#E0F2FE"/><path d="M34 35L19 16L13 19" stroke="#FDE68A" stroke-width="4.5" stroke-linecap="round"/><circle cx="18" cy="47" r="6.5" fill="#0F172A"/><circle cx="18" cy="47" r="3" fill="#E2E8F0"/><circle cx="47" cy="47" r="6.5" fill="#0F172A"/><circle cx="47" cy="47" r="3" fill="#E2E8F0"/></svg>
+          <img src="/assets/icons/dispatch-towing-3d.png?v=1" alt="Tow Truck" style="width:22px;height:22px;border-radius:999px;background:#fff;object-fit:contain;padding:1px;" />
           <span>${truck.id}</span>
         </div>`,
         iconSize: [86, 28],
@@ -423,6 +484,26 @@ export function TowingManagerPortal({
         });
       });
 
+    if (selectedArea && Number.isFinite(selectedArea.lat) && Number.isFinite(selectedArea.lng)) {
+      L.circle([selectedArea.lat, selectedArea.lng], {
+        radius: 260,
+        color: '#0054A6',
+        weight: 2,
+        dashArray: '6, 6',
+        fillColor: '#0054A6',
+        fillOpacity: 0.08,
+      }).addTo(overlays);
+      const areaIcon = L.divIcon({
+        className: 'towing-area-pin',
+        html: `<div style="padding:3px 9px;border-radius:999px;background:#0F2942;color:#fff;font-size:10px;font-weight:800;white-space:nowrap;border:2px solid #38BDF8;box-shadow:0 4px 12px rgba(15,41,66,0.35);">
+          ${selectedArea.code} · ${isAr && selectedArea.nameAr ? selectedArea.nameAr : selectedArea.name}
+        </div>`,
+        iconSize: [140, 26],
+        iconAnchor: [70, 13],
+      });
+      L.marker([selectedArea.lat, selectedArea.lng], { icon: areaIcon, interactive: false }).addTo(overlays);
+    }
+
     if (selectedReq) {
       const truckForLine =
         fleet.find((f) => f.id === (selectedReq.assignedTruckId || selectedTruckId)) || fleet[0];
@@ -440,9 +521,22 @@ export function TowingManagerPortal({
           }
         ).addTo(overlays);
       }
-      map.setView([selectedReq.pickupLat, selectedReq.pickupLng], 15, { animate: true });
+      if (!selectedArea) {
+        map.setView([selectedReq.pickupLat, selectedReq.pickupLng], 15, { animate: true });
+      }
     }
-  }, [requests, fleet, selectedReq, selectedTruckId]);
+  }, [requests, fleet, selectedReq, selectedTruckId, selectedArea, isAr]);
+
+  // Fly map to selected parking area immediately when switched via dropdown
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (selectedArea && Number.isFinite(selectedArea.lat) && Number.isFinite(selectedArea.lng)) {
+      map.setView([selectedArea.lat, selectedArea.lng], 15, { animate: true });
+    } else if (selectedAreaId === 'ALL' && requests.length > 0) {
+      map.setView([24.4945, 54.3695], 13, { animate: true });
+    }
+  }, [selectedAreaId, selectedArea]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleApproveOnly = async () => {
     if (!selectedReq) return;
@@ -549,34 +643,138 @@ export function TowingManagerPortal({
     }
   };
 
+  const stageAccent = (status: TowingStage) => {
+    switch (status) {
+      case 'submitted':
+        return { border: 'border-s-amber-500', dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-300', bar: 'bg-amber-500' };
+      case 'approved':
+        return { border: 'border-s-orange-500', dot: 'bg-orange-500', text: 'text-orange-700 dark:text-orange-300', bar: 'bg-orange-500' };
+      case 'assigned':
+        return { border: 'border-s-[#0054A6]', dot: 'bg-[#0054A6]', text: 'text-[#0054A6] dark:text-sky-300', bar: 'bg-[#0054A6]' };
+      case 'arrived':
+        return { border: 'border-s-teal-600', dot: 'bg-teal-600', text: 'text-teal-700 dark:text-teal-300', bar: 'bg-teal-600' };
+      case 'in_action':
+        return { border: 'border-s-violet-600', dot: 'bg-violet-600', text: 'text-violet-700 dark:text-violet-300', bar: 'bg-violet-600' };
+      case 'closed':
+        return { border: 'border-s-emerald-600', dot: 'bg-emerald-600', text: 'text-emerald-700 dark:text-emerald-300', bar: 'bg-emerald-600' };
+      default:
+        return { border: 'border-s-rose-600', dot: 'bg-rose-600', text: 'text-rose-700 dark:text-rose-300', bar: 'bg-rose-600' };
+    }
+  };
+
+  const formatUaeTime = (iso?: string | null) => {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleTimeString(isAr ? 'ar-AE' : 'en-GB', {
+        timeZone: 'Asia/Dubai',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  };
+
+  const formatUaeDateTime = (iso?: string | null) => {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleString(isAr ? 'ar-AE' : 'en-GB', {
+        timeZone: 'Asia/Dubai',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  };
+
+  const getStageTimestamp = (reqItem: TowingRequestRecord, key: TowingStage): string => {
+    switch (key) {
+      case 'submitted':
+        return formatUaeTime(reqItem.createdAt);
+      case 'approved':
+        return formatUaeTime(reqItem.approvedAt);
+      case 'assigned':
+        return formatUaeTime(reqItem.dispatchedAt);
+      case 'arrived':
+        return formatUaeTime(reqItem.arrivedAt);
+      case 'in_action':
+        return formatUaeTime(reqItem.actionStartedAt);
+      case 'closed':
+        return formatUaeTime(reqItem.completedAt);
+      default:
+        return '';
+    }
+  };
+
   const renderSixStageStepper = (reqItem: TowingRequestRecord) => {
-    const currentIdx = SIX_STAGES.findIndex((s) => s.key === reqItem.status);
+    const currentIdx = reqItem.status === 'rejected' ? -1 : SIX_STAGES.findIndex((s) => s.key === reqItem.status);
+    const progressPct = currentIdx <= 0 ? 0 : Math.min(100, (currentIdx / (SIX_STAGES.length - 1)) * 100);
     return (
-      <div className="grid grid-cols-6 gap-1.5">
-        {SIX_STAGES.map((st, idx) => {
-          const done = currentIdx >= idx && reqItem.status !== 'rejected';
-          const active = currentIdx === idx && reqItem.status !== 'rejected';
-          return (
+      <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/70 px-3 pt-4 pb-3">
+        <div className="relative">
+          {/* Background track */}
+          <div className="absolute top-3.5 inset-x-[8.33%] h-1 rounded-full bg-slate-200 dark:bg-slate-700" />
+          {/* Animated filled track */}
+          {reqItem.status !== 'rejected' && (
             <motion.div
-              key={st.key}
-              layout
-              initial={{ opacity: 0.7, scale: 0.96 }}
-              animate={{ opacity: 1, scale: active ? 1.03 : 1 }}
-              transition={{ duration: 0.25 }}
-              className={`px-1.5 py-2 rounded-xl text-center border text-[10px] font-extrabold transition-colors ${
-                active
-                  ? 'bg-gradient-to-r from-[#0054A6] to-[#0284C7] text-white border-[#0054A6] shadow-md shadow-[#0054A6]/25'
-                  : done
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                    : 'bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-slate-200 dark:border-slate-700'
-              }`}
-            >
-              <div className="truncate">
-                {idx + 1}. {isAr ? st.ar : st.en}
-              </div>
-            </motion.div>
-          );
-        })}
+              initial={{ width: 0 }}
+              animate={{ width: `calc(${progressPct}% * 0.8334)` }}
+              transition={{ duration: 0.45, ease: 'easeOut' }}
+              className="absolute top-3.5 start-[8.33%] h-1 rounded-full bg-gradient-to-r from-emerald-500 via-[#0054A6] to-[#0284C7]"
+            />
+          )}
+          <div className="relative grid grid-cols-6 gap-1">
+            {SIX_STAGES.map((st, idx) => {
+              const completed = currentIdx > idx;
+              const active = currentIdx === idx;
+              const ts = getStageTimestamp(reqItem, st.key);
+              return (
+                <div key={st.key} className="flex flex-col items-center text-center">
+                  <motion.div
+                    initial={{ scale: 0.9 }}
+                    animate={{ scale: active ? 1.12 : 1 }}
+                    transition={{ duration: 0.25 }}
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[10.5px] font-black border-2 transition-colors ${
+                      active
+                        ? 'bg-[#0054A6] border-sky-200 dark:border-sky-800 text-white shadow-md shadow-[#0054A6]/35 ring-4 ring-[#0054A6]/15'
+                        : completed
+                          ? 'bg-emerald-500 border-emerald-200 dark:border-emerald-800 text-white shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-400'
+                    }`}
+                  >
+                    {completed ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
+                  </motion.div>
+                  <div
+                    className={`mt-1.5 text-[10px] font-extrabold leading-tight ${
+                      active
+                        ? 'text-[#0054A6] dark:text-sky-300'
+                        : completed
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  >
+                    {isAr ? st.ar : st.en}
+                  </div>
+                  <div className="mt-0.5 text-[9px] font-mono text-slate-400 tabular-nums h-3">
+                    {ts || ''}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        {reqItem.status === 'rejected' && (
+          <div className="mt-2.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+            <XCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {pickLang(lang, { en: 'Request Declined', ar: 'تم رفض الطلب' })}
+              {reqItem.rejectionReason ? ` — ${reqItem.rejectionReason}` : ''}
+            </span>
+          </div>
+        )}
       </div>
     );
   };
@@ -584,11 +782,11 @@ export function TowingManagerPortal({
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-screen bg-[#EEF4FA] dark:bg-[#070B13] text-slate-900 dark:text-slate-100 flex flex-col"
+      className="min-h-screen lg:h-dvh lg:overflow-hidden bg-[#EEF4FA] dark:bg-[#070B13] text-slate-900 dark:text-slate-100 flex flex-col"
     >
       {/* Unified Ecosystem Theme Header with Centered SAAED Logo */}
-      <header className="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 shadow-xs">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 grid grid-cols-3 items-center gap-3">
+      <header className="sticky top-0 z-40 shrink-0 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 shadow-xs">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 grid grid-cols-3 items-center gap-3">
           {/* Left: Role Title + Live Sync */}
           <div className="flex items-center gap-2.5 min-w-0">
             <Icon3DTowingTruck className="w-10 h-10 shrink-0 drop-shadow-sm" />
@@ -696,13 +894,13 @@ export function TowingManagerPortal({
         )}
       </AnimatePresence>
 
-      {/* Main Workspace */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+      {/* Main Workspace (No page scroll on desktop so action buttons stay visible) */}
+      <main className="flex-1 min-h-0 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-2.5 flex flex-col gap-2.5 lg:overflow-hidden">
         {/* Permissions Scope Banner */}
         <motion.section
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3"
+          className="shrink-0 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-3.5 py-2 shadow-xs flex flex-wrap items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -723,7 +921,55 @@ export function TowingManagerPortal({
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+          <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-bold">
+            {/* Parking Area Switcher Dropdown */}
+            <div className="relative flex items-center min-w-[210px] max-w-[300px]">
+              <MapPin className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400 pointer-events-none absolute start-3" />
+              <select
+                aria-label={pickLang(lang, { en: 'Parking Area', ar: 'منطقة المواقف' })}
+                value={selectedAreaId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedAreaId(nextId);
+                  if (nextId !== 'ALL') {
+                    const area = parkingAreas.find((a) => a.id === nextId);
+                    if (area) {
+                      showToast(
+                        'ok',
+                        pickLang(lang, {
+                          en: `Switched to ${area.code} — ${area.name}`,
+                          ar: `تم التبديل إلى ${area.code} — ${area.nameAr || area.name}`,
+                        })
+                      );
+                    }
+                  }
+                }}
+                className="w-full h-9 appearance-none ps-8 pe-8 rounded-xl border border-[#0054A6]/35 dark:border-sky-500/40 bg-sky-50/70 dark:bg-slate-800 hover:border-[#0054A6] focus:border-[#0054A6] text-xs font-extrabold text-[#0F2942] dark:text-white cursor-pointer outline-none truncate"
+              >
+                <option value="ALL">
+                  {pickLang(lang, {
+                    en: `All Parking Areas (${requests.length})`,
+                    ar: `جميع مناطق المواقف (${requests.length})`,
+                  })}
+                </option>
+                {parkingAreas.map((area) => (
+                  <option key={area.id} value={area.id}>
+                    {area.code} — {isAr && area.nameAr ? area.nameAr : area.name}
+                  </option>
+                ))}
+              </select>
+              <svg
+                className="pointer-events-none absolute end-2.5 w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </div>
             {[
               { en: 'Public & Ops Support Orders', ar: 'طلبات الجمهور والعمليات' },
               { en: 'Approve & Assign Trucks', ar: 'اعتماد وإسناد الونش' },
@@ -744,8 +990,8 @@ export function TowingManagerPortal({
           </div>
         </motion.section>
 
-        {/* Animated KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Animated KPI Cards (Compact) */}
+        <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           {[
             {
               tab: 'pending' as const,
@@ -793,7 +1039,7 @@ export function TowingManagerPortal({
                 whileHover={{ y: -2 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={() => setFilterTab(card.tab)}
-                className={`text-start p-4 rounded-2xl border transition-all cursor-pointer ${
+                className={`text-start px-3.5 py-2.5 rounded-2xl border transition-all cursor-pointer ${
                   card.urgent
                     ? 'bg-gradient-to-br from-amber-500 to-orange-600 text-white border-amber-400 shadow-lg shadow-amber-500/20'
                     : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-[#0054A6] shadow-xs'
@@ -816,14 +1062,14 @@ export function TowingManagerPortal({
           })}
         </div>
 
-        {/* Split-Screen Dispatch Console */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Split-Screen Dispatch Console (Fills remaining height with NO outer scroll) */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
           {/* LEFT: Incoming Requests Queue / Fleet */}
-          <section className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col max-h-[calc(100vh-260px)] min-h-[540px]">
+          <section className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col min-h-[420px] lg:min-h-0 lg:h-full">
             <div className="p-3.5 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5 shrink-0">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 {[
-                  { id: 'all' as const, en: `All (${requests.length})`, ar: `الكل (${requests.length})` },
+                  { id: 'all' as const, en: `All (${areaScopedRequests.length})`, ar: `الكل (${areaScopedRequests.length})` },
                   { id: 'pending' as const, en: `Pending (${kpis.pending})`, ar: `بانتظار الاعتماد (${kpis.pending})` },
                   { id: 'active' as const, en: `Active (${kpis.active})`, ar: `نشط (${kpis.active})` },
                   { id: 'done' as const, en: 'Closed', ar: 'مغلق' },
@@ -936,7 +1182,9 @@ export function TowingManagerPortal({
                 <AnimatePresence initial={false}>
                   {filteredRequests.map((r) => {
                     const badge = statusBadge(r.status);
+                    const accent = stageAccent(r.status);
                     const active = r.id === selectedReq?.id;
+                    const stepIdx = r.status === 'rejected' ? -1 : SIX_STAGES.findIndex((s) => s.key === r.status);
                     return (
                       <motion.div
                         key={r.id}
@@ -945,67 +1193,169 @@ export function TowingManagerPortal({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96 }}
                         onClick={() => setSelectedId(r.id)}
-                        className={`p-3.5 rounded-2xl border transition-all cursor-pointer space-y-2 ${
+                        className={`group rounded-2xl border border-s-4 ${accent.border} transition-all cursor-pointer overflow-hidden ${
                           active
-                            ? 'bg-sky-50/90 dark:bg-sky-950/30 border-[#0054A6] ring-2 ring-[#0054A6]/20 shadow-sm'
-                            : r.status === 'submitted'
-                              ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-300/80 dark:border-amber-800 hover:border-amber-500'
-                              : 'bg-slate-50/60 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
+                            ? 'bg-sky-50/70 dark:bg-sky-950/30 border-[#0054A6]/50 ring-2 ring-[#0054A6]/15 shadow-md'
+                            : 'bg-white dark:bg-slate-900/90 border-slate-200/80 dark:border-slate-800 hover:border-[#0054A6]/40 hover:shadow-sm'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono text-[11px] font-black">{r.id}</span>
-                            <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-[10.5px] font-extrabold">
-                              {r.plate}
-                            </span>
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${
-                                r.requesterType === 'operations'
-                                  ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
-                                  : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
-                              }`}
-                            >
-                              {r.requesterType === 'operations'
-                                ? isAr ? 'العمليات' : 'Operations'
-                                : isAr ? 'الجمهور' : 'Public'}
+                        <div className="p-3.5 space-y-2.5">
+                          {/* Row 1: ID, Plate, Source & Stage Pill */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                              <span className="font-mono text-[10.5px] font-black text-slate-700 dark:text-slate-200">
+                                {r.id}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-[#0F2942] dark:bg-slate-800 text-white font-mono text-[10.5px] font-extrabold tracking-wide shadow-2xs">
+                                {r.plate}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold ${
+                                  r.requesterType === 'operations'
+                                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800'
+                                    : 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800'
+                                }`}
+                              >
+                                {r.requesterType === 'operations'
+                                  ? isAr ? 'العمليات' : 'Ops'
+                                  : isAr ? 'الجمهور' : 'Public'}
+                              </span>
+                            </div>
+                            <span className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shadow-2xs ${badge.cls}`}>
+                              {isAr ? badge.ar : badge.en}
                             </span>
                           </div>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${badge.cls}`}>
-                            {isAr ? badge.ar : badge.en}
-                          </span>
-                        </div>
 
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="text-xs font-extrabold truncate">
-                            {isAr ? r.serviceLabelAr : r.serviceLabel}
+                          {/* Row 2: Service Icon + Name + Amount */}
+                          <div className="flex items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center shrink-0">
+                                {r.serviceKey === 'towing' ? (
+                                  <Icon3DTowingTruck className="w-6 h-6" />
+                                ) : (
+                                  <Wrench className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-extrabold text-[#0F2942] dark:text-white truncate">
+                                  {isAr ? r.serviceLabelAr : r.serviceLabel}
+                                </div>
+                                <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+                                  <User className="w-3 h-3 shrink-0" />
+                                  <span className="truncate">{r.customerName}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-end shrink-0">
+                              <div className="font-mono text-xs font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                {r.totalAed > 0 ? `AED ${r.totalAed.toFixed(2)}` : isAr ? 'أمر عمليات' : 'Ops Order'}
+                              </div>
+                              {r.totalAed > 0 && (
+                                <div className="text-[9.5px] font-bold text-slate-400 truncate max-w-[100px]">
+                                  {r.paymentMethod}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <span className="shrink-0 font-mono text-[11px] font-extrabold text-emerald-700 dark:text-emerald-400">
-                            {r.totalAed > 0 ? `AED ${r.totalAed.toFixed(2)}` : isAr ? 'طلب عمليات' : 'Ops Order'}
-                          </span>
-                        </div>
 
-                        <div className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1 truncate">
-                          <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                          <span className="truncate">{r.pickupAddress}</span>
-                        </div>
+                          {/* Row 3: Compact 6-Stage Mini Stepper */}
+                          {r.status !== 'rejected' ? (
+                            <div className="space-y-1">
+                              <div className="grid grid-cols-6 gap-1">
+                                {SIX_STAGES.map((st, idx) => {
+                                  const done = stepIdx > idx;
+                                  const current = stepIdx === idx;
+                                  return (
+                                    <div key={st.key} className="space-y-1">
+                                      <div
+                                        className={`h-1.5 rounded-full transition-all ${
+                                          current
+                                            ? `${accent.bar} animate-pulse`
+                                            : done
+                                              ? 'bg-emerald-500'
+                                              : 'bg-slate-200 dark:bg-slate-700'
+                                        }`}
+                                      />
+                                      <div
+                                        className={`text-[8.5px] font-extrabold text-center truncate ${
+                                          current
+                                            ? accent.text
+                                            : done
+                                              ? 'text-emerald-600 dark:text-emerald-400'
+                                              : 'text-slate-400 dark:text-slate-500'
+                                        }`}
+                                      >
+                                        {isAr ? st.ar : st.en}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-[10px] font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                              <XCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">
+                                {r.rejectionReason || (isAr ? 'مرفوض من مدير السحب' : 'Declined by Towing Manager')}
+                              </span>
+                            </div>
+                          )}
 
-                        <div className="flex items-center justify-between text-[10.5px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
-                          <span className="font-semibold truncate">{r.customerName}</span>
-                          <span className="inline-flex items-center gap-2 shrink-0">
-                            <span>{formatRelativeTime(r.createdAt, isAr)}</span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedId(r.id);
-                                setRequestModalOpen(true);
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-[#0054A6] hover:bg-[#004488] text-white font-extrabold text-[10px] cursor-pointer"
-                            >
-                              {pickLang(lang, { en: 'Open Request', ar: 'فتح الطلب' })}
-                            </button>
-                          </span>
+                          {/* Row 4: Pickup / Dropoff & Assigned Unit Chips */}
+                          <div className="space-y-1.5 text-[10.5px]">
+                            <div className="flex items-start gap-1.5 text-slate-600 dark:text-slate-300">
+                              <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                              <div className="min-w-0 leading-snug">
+                                <div className="font-semibold truncate">{r.pickupAddress}</div>
+                                {r.dropoffAddress && (
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    → {r.dropoffAddress}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            {r.assignedTruckId && (
+                              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200/80 dark:border-sky-800 text-[10px] font-extrabold text-[#0054A6] dark:text-sky-300">
+                                <Truck className="w-3 h-3 shrink-0" />
+                                <span>{r.assignedTruckId}</span>
+                                {r.assignedDriverName && <span className="font-semibold">· {r.assignedDriverName}</span>}
+                                {r.etaMin ? <span className="font-mono text-amber-600 dark:text-amber-400">· ETA {r.etaMin}m</span> : null}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Row 5: Footer Timestamp + Quick Actions */}
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[10px]">
+                            <span className="inline-flex items-center gap-1 font-mono text-slate-400 tabular-nums">
+                              <Clock className="w-3 h-3" />
+                              <span>{formatUaeDateTime(r.createdAt)}</span>
+                              <span className="text-slate-300 dark:text-slate-600">·</span>
+                              <span className="font-sans font-bold text-slate-500">{formatRelativeTime(r.createdAt, isAr)}</span>
+                            </span>
+                            <div className="inline-flex items-center gap-1.5 shrink-0">
+                              <a
+                                href={`https://www.google.com/maps/dir/?api=1&destination=${r.pickupLat},${r.pickupLng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                title={pickLang(lang, { en: 'Open in Google Maps', ar: 'خرائط جوجل' })}
+                                className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#0054A6] text-slate-600 dark:text-slate-300 flex items-center justify-center"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedId(r.id);
+                                  setRequestModalOpen(true);
+                                }}
+                                className="h-7 px-2.5 rounded-lg bg-[#0054A6] hover:bg-[#004488] text-white font-extrabold text-[10px] cursor-pointer shadow-2xs"
+                              >
+                                {pickLang(lang, { en: 'Details', ar: 'التفاصيل' })}
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </motion.div>
                     );
@@ -1015,10 +1365,10 @@ export function TowingManagerPortal({
             </div>
           </section>
 
-          {/* RIGHT: Live Google Maps + Selected Request 6-Stage Control Panel */}
-          <section className="lg:col-span-7 space-y-4">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
-              <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+          {/* RIGHT: Compact Live Google Maps + Always-Visible Selected Request Action Panel */}
+          <section className="lg:col-span-7 flex flex-col gap-2.5 min-h-0 lg:h-full">
+            <div className="shrink-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div className="px-3.5 py-2 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-[#0054A6] dark:text-sky-400" />
                   <span className="text-xs font-extrabold">
@@ -1049,7 +1399,7 @@ export function TowingManagerPortal({
                   </button>
                 </div>
               </div>
-              <div ref={mapContainerRef} className="w-full h-[280px] sm:h-[310px] z-0" />
+              <div ref={mapContainerRef} className="w-full h-[185px] sm:h-[205px] z-0" />
             </div>
 
             {selectedReq ? (
@@ -1057,9 +1407,9 @@ export function TowingManagerPortal({
                 key={selectedReq.id}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden"
+                className="flex-1 min-h-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col"
               >
-                <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="shrink-0 px-4 py-2.5 bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
                       <Truck className="w-5 h-5" />
@@ -1097,7 +1447,7 @@ export function TowingManagerPortal({
                   </div>
                 </div>
 
-                <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-3.5 space-y-2.5">
                   {/* 6-Stage Animated Stepper */}
                   {renderSixStageStepper(selectedReq)}
 
@@ -1355,33 +1705,116 @@ export function TowingManagerPortal({
               <div className="p-5 overflow-y-auto space-y-4">
                 {renderSixStageStepper(selectedReq)}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
-                    <div className="text-[10px] font-extrabold uppercase text-slate-400">
-                      {pickLang(lang, { en: 'Pinned Location', ar: 'الموقع المحدد' })}
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {pickLang(lang, { en: 'Pickup & Destination', ar: 'موقع الاستلام والوجهة' })}
                     </div>
-                    <div className="font-bold">{selectedReq.pickupAddress}</div>
+                    <div className="font-bold text-slate-900 dark:text-white flex items-start gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                      <span>{selectedReq.pickupAddress}</span>
+                    </div>
+                    {selectedReq.dropoffAddress && (
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 ps-5">
+                        → {selectedReq.dropoffAddress}
+                      </div>
+                    )}
+                    <div className="font-mono text-[10px] text-slate-400 ps-5">
+                      {selectedReq.pickupLat.toFixed(5)}, {selectedReq.pickupLng.toFixed(5)}
+                    </div>
                     <a
                       href={`https://www.google.com/maps/dir/?api=1&destination=${selectedReq.pickupLat},${selectedReq.pickupLng}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0054A6] dark:text-sky-400 hover:underline pt-1"
+                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0054A6] dark:text-sky-400 hover:underline pt-1 ps-5"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{pickLang(lang, { en: 'Navigate in Google Maps', ar: 'الملاحة عبر خرائط جوجل' })}</span>
                     </a>
                   </div>
-                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-1">
-                    <div className="text-[10px] font-extrabold uppercase text-emerald-700 dark:text-emerald-400">
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                       {selectedReq.requesterType === 'operations'
                         ? pickLang(lang, { en: 'Operations Support Order', ar: 'طلب دعم من العمليات' })
-                        : pickLang(lang, { en: 'Customer Payment Verified', ar: 'تم التحقق من الدفع' })}
+                        : pickLang(lang, { en: 'Payment Summary', ar: 'ملخص الدفع' })}
                     </div>
-                    <div className="text-lg font-black font-mono text-emerald-800 dark:text-emerald-300">
+                    <div className="text-xl font-black font-mono text-emerald-800 dark:text-emerald-300 tabular-nums">
                       {selectedReq.totalAed > 0 ? `AED ${selectedReq.totalAed.toFixed(2)}` : isAr ? 'أمر عمليات' : 'Ops Order'}
                     </div>
-                    <div className="text-[11px] text-slate-600 dark:text-slate-300">{selectedReq.paymentMethod}</div>
+                    {selectedReq.totalAed > 0 && (
+                      <div className="text-[10.5px] font-mono text-slate-600 dark:text-slate-300 space-y-0.5">
+                        <div>
+                          {pickLang(lang, { en: 'Subtotal', ar: 'المبلغ' })}: AED {selectedReq.subtotalAed.toFixed(2)} · {pickLang(lang, { en: 'VAT', ar: 'الضريبة' })}: AED {selectedReq.vatAed.toFixed(2)}
+                        </div>
+                        <div className="font-sans font-bold">
+                          {selectedReq.paymentMethod} · <span className="font-mono">{selectedReq.paymentReference}</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
+
+                {/* Vehicle, Customer & Assigned Truck Details */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {pickLang(lang, { en: 'Requester & Vehicle', ar: 'العميل والمركبة' })}
+                    </div>
+                    <div className="font-extrabold text-slate-900 dark:text-white">{selectedReq.customerName}</div>
+                    <div className="font-mono text-[11px] font-bold text-[#0054A6] dark:text-sky-300">{selectedReq.plate}</div>
+                    <div className="text-[10.5px] text-slate-500">
+                      {pickLang(lang, { en: 'Created:', ar: 'تاريخ الطلب:' })} {formatUaeDateTime(selectedReq.createdAt)}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800 space-y-1">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
+                      {pickLang(lang, { en: 'Assigned Recovery Unit', ar: 'وحدة السحب المسندة' })}
+                    </div>
+                    {selectedReq.assignedTruckId ? (
+                      <>
+                        <div className="font-extrabold text-slate-900 dark:text-white">
+                          {selectedReq.assignedTruckId} · {selectedReq.assignedTruckName}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                          {selectedReq.assignedDriverName} {selectedReq.etaMin ? `· ETA ${selectedReq.etaMin}m` : ''}
+                        </div>
+                        {selectedReq.assignedDriverPhone && (
+                          <a href={`tel:${selectedReq.assignedDriverPhone}`} className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#0054A6] dark:text-sky-400">
+                            <Phone className="w-3 h-3" />
+                            <span>{selectedReq.assignedDriverPhone}</span>
+                          </a>
+                        )}
+                      </>
+                    ) : (
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        {pickLang(lang, { en: 'Not assigned yet', ar: 'لم يتم الإسناد بعد' })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {(selectedReq.notes || selectedReq.dispatchNote || selectedReq.actionSummary) && (
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs">
+                    {selectedReq.notes && (
+                      <div>
+                        <span className="font-extrabold text-slate-700 dark:text-slate-200">{pickLang(lang, { en: 'Customer Notes:', ar: 'ملاحظات العميل:' })}</span>{' '}
+                        <span className="text-slate-600 dark:text-slate-300">{selectedReq.notes}</span>
+                      </div>
+                    )}
+                    {selectedReq.dispatchNote && (
+                      <div>
+                        <span className="font-extrabold text-slate-700 dark:text-slate-200">{pickLang(lang, { en: 'Dispatch Note:', ar: 'ملاحظة التوجيه:' })}</span>{' '}
+                        <span className="text-slate-600 dark:text-slate-300">{selectedReq.dispatchNote}</span>
+                      </div>
+                    )}
+                    {selectedReq.actionSummary && (
+                      <div>
+                        <span className="font-extrabold text-slate-700 dark:text-slate-200">{pickLang(lang, { en: 'Action Summary:', ar: 'ملخص الإجراء:' })}</span>{' '}
+                        <span className="text-slate-600 dark:text-slate-300">{selectedReq.actionSummary}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex justify-end">
                   <button
                     type="button"

@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Clock,
   CreditCard,
   ExternalLink,
@@ -461,6 +462,9 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     createdAt: string;
   } | null>(null);
   const [showAiAgent, setShowAiAgent] = useState(false);
+  const [showMyRequestsModal, setShowMyRequestsModal] = useState(false);
+  const [myRequestsTowing, setMyRequestsTowing] = useState<any[]>([]);
+  const [myRequestsLoading, setMyRequestsLoading] = useState(false);
   const [walkthroughStep, setWalkthroughStep] = useState(0);
   const [favoriteZones, setFavoriteZones] = useState<string[]>(() => {
     try {
@@ -5672,8 +5676,31 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   })}
                 </div>
 
-                {/* Replay Intro Walkthrough inside Left Menu Drawer (duplicate language toggle removed) */}
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                {/* My Requests (Towing, Roadside & Permits) inside Left Slide Menu */}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLeftDrawer(false);
+                      setShowMyRequestsModal(true);
+                      setMyRequestsLoading(true);
+                      fetch(`/api/towing/requests?driverId=${encodeURIComponent(activeDriverId)}`)
+                        .then((r) => (r.ok ? r.json() : null))
+                        .then((json) => {
+                          if (Array.isArray(json?.requests)) setMyRequestsTowing(json.requests);
+                        })
+                        .catch(() => {})
+                        .finally(() => setMyRequestsLoading(false));
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#0F2942] to-[#0054A6] hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer transition-all shadow-xs"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ClipboardList className="w-4 h-4 text-sky-200" />
+                      <span>{isAr ? 'طلباتي وتتبع السحب' : 'My Requests & Towing'}</span>
+                    </span>
+                    <ChevronRight className={`w-4 h-4 text-sky-200 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -6640,7 +6667,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         )}
       </AnimatePresence>
 
-      {/* Smart Floating AI Concierge Action Button (Cohesive Frosted Sapphire Blue — Zero Purple) */}
+      {/* Smart Floating SaaedAI Action Button (0 Internet Tokens · Local GPS & Live Status) */}
       {!showAiAgent && activeTab !== 'book' && !payingCase && !extendConfirmDraft && !disputingCase && !simGateway && (
         <motion.button
           type="button"
@@ -6649,16 +6676,17 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
           whileHover={{ scale: 1.05, y: -2 }}
           whileTap={{ scale: 0.94 }}
           onClick={() => setShowAiAgent(true)}
-          aria-label={isAr ? 'افتح المساعد الذكي' : 'Open Smart AI Assistant'}
-          title={isAr ? 'المساعد الذكي للمواقف' : 'Smart Parking AI Assistant'}
-          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-[#0B2239]/95 hover:bg-[#0054A6] dark:bg-white dark:hover:bg-slate-100 text-white dark:text-[#0B2239] backdrop-blur-md ring-1 ring-inset ring-white/15 dark:ring-slate-900/10 shadow-[0_14px_30px_-8px_rgba(11,34,57,0.4)] transition-colors cursor-pointer"
+          aria-label={isAr ? 'اسأل SaaedAI' : 'Ask SaaedAI'}
+          title={isAr ? 'SaaedAI — محلي بدون توكن إنترنت' : 'SaaedAI — 0 Internet Tokens'}
+          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] hover:brightness-110 text-white backdrop-blur-md ring-2 ring-white/25 shadow-[0_14px_30px_-8px_rgba(0,84,166,0.48)] transition-all cursor-pointer"
         >
-          <span className="relative flex items-center justify-center">
-            <Icon3DAiSparkOrb className="relative w-10 h-10 drop-shadow-md" />
+          <span className="relative w-10 h-10 rounded-full bg-white/15 border border-white/30 flex items-center justify-center shrink-0 shadow-inner">
+            <Sparkles className="w-5 h-5 text-emerald-300 drop-shadow-sm" />
+            <span className="absolute -bottom-0.5 -end-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0B2239]" />
           </span>
           <span className="flex flex-col items-start text-start leading-tight">
-            <span className="text-xs font-extrabold text-white tracking-tight">
-              {isAr ? 'اسأل حمد AI' : 'Ask Hamad AI'}
+            <span className="text-xs font-black text-white tracking-tight">
+              {isAr ? 'اسأل SaaedAI' : 'Ask SaaedAI'}
             </span>
             <span className="text-[10px] font-semibold text-sky-100/95">
               {(data.unreadFineCount ?? 0) > 0
@@ -6666,12 +6694,167 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   ? `${data.unreadFineCount ?? 0} مخالفة للدفع`
                   : `${data.unreadFineCount ?? 0} fine to settle`
                 : isAr
-                  ? 'احجز · ادفع · استعلم'
-                  : 'Book · Pay · Ask'}
+                  ? 'مواقف · تذاكر · سحب'
+                  : 'GPS · Tickets · Towing'}
             </span>
           </span>
         </motion.button>
       )}
+
+      {/* My Requests Modal (Towing, Roadside & Permit Requests — Opened from Left Menu) */}
+      <AnimatePresence>
+        {showMyRequestsModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShowMyRequestsModal(false)}
+            className="fixed inset-0 z-[1200] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+          >
+            <motion.div
+              initial={{ y: 48, opacity: 0, scale: 0.96 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: 48, opacity: 0, scale: 0.96 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-lg max-h-[85dvh] rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col"
+            >
+              <div className="px-5 py-3.5 bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                    <ClipboardList className="w-5 h-5 text-sky-200" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-extrabold truncate">
+                      {isAr ? 'طلباتي وتتبع الحالة' : 'My Requests & Tracking'}
+                    </h2>
+                    <div className="text-[10.5px] text-sky-100 truncate">
+                      {isAr ? 'طلبات السحب، الدعم والتصاريح' : 'Towing, roadside & permit orders'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMyRequestsModal(false)}
+                  className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 overflow-y-auto space-y-4">
+                {/* Towing & Roadside Requests */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                    {isAr ? 'طلبات السحب والدعم' : 'Towing & Roadside Requests'} ({myRequestsTowing.length})
+                  </div>
+                  {myRequestsLoading ? (
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
+                      {isAr ? 'جاري التحميل...' : 'Loading requests...'}
+                    </div>
+                  ) : myRequestsTowing.length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
+                      {isAr ? 'لا توجد طلبات سحب مسجلة حتى الآن.' : 'No towing or roadside requests yet.'}
+                    </div>
+                  ) : (
+                    myRequestsTowing.map((req: any) => {
+                      const stages = ['submitted', 'approved', 'assigned', 'arrived', 'in_action', 'closed'];
+                      const idx = stages.indexOf(req.status);
+                      return (
+                        <div
+                          key={req.id}
+                          className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] font-black text-[#0054A6] dark:text-sky-400">
+                              {req.id} · {req.plate}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                req.status === 'closed'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : req.status === 'rejected'
+                                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                    : 'bg-sky-100 text-[#0054A6] dark:bg-sky-950/60 dark:text-sky-300'
+                              }`}
+                            >
+                              {req.status.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                            {isAr ? req.serviceLabelAr : req.serviceLabel}
+                            {req.totalAed > 0 ? ` · AED ${Number(req.totalAed).toFixed(2)}` : ''}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">{req.pickupAddress}</div>
+                          {req.status !== 'rejected' && (
+                            <div className="grid grid-cols-6 gap-1 pt-0.5">
+                              {stages.map((s, sIdx) => (
+                                <div
+                                  key={s}
+                                  className={`h-1.5 rounded-full ${
+                                    idx === sIdx
+                                      ? 'bg-[#0054A6] animate-pulse'
+                                      : idx > sIdx
+                                        ? 'bg-emerald-500'
+                                        : 'bg-slate-200 dark:bg-slate-700'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          )}
+                          {req.rating ? (
+                            <div className="text-[10.5px] font-bold text-amber-600 dark:text-amber-400">
+                              {'★'.repeat(req.rating)}{'☆'.repeat(5 - req.rating)} ({req.rating}/5)
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Parking Permit Requests */}
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                    {isAr ? 'طلبات التصاريح' : 'Permit Requests'} ({(data.paymentsPermits || []).filter((p) => p.type !== 'Active Session').length})
+                  </div>
+                  {(data.paymentsPermits || []).filter((p) => p.type !== 'Active Session').length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
+                      {isAr ? 'لا توجد طلبات تصاريح.' : 'No permit requests submitted yet.'}
+                    </div>
+                  ) : (
+                    (data.paymentsPermits || [])
+                      .filter((p) => p.type !== 'Active Session')
+                      .slice(0, 12)
+                      .map((p) => (
+                        <div
+                          key={p.id}
+                          className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-slate-900 dark:text-white truncate">{p.type}</div>
+                            <div className="text-[11px] font-mono text-slate-500 truncate">{p.plate} · {p.zoneId}</div>
+                          </div>
+                          <span
+                            className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-extrabold capitalize ${
+                              p.status === 'active'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : p.status === 'rejected'
+                                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            }`}
+                          >
+                            {p.status.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                      ))
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Simulated UAE Payment Gateway Processing Modal */}
       <SimulatedPaymentGatewayOverlay gateway={simGateway} isAr={isAr} />

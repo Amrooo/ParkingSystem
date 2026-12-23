@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Archive,
@@ -1227,44 +1228,23 @@ export function InspectorVehiclesArchiveView({
 
   return (
     <div className="space-y-4">
-      {/* Header & Live Filter Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0054A6] to-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <Car className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-extrabold text-[#0F2942] dark:text-white truncate">
-                  {pickLang(lang, {
-                    en: 'Area Vehicles Grid',
-                    ar: 'شبكة مركبات المنطقة',
-                  })}
-                </h1>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-[#0054A6] dark:text-sky-300 text-[10.5px] font-extrabold shrink-0">
-                  <MapPin className="w-3 h-3" />
-                  {activeAreaName}
-                </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  {pickLang(lang, { en: 'Live Sync', ar: 'تزامن مباشر' })}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {pickLang(lang, {
-                  en: 'Real vehicles in your assigned parking area: Customer App Paid, 10m Grace Period, Under Review, and Violated.',
-                  ar: 'المركبات الفعلية في منطقة عملك فقط: المدفوعة عبر تطبيق العميل، فترة السماح، قيد المراجعة في العمليات، والمخالفة.',
-                })}
-              </p>
-            </div>
+      {/* Compact Sleek Header & Single-Row Filter Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 space-y-2.5 shadow-2xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-sm sm:text-base font-extrabold text-[#0F2942] dark:text-white truncate">
+              {pickLang(lang, { en: 'Area Vehicles', ar: 'مركبات المنطقة' })}
+            </h1>
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 font-mono text-[10.5px] font-extrabold text-[#0054A6] dark:text-sky-400">
+              {counts.all}
+            </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {parkingAreas.length > 0 && (
               <select
                 value={selectedAreaId}
                 onChange={(e) => onChangeAreaId(e.target.value)}
-                className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-[#0054A6] cursor-pointer"
+                className="h-8 max-w-[175px] sm:max-w-[230px] px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-[#0054A6] cursor-pointer truncate"
               >
                 {parkingAreas.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -1278,144 +1258,127 @@ export function InspectorVehiclesArchiveView({
               type="button"
               onClick={onRefresh}
               disabled={busy}
-              className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#0054A6] text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              title={pickLang(lang, { en: 'Sync', ar: 'تحديث' })}
+              className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#0054A6] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-              <span>{pickLang(lang, { en: 'Sync', ar: 'تحديث' })}</span>
             </button>
           </div>
         </div>
 
-        {/* Search Input */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={pickLang(lang, {
-              en: 'Search plate, bay, zone, or case ID...',
-              ar: 'ابحث برقم اللوحة أو الموقف أو المنطقة أو رقم المخالفة...',
-            })}
-            className="w-full min-h-[42px] ps-9 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+        {/* Compact Search + 3 Inline Dropdowns */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          <div className="relative col-span-2 lg:col-span-1">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={pickLang(lang, {
+                en: 'Search plate, bay, case...',
+                ar: 'بحث باللوحة أو الموقف...',
+              })}
+              className="w-full h-9 ps-8 pe-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute top-1/2 -translate-y-1/2 end-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="relative">
+            <select
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as GridFilterKey)}
+              className="w-full h-9 appearance-none ps-2.5 pe-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11.5px] font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Three Clean Dropdown Filters: Vehicle State + Violation Type + Date/Time (Newest First) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              {pickLang(lang, { en: 'Vehicle State / Filter', ar: 'حالة المركبة' })}
-            </label>
-            <div className="relative">
-              <select
-                value={filter}
-                onChange={(e) => setFilter(e.target.value as GridFilterKey)}
-                className="w-full h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
-              >
-                <option value="all">
-                  {pickLang(lang, { en: 'All Vehicles', ar: 'جميع المركبات' })} ({counts.all})
-                </option>
-                <option value="paid">
-                  {pickLang(lang, { en: 'Paid (Customer App)', ar: 'مدفوع' })} ({counts.paid})
-                </option>
-                <option value="grace">
-                  {pickLang(lang, { en: 'Grace Period', ar: 'فترة السماح' })} ({counts.grace})
-                </option>
-                <option value="under_review">
-                  {pickLang(lang, { en: 'Under Review', ar: 'قيد المراجعة' })} ({counts.under_review})
-                </option>
-                <option value="violation">
-                  {pickLang(lang, { en: 'Violated', ar: 'مخالفة' })} ({counts.violation})
-                </option>
-                <option value="photos">
-                  {pickLang(lang, { en: 'With Photos', ar: 'مع صور' })} ({counts.photos})
-                </option>
-              </select>
-              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
-            </div>
+              <option value="all">
+                {pickLang(lang, { en: 'All States', ar: 'الكل' })} ({counts.all})
+              </option>
+              <option value="paid">
+                {pickLang(lang, { en: 'Paid', ar: 'مدفوع' })} ({counts.paid})
+              </option>
+              <option value="grace">
+                {pickLang(lang, { en: 'Grace', ar: 'سماح' })} ({counts.grace})
+              </option>
+              <option value="under_review">
+                {pickLang(lang, { en: 'Under Review', ar: 'مراجعة' })} ({counts.under_review})
+              </option>
+              <option value="violation">
+                {pickLang(lang, { en: 'Violated', ar: 'مخالفة' })} ({counts.violation})
+              </option>
+              <option value="photos">
+                {pickLang(lang, { en: 'With Photos', ar: 'بصور' })} ({counts.photos})
+              </option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400" />
           </div>
 
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              {pickLang(lang, { en: 'Violation Type', ar: 'نوع المخالفة' })}
-            </label>
-            <div className="relative">
-              <select
-                value={violationTypeFilter}
-                onChange={(e) =>
-                  setViolationTypeFilter(e.target.value as 'ALL' | InspectionCase['violationType'])
-                }
-                className="w-full h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
-              >
-                <option value="ALL">
-                  {pickLang(lang, { en: 'All Violation Types', ar: 'جميع أنواع المخالفات' })} (
-                  {unifiedProfiles.reduce((acc, p) => acc + p.citations.length, 0)})
-                </option>
-                {(
-                  [
-                    'Non-payment',
-                    'Overstay',
-                    'POD misuse',
-                    'EV non-charging',
-                    'Restricted zone',
-                    'Double parking',
-                  ] as InspectionCase['violationType'][]
-                ).map((vt) => {
-                  const vtCount = unifiedProfiles.reduce(
-                    (acc, p) => acc + p.citations.filter((c) => c.violationType === vt).length,
-                    0
-                  );
-                  return (
-                    <option key={vt} value={vt}>
-                      {vt} ({vtCount})
-                    </option>
-                  );
-                })}
-              </select>
-              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
-            </div>
+          <div className="relative">
+            <select
+              value={violationTypeFilter}
+              onChange={(e) =>
+                setViolationTypeFilter(e.target.value as 'ALL' | InspectionCase['violationType'])
+              }
+              className="w-full h-9 appearance-none ps-2.5 pe-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11.5px] font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
+            >
+              <option value="ALL">
+                {pickLang(lang, { en: 'All Violations', ar: 'جميع المخالفات' })}
+              </option>
+              {(
+                [
+                  'Non-payment',
+                  'Overstay',
+                  'POD misuse',
+                  'EV non-charging',
+                  'Restricted zone',
+                  'Double parking',
+                ] as InspectionCase['violationType'][]
+              ).map((vt) => {
+                const vtCount = unifiedProfiles.reduce(
+                  (acc, p) => acc + p.citations.filter((c) => c.violationType === vt).length,
+                  0
+                );
+                return (
+                  <option key={vt} value={vt}>
+                    {vt} ({vtCount})
+                  </option>
+                );
+              })}
+            </select>
+            <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400" />
           </div>
 
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              {pickLang(lang, { en: 'Date / Time (Newest First)', ar: 'التاريخ / الوقت (الأحدث أولاً)' })}
-            </label>
-            <div className="flex items-center gap-1.5">
-              <div className="relative flex-1">
-                <select
-                  value={dateRangeFilter}
-                  onChange={(e) => setDateRangeFilter(e.target.value as typeof dateRangeFilter)}
-                  className="w-full h-[38px] appearance-none ps-3 pe-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
-                >
-                  <option value="all">{pickLang(lang, { en: 'All Dates & Times', ar: 'جميع التواريخ' })}</option>
-                  <option value="1h">{pickLang(lang, { en: 'Last 1 Hour', ar: 'آخر ساعة' })}</option>
-                  <option value="today">{pickLang(lang, { en: 'Today', ar: 'اليوم' })}</option>
-                  <option value="24h">{pickLang(lang, { en: 'Last 24 Hours', ar: 'آخر 24 ساعة' })}</option>
-                  <option value="yesterday">{pickLang(lang, { en: 'Yesterday', ar: 'أمس' })}</option>
-                  <option value="7d">{pickLang(lang, { en: 'Last 7 Days', ar: 'آخر 7 أيام' })}</option>
-                  <option value="custom">{pickLang(lang, { en: 'Specific Date...', ar: 'تاريخ محدد...' })}</option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2.5 w-4 h-4 text-slate-400" />
-              </div>
-              {dateRangeFilter === 'custom' && (
-                <input
-                  type="date"
-                  value={customDateFilter}
-                  onChange={(e) => setCustomDateFilter(e.target.value)}
-                  className="h-[38px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
-                />
-              )}
+          <div className="flex items-center gap-1 col-span-2 lg:col-span-1">
+            <div className="relative flex-1">
+              <select
+                value={dateRangeFilter}
+                onChange={(e) => setDateRangeFilter(e.target.value as typeof dateRangeFilter)}
+                className="w-full h-9 appearance-none ps-2.5 pe-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11.5px] font-bold text-slate-900 dark:text-white cursor-pointer outline-none focus:border-[#0054A6]"
+              >
+                <option value="all">{pickLang(lang, { en: 'All Dates', ar: 'كل التواريخ' })}</option>
+                <option value="1h">{pickLang(lang, { en: 'Last 1h', ar: 'آخر ساعة' })}</option>
+                <option value="today">{pickLang(lang, { en: 'Today', ar: 'اليوم' })}</option>
+                <option value="24h">{pickLang(lang, { en: 'Last 24h', ar: 'آخر 24 س' })}</option>
+                <option value="yesterday">{pickLang(lang, { en: 'Yesterday', ar: 'أمس' })}</option>
+                <option value="7d">{pickLang(lang, { en: 'Last 7d', ar: 'آخر 7 أيام' })}</option>
+                <option value="custom">{pickLang(lang, { en: 'Pick Date...', ar: 'تاريخ...' })}</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 -translate-y-1/2 end-2 w-3.5 h-3.5 text-slate-400" />
             </div>
+            {dateRangeFilter === 'custom' && (
+              <input
+                type="date"
+                value={customDateFilter}
+                onChange={(e) => setCustomDateFilter(e.target.value)}
+                className="h-9 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-mono font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6]"
+              />
+            )}
           </div>
         </div>
       </div>
@@ -1614,14 +1577,20 @@ export function InspectorVehiclesArchiveView({
             activeProfile.citations.some((c) => c.stage !== 'rejected') ||
             Boolean(activeProfile.latestCitation && activeProfile.latestCitation.stage !== 'rejected');
           return createPortal(
-            <div
-              className="fixed inset-0 z-[1350] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 z-[1350] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
               role="dialog"
               aria-modal="true"
               onClick={() => setSelectedProfileKey(null)}
             >
-              <div
-                className="w-full sm:max-w-2xl max-h-[90dvh] bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col"
+              <motion.div
+                initial={{ y: '100%', opacity: 0.6 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 32, mass: 0.9 }}
+                className="w-full sm:max-w-2xl max-h-[86dvh] bg-white dark:bg-slate-900 rounded-[26px] border-0 shadow-[0_24px_64px_-12px_rgba(7,22,42,0.52)] overflow-hidden flex flex-col"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Profile Top Header — Red Gradient for Violated Case, Navy/Blue otherwise */}
@@ -2126,8 +2095,8 @@ export function InspectorVehiclesArchiveView({
                     )}
                   </div>
                 )}
-              </div>
-            </div>,
+              </motion.div>
+            </motion.div>,
             document.body
           );
         })()}
