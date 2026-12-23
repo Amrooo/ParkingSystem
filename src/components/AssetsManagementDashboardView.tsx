@@ -180,6 +180,7 @@ export function AssetsManagementDashboardView({
   const [newBay, setNewBay] = useState('');
   const [importingCsv, setImportingCsv] = useState(false);
   const [assignAssetTarget, setAssignAssetTarget] = useState<AssetItem | null>(null);
+  const [previewAssetPhoto, setPreviewAssetPhoto] = useState<{ url: string; label: string } | null>(null);
 
   const handleDownloadCsvTemplate = () => {
     const csv = [
@@ -1357,7 +1358,23 @@ export function AssetsManagementDashboardView({
                 {/* Asset Photo Banner + Quick Attach Photo */}
                 <div className="relative h-36 bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center overflow-hidden">
                   {a.photoUrl ? (
-                    <img src={a.photoUrl} alt={a.name} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewAssetPhoto({
+                          url: a.photoUrl!,
+                          label: `${a.code} · ${isAr ? a.nameAr : a.name} (${a.condition.replace(/_/g, ' ')})`,
+                        })
+                      }
+                      className="w-full h-full cursor-zoom-in focus:outline-none group"
+                      title={pickLang(lang, { en: 'Click to view full photo', ar: 'اضغط لعرض الصورة كاملة' })}
+                    >
+                      <img
+                        src={a.photoUrl}
+                        alt={a.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      />
+                    </button>
                   ) : (
                     <div className="text-center text-slate-400">
                       <Camera className="w-6 h-6 mx-auto mb-1 opacity-60" />
@@ -1471,6 +1488,38 @@ export function AssetsManagementDashboardView({
             }
             onAssigned={(msg) => onToast?.('ok', msg)}
           />
+
+          {/* Full-Screen Asset Photo Lightbox Modal */}
+          {previewAssetPhoto && (
+            <div
+              className="fixed inset-0 z-[1550] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+              onClick={() => setPreviewAssetPhoto(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative max-w-4xl w-full rounded-2xl bg-slate-900 border border-white/15 shadow-2xl overflow-hidden"
+              >
+                <div className="px-4 py-2.5 bg-slate-900/95 border-b border-white/10 flex items-center justify-between gap-2 text-white">
+                  <span className="text-xs font-extrabold font-mono truncate">{previewAssetPhoto.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAssetPhoto(null)}
+                    className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                    aria-label="Close photo preview"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="p-2 bg-slate-950 flex items-center justify-center">
+                  <img
+                    src={previewAssetPhoto.url}
+                    alt={previewAssetPhoto.label}
+                    className="max-h-[82dvh] w-auto object-contain rounded-xl"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

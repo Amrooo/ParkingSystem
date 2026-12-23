@@ -2661,24 +2661,42 @@ export function YandexGeoNetworkMap({
         </div>
       )}
 
-      {/* Bottom-Right Live Yandex Zoom (Z3..Z22) + Street/Satellite Toggle */}
+      {/* Bottom-Right Live Google Maps Zoom (Z3..Z22) + Clear Streets / Satellite Switcher */}
       <div className="absolute bottom-3 end-3 z-20 flex items-center gap-1.5">
         <span className="px-2 py-1 rounded-xl bg-slate-900/88 text-white font-mono text-[10px] font-bold tabular-nums shadow-sm">
           Z{zoomLevel}/22
         </span>
-        <button
-          type="button"
-          onClick={() => setMapMode((m) => (m === 'map' ? 'sat' : 'map'))}
-          className={`h-8 px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 shadow-sm cursor-pointer transition-colors ${
-            mapMode === 'sat'
-              ? 'bg-[#0054A6] border-[#0054A6] text-white'
-              : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-white'
-          }`}
-          title={mapMode === 'sat' ? 'Switch to Yandex Streets' : 'Switch to Yandex Satellite'}
+        <div
+          role="group"
+          aria-label={isAr ? 'نوع الخريطة' : 'Map view type'}
+          className="inline-flex items-center p-0.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-sm"
         >
-          <Satellite className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">{mapMode === 'sat' ? 'Sat' : 'Map'}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setMapMode('map')}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+              mapMode === 'map'
+                ? 'bg-[#0054A6] text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+            title={isAr ? 'خريطة الشوارع' : 'Google Streets'}
+          >
+            {isAr ? 'خريطة' : 'Map'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapMode('sat')}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              mapMode === 'sat'
+                ? 'bg-[#0054A6] text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+            title={isAr ? 'عرض القمر الصناعي' : 'Google Satellite View'}
+          >
+            <Satellite className="w-3.5 h-3.5" />
+            <span>{isAr ? 'قمر صناعي' : 'Satellite'}</span>
+          </button>
+        </div>
         <button
           type="button"
           onClick={() => mapRef.current?.zoomIn()}

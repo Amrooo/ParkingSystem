@@ -13450,9 +13450,9 @@ async function startServer() {
       };
     }
 
-    // 3. Create live ParkingSpaces from exact GPKG/GeoJSON slots (if provided) or bayMix layout
+    // 3. Create live ParkingSpaces from exact GPKG/GeoJSON/Hand-Drawn slots (if provided) or polygon-aligned bayMix layout
     const bayPrefix = zoneCode.replace(/^PZ_/, '').slice(0, 2) || fallbackLetter;
-    const hasImportedSlots = Array.isArray(body.importedSlots) && body.importedSlots.length >= 2;
+    const hasImportedSlots = Array.isArray(body.importedSlots) && body.importedSlots.length >= 1;
     let nextSeqNum = 1;
     const allocSeqBayCode = () => {
       let candidate = `${bayPrefix}${String(nextSeqNum).padStart(2, '0')}`;
@@ -13489,6 +13489,15 @@ async function startServer() {
             bayCode = allocSeqBayCode();
           }
 
+          const rawSlotPoly = (slot as any).polygon;
+          const slotVehicleBbox =
+            Array.isArray(rawSlotPoly) && rawSlotPoly.length >= 3
+              ? rawSlotPoly.map((p: any) => ({
+                  lat: +Number(p.lat).toFixed(6),
+                  lng: +Number(p.lng).toFixed(6),
+                }))
+              : undefined;
+
           const sp: ParkingSpace = {
             id: collidingTempRms ? cleanedExplicit : bayCode,
             code: cleanedExplicit || bayCode,
@@ -13500,7 +13509,7 @@ async function startServer() {
             y: 125 + row * 28,
             w: 30,
             h: 18,
-            angle: 0,
+            angle: typeof (slot as any).angle === 'number' ? (slot as any).angle : 0,
             lat: +Number(slot.lat).toFixed(6),
             lng: +Number(slot.lng).toFixed(6),
             plate: null,
@@ -13511,6 +13520,7 @@ async function startServer() {
             sourceSystem: 'Camera',
             sourceId: `CAM-${newZone.code}`,
             confidence: typeof slot.confidence === 'number' ? slot.confidence : 0.99,
+            vehicleBbox: slotVehicleBbox,
           };
 
           if (collidingTempRms) {
@@ -13526,7 +13536,7 @@ async function startServer() {
             sp.sourceSystem = collidingTempRms.sourceSystem;
             sp.sourceId = collidingTempRms.sourceId;
             sp.confidence = collidingTempRms.confidence;
-            sp.vehicleBbox = collidingTempRms.vehicleBbox;
+            sp.vehicleBbox = slotVehicleBbox || collidingTempRms.vehicleBbox;
             removeAutoProvisionedRmsSpaceIfOrphaned(collidingTempRms, sp);
           }
 
@@ -13534,30 +13544,105 @@ async function startServer() {
           return sp;
         })
       : (() => {
-          const cols = Math.max(2, Math.ceil(Math.sqrt(bayTypeList.length)));
+          // Align auto-generated bays strictly INSIDE the drawn polygon along its longest edge
+          const polyPts = Array.isArray(newZone.polygon) && newZone.polygon.length >= 3 ? newZone.polygon : [];
+          const originLat = polyPts.length >= 3 ? polyPts.reduce((s, p) => s + p.lat, 0) / polyPts.length : lat;
+          const originLng = polyPts.length >= 3 ? polyPts.reduce((s, p) => s + p.lng, 0) / polyPts.length : lng;
+          const mPerLat = 111320;
+          const mPerLng = 111320 * Math.cos((originLat * Math.PI) / 180);
+
+          let edgeAngleRad = 0;
+          let minU = -15;
+          let maxU = 15;
+          let minV = -8;
+          let maxV = 8;
+
+          if (polyPts.length >= 3) {
+            const local = polyPts.map((p) => ({
+              x: (p.lng - originLng) * mPerLng,
+              y: (p.lat - originLat) * mPerLat,
+            }));
+            let longest = 0;
+            for (let i = 0; i < local.length; i++) {
+              const a = local[i];
+              const b = local[(i + 1) % local.length];
+              const len = Math.hypot(b.x - a.x, b.y - a.y);
+              if (len > longest) {
+                longest = len;
+                edgeAngleRad = Math.atan2(b.y - a.y, b.x - a.x);
+              }
+            }
+            const cT = Math.cos(-edgeAngleRad);
+            const sT = Math.sin(-edgeAngleRad);
+            const uvs = local.map((p) => ({
+              u: p.x * cT - p.y * sT,
+              v: p.x * sT + p.y * cT,
+            }));
+            minU = Math.min(...uvs.map((p) => p.u));
+            maxU = Math.max(...uvs.map((p) => p.u));
+            minV = Math.min(...uvs.map((p) => p.v));
+            maxV = Math.max(...uvs.map((p) => p.v));
+          }
+
+          const cB = Math.cos(edgeAngleRad);
+          const sB = Math.sin(edgeAngleRad);
+          const toLatLng = (u: number, v: number) => ({
+            lat: +(originLat + (u * sB + v * cB) / mPerLat).toFixed(6),
+            lng: +(originLng + (u * cB - v * sB) / mPerLng).toFixed(6),
+          });
+
+          const spanU = Math.max(4, maxU - minU);
+          const spanV = Math.max(3, maxV - minV);
+          const rowCount = spanV < 7.5 ? 1 : spanV < 17.5 ? 2 : Math.max(2, Math.min(4, Math.floor(spanV / 6.5)));
+          const colsPerRow = Math.max(1, Math.ceil(bayTypeList.length / rowCount));
+          const bayW = Math.min(2.6, Math.max(2.0, (spanU / colsPerRow) * 0.88));
+          const bayH = Math.min(5.0, Math.max(3.2, (spanV / rowCount) * 0.78));
+          const degAngle = Math.round(((edgeAngleRad * 180) / Math.PI + 360) % 360);
+
+          const slotsOut: Array<{ lat: number; lng: number; poly: Array<{ lat: number; lng: number }>; r: number; c: number }> = [];
+          for (let r = 0; r < rowCount && slotsOut.length < bayTypeList.length; r++) {
+            const vPos = rowCount === 1 ? (minV + maxV) / 2 : minV + ((r + 0.5) / rowCount) * spanV;
+            const padU = Math.min(bayW * 0.55, spanU * 0.08);
+            const usableU = Math.max(1, spanU - padU * 2);
+            for (let c = 0; c < colsPerRow && slotsOut.length < bayTypeList.length; c++) {
+              const uPos = colsPerRow === 1 ? (minU + maxU) / 2 : minU + padU + (c / (colsPerRow - 1)) * usableU;
+              const centerPt = toLatLng(uPos, vPos);
+              const hw = bayW / 2;
+              const hh = bayH / 2;
+              slotsOut.push({
+                lat: centerPt.lat,
+                lng: centerPt.lng,
+                poly: [
+                  toLatLng(uPos - hw, vPos - hh),
+                  toLatLng(uPos + hw, vPos - hh),
+                  toLatLng(uPos + hw, vPos + hh),
+                  toLatLng(uPos - hw, vPos + hh),
+                ],
+                r,
+                c,
+              });
+            }
+          }
+
           return bayTypeList.map((bType, idx) => {
             let bayCode = `${bayPrefix}${String(idx + 1).padStart(2, '0')}`;
             while (spaces.some((s) => s.id === bayCode)) {
               bayCode = `${bayPrefix}${String(idx + 1 + Math.floor(Math.random() * 90)).padStart(2, '0')}`;
             }
-            const row = Math.floor(idx / cols);
-            const col = idx % cols;
-            const offsetLat = (row - Math.floor(bayTypeList.length / cols) / 2) * 0.00014;
-            const offsetLng = (col - cols / 2) * 0.00014;
-
+            const geom = slotsOut[idx] || slotsOut[slotsOut.length - 1];
             const sp: ParkingSpace = {
               id: bayCode,
               code: bayCode,
               zoneId: newZone.id,
               type: bType,
               status: 'free',
-              x: 160 + col * 36,
-              y: 125 + row * 28,
+              x: 160 + (geom?.c ?? idx) * 36,
+              y: 125 + (geom?.r ?? 0) * 28,
               w: 30,
               h: 18,
-              angle: 0,
-              lat: +(lat + offsetLat).toFixed(6),
-              lng: +(lng + offsetLng).toFixed(6),
+              angle: degAngle,
+              lat: geom ? geom.lat : +lat.toFixed(6),
+              lng: geom ? geom.lng : +lng.toFixed(6),
               plate: null,
               vehicleType: null,
               motionState: 'empty',
@@ -13566,6 +13651,7 @@ async function startServer() {
               sourceSystem: 'Camera',
               sourceId: `CAM-${newZone.code}`,
               confidence: 0.985,
+              vehicleBbox: geom?.poly,
             };
             spaces.push(sp);
             return sp;
