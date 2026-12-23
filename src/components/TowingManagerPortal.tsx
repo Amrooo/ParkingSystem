@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Star,
   Sun,
   Truck,
   User,
@@ -87,6 +88,9 @@ interface TowingRequestRecord {
   actionStartedAt?: string | null;
   completedAt?: string | null;
   rejectionReason?: string | null;
+  rating?: number | null;
+  ratingComment?: string | null;
+  ratedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1224,6 +1228,15 @@ export function TowingManagerPortal({
                             <span className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shadow-2xs ${badge.cls}`}>
                               {isAr ? badge.ar : badge.en}
                             </span>
+                            {typeof r.rating === 'number' && r.rating > 0 && (
+                              <span
+                                title={r.ratingComment || `${r.rating}/5`}
+                                className="shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700 text-[10px] font-black tabular-nums"
+                              >
+                                <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                {r.rating}/5
+                              </span>
+                            )}
                           </div>
 
                           {/* Row 2: Service Icon + Name + Amount */}
@@ -1626,25 +1639,59 @@ export function TowingManagerPortal({
                   )}
 
                   {(selectedReq.status === 'closed' || selectedReq.status === 'rejected') && (
-                    <div
-                      className={`p-3.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-                        selectedReq.status === 'closed'
-                          ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
-                      }`}
-                    >
-                      {selectedReq.status === 'closed' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <XCircle className="w-4 h-4 shrink-0" />}
-                      <span>
-                        {selectedReq.status === 'closed'
-                          ? pickLang(lang, {
-                              en: `Closed & completed via ${selectedReq.assignedTruckName || 'SAAED Recovery'}.${selectedReq.actionSummary ? ` Note: ${selectedReq.actionSummary}` : ''}`,
-                              ar: `تم الإغلاق بنجاح عبر ${selectedReq.assignedTruckName || 'ونش ساعد'}.`,
-                            })
-                          : pickLang(lang, {
-                              en: `Declined${selectedReq.rejectionReason ? `: ${selectedReq.rejectionReason}` : ''}.`,
-                              ar: `تم الرفض${selectedReq.rejectionReason ? `: ${selectedReq.rejectionReason}` : ''}.`,
-                            })}
-                      </span>
+                    <div className="space-y-2">
+                      <div
+                        className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+                          selectedReq.status === 'closed'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+                        }`}
+                      >
+                        {selectedReq.status === 'closed' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <XCircle className="w-4 h-4 shrink-0" />}
+                        <span>
+                          {selectedReq.status === 'closed'
+                            ? pickLang(lang, {
+                                en: `Closed & completed via ${selectedReq.assignedTruckName || 'SAAED Recovery'}.${selectedReq.actionSummary ? ` Note: ${selectedReq.actionSummary}` : ''}`,
+                                ar: `تم الإغلاق بنجاح عبر ${selectedReq.assignedTruckName || 'ونش ساعد'}.`,
+                              })
+                            : pickLang(lang, {
+                                en: `Declined${selectedReq.rejectionReason ? `: ${selectedReq.rejectionReason}` : ''}.`,
+                                ar: `تم الرفض${selectedReq.rejectionReason ? `: ${selectedReq.rejectionReason}` : ''}.`,
+                              })}
+                        </span>
+                      </div>
+
+                      {selectedReq.status === 'closed' && (
+                        <div className="p-3 rounded-xl border border-amber-200/90 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                              {pickLang(lang, { en: 'Customer Rating', ar: 'تقييم العميل' })}
+                            </div>
+                            {selectedReq.rating ? (
+                              <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">
+                                {selectedReq.ratingComment || pickLang(lang, { en: 'Service rated by customer', ar: 'تم التقييم من قبل العميل' })}
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-slate-500">
+                                {pickLang(lang, { en: 'Awaiting customer rating', ar: 'بانتظار تقييم العميل' })}
+                              </div>
+                            )}
+                          </div>
+                          {selectedReq.rating ? (
+                            <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-700 shrink-0">
+                              {[1, 2, 3, 4, 5].map((s) => (
+                                <Star
+                                  key={s}
+                                  className={`w-3.5 h-3.5 ${s <= (selectedReq.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'}`}
+                                />
+                              ))}
+                              <span className="ms-1 font-mono text-[11px] font-black text-amber-700 dark:text-amber-300">
+                                {selectedReq.rating}/5
+                              </span>
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

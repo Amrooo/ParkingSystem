@@ -24,14 +24,17 @@
     "assignedDriverPhone": "+971 50 412 8801",
     "etaMin": 12,
     "createdAt": "2026-12-23T04:15:45.816Z",
-    "updatedAt": "2026-12-23T04:25:40.555Z",
+    "updatedAt": "2026-12-23T04:51:57.171Z",
     "approvedBy": "Mansoor Al Suwaidi",
     "approvedAt": "2026-12-23T04:20:24.023Z",
     "dispatchNote": null,
     "dispatchedAt": "2026-12-23T04:20:48.631Z",
     "arrivedAt": "2026-12-23T04:23:23.366Z",
     "actionStartedAt": "2026-12-23T04:24:24.068Z",
-    "completedAt": "2026-12-23T04:25:40.555Z"
+    "completedAt": "2026-12-23T04:25:40.555Z",
+    "rating": 4,
+    "ratingComment": "good service",
+    "ratedAt": "2026-12-23T04:51:57.171Z"
   },
   {
     "id": "TOW-PUB-263037",

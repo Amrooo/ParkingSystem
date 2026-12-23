@@ -6667,36 +6667,58 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         )}
       </AnimatePresence>
 
-      {/* Smart Floating SaaedAI Action Button (0 Internet Tokens · Local GPS & Live Status) */}
+      {/* Compact Animated Mesh Circle SaaedAI Button (0 Internet Tokens · Local GPS & Live Status) */}
       {!showAiAgent && activeTab !== 'book' && !payingCase && !extendConfirmDraft && !disputingCase && !simGateway && (
         <motion.button
           type="button"
-          initial={{ scale: 0.85, opacity: 0 }}
+          initial={{ scale: 0.8, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          whileHover={{ scale: 1.05, y: -2 }}
-          whileTap={{ scale: 0.94 }}
+          whileHover={{ scale: 1.08, y: -2 }}
+          whileTap={{ scale: 0.92 }}
           onClick={() => setShowAiAgent(true)}
           aria-label={isAr ? 'اسأل SaaedAI' : 'Ask SaaedAI'}
-          title={isAr ? 'SaaedAI — محلي بدون توكن إنترنت' : 'SaaedAI — 0 Internet Tokens'}
-          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex items-center gap-2.5 p-1.5 pe-4 rounded-full bg-gradient-to-r from-[#0B2239] via-[#0054A6] to-[#0284C7] hover:brightness-110 text-white backdrop-blur-md ring-2 ring-white/25 shadow-[0_14px_30px_-8px_rgba(0,84,166,0.48)] transition-all cursor-pointer"
+          title={isAr ? 'اسأل SaaedAI' : 'Ask SaaedAI'}
+          className="fixed bottom-24 end-4 lg:bottom-6 lg:end-6 z-40 group flex flex-col items-center gap-1 cursor-pointer focus:outline-none"
         >
-          <span className="relative w-10 h-10 rounded-full bg-white/15 border border-white/30 flex items-center justify-center shrink-0 shadow-inner">
-            <Sparkles className="w-5 h-5 text-emerald-300 drop-shadow-sm" />
-            <span className="absolute -bottom-0.5 -end-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0B2239]" />
+          <span className="relative w-12 h-12 rounded-full overflow-hidden shadow-[0_8px_22px_-4px_rgba(0,84,166,0.55)] ring-2 ring-white/80 dark:ring-slate-900/80 bg-[#0B2239]">
+            {/* Animated Flowing Mesh Gradient Layers inside Circle */}
+            <motion.span
+              aria-hidden="true"
+              animate={{ rotate: 360, scale: [1, 1.15, 1] }}
+              transition={{ duration: 7, repeat: Infinity, ease: 'linear' }}
+              className="absolute -inset-2 opacity-95"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, #0054A6, #06B6D4, #10B981, #38BDF8, #0B2239, #0054A6)',
+                filter: 'blur(6px)',
+              }}
+            />
+            <motion.span
+              aria-hidden="true"
+              animate={{ x: [-6, 8, -4, -6], y: [4, -6, 6, 4], scale: [1, 1.2, 0.95, 1] }}
+              transition={{ duration: 5.5, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute top-1 left-1 w-7 h-7 rounded-full bg-cyan-300/80 mix-blend-screen"
+              style={{ filter: 'blur(7px)' }}
+            />
+            <motion.span
+              aria-hidden="true"
+              animate={{ x: [6, -7, 5, 6], y: [-5, 7, -4, -5], scale: [0.95, 1.18, 1, 0.95] }}
+              transition={{ duration: 6.2, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute bottom-1 right-1 w-7 h-7 rounded-full bg-emerald-400/80 mix-blend-screen"
+              style={{ filter: 'blur(7px)' }}
+            />
+            {/* Crisp Glass Core + Tiny Spark */}
+            <span className="absolute inset-[2px] rounded-full bg-gradient-to-br from-white/25 via-transparent to-black/20 flex items-center justify-center">
+              <Sparkles className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]" />
+            </span>
           </span>
-          <span className="flex flex-col items-start text-start leading-tight">
-            <span className="text-xs font-black text-white tracking-tight">
-              {isAr ? 'اسأل SaaedAI' : 'Ask SaaedAI'}
+          {(data.unreadFineCount ?? 0) > 0 && (
+            <span className="absolute -top-0.5 -end-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
+              {data.unreadFineCount}
             </span>
-            <span className="text-[10px] font-semibold text-sky-100/95">
-              {(data.unreadFineCount ?? 0) > 0
-                ? isAr
-                  ? `${data.unreadFineCount ?? 0} مخالفة للدفع`
-                  : `${data.unreadFineCount ?? 0} fine to settle`
-                : isAr
-                  ? 'مواقف · تذاكر · سحب'
-                  : 'GPS · Tickets · Towing'}
-            </span>
+          )}
+          <span className="px-1.5 py-0.5 rounded-full bg-[#0B2239]/85 dark:bg-white/90 text-white dark:text-[#0B2239] text-[9px] font-extrabold tracking-tight shadow-xs backdrop-blur-xs leading-none">
+            SaaedAI
           </span>
         </motion.button>
       )}

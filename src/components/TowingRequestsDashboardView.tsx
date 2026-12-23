@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Star,
   Truck,
   Wallet,
   X,
@@ -58,6 +59,9 @@ interface TowingReq {
   dispatchNote?: string | null;
   actionSummary?: string | null;
   etaMin?: number | null;
+  rating?: number | null;
+  ratingComment?: string | null;
+  ratedAt?: string | null;
   createdAt: string;
 }
 
@@ -443,7 +447,18 @@ export function TowingRequestsDashboardView({
                 </div>
 
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] text-slate-500 truncate">{r.customerName}</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[10.5px] text-slate-500 truncate">{r.customerName}</span>
+                    {typeof r.rating === 'number' && r.rating > 0 && (
+                      <span
+                        title={r.ratingComment || `${r.rating}/5`}
+                        className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700 text-[10px] font-black tabular-nums"
+                      >
+                        <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                        {r.rating}/5
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setDetailReq(r)}
@@ -531,6 +546,36 @@ export function TowingRequestsDashboardView({
                     <button type="button" disabled={busy} onClick={() => void handleAssignFromDetail(detailReq)} className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer">
                       <CheckCircle2 className="w-3.5 h-3.5" /> {isAr ? 'اعتماد وإسناد' : 'Approve & Assign'}
                     </button>
+                  </div>
+                )}
+
+                {detailReq.status === 'closed' && (
+                  <div className="p-3 rounded-xl border border-amber-200/90 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/25 flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        {isAr ? 'تقييم العميل' : 'Customer Rating'}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                        {detailReq.rating
+                          ? detailReq.ratingComment || (isAr ? 'تم التقييم من قبل العميل' : 'Rated by customer')
+                          : isAr
+                            ? 'بانتظار تقييم العميل'
+                            : 'Awaiting customer rating'}
+                      </div>
+                    </div>
+                    {detailReq.rating ? (
+                      <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-700 shrink-0">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3.5 h-3.5 ${s <= (detailReq.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'}`}
+                          />
+                        ))}
+                        <span className="ms-1 font-mono text-[11px] font-black text-amber-700 dark:text-amber-300">
+                          {detailReq.rating}/5
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 )}
 
