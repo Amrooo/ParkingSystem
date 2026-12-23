@@ -314,6 +314,7 @@ export function evaluatePlateStatus(params: EvaluatePlateStatusParams): PlateSta
   const isZoneEligiblePermit = (p: PaymentPermitRecord) =>
     matchesCurrentZone(p.zoneId) ||
     p.type === 'All Zones Permit' ||
+    p.type === 'POD Permit' ||
     p.type === 'Villa Parking' ||
     p.type === 'Company Permit';
   // Prioritize an active valid session/permit in the CURRENT zone (or city-wide) before any other-zone record

@@ -9967,15 +9967,25 @@ async function startServer() {
       rawPhotoUrls[0] || (typeof req.body?.photoUrl === 'string' ? req.body.photoUrl : '');
     const linkedViolationId = typeof req.body?.linkedViolationId === 'string' ? req.body.linkedViolationId : undefined;
 
-    if (!photoUrl || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoUrl)) {
+    if (
+      authUser.role === 'inspector' &&
+      (!photoUrl || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoUrl))
+    ) {
       return res.status(422).json({
         error: 'Site verification photo is mandatory to close a field task.',
         code: 'PHOTO_REQUIRED',
       });
     }
 
+    if ((authUser.role === 'admin' || authUser.role === 'ops') && !note) {
+      return res.status(422).json({
+        error: 'A closure reason is required when Admin/Operations closes a task.',
+        code: 'REASON_REQUIRED',
+      });
+    }
+
     closeIncidentWithOutcome(inc, outcome, note || 'Field task completed with site photo proof.', photoUrl, linkedViolationId);
-    inc.closePhotoUrls = rawPhotoUrls.length > 0 ? rawPhotoUrls : [photoUrl];
+    inc.closePhotoUrls = rawPhotoUrls.length > 0 ? rawPhotoUrls : photoUrl ? [photoUrl] : [];
     const unit = fieldInspectors.find((i) => i.id === inc.assignedInspectorId);
     if (unit) {
       unit.status = 'available';
@@ -10047,6 +10057,25 @@ async function startServer() {
         error: `24-Hour Duplicate Violation Rule: ${cleanPlate} was already violated (${dup.id} · ${dup.violationType}). Next violation allowed in ~${remHrs}h.`,
         code: 'DUPLICATE_VIOLATION_24H',
       });
+    }
+
+    // Hard non-bypassable rule: ANY active POD Permit holder can NEVER be fined for POD misuse across any zone
+    if (vType === 'POD misuse') {
+      const targetFp = plateFingerprint(cleanPlate);
+      const activePodPermit = paymentsPermits.find(
+        (p) =>
+          p.status === 'active' &&
+          p.type === 'POD Permit' &&
+          plateFingerprint(p.plate) === targetFp &&
+          new Date(p.validUntil).getTime() >= Date.now()
+      );
+      if (activePodPermit) {
+        return res.status(409).json({
+          error: `Exempt: Vehicle ${cleanPlate} holds an active POD Permit (${activePodPermit.id || 'POD'}, valid until ${new Date(activePodPermit.validUntil).toLocaleDateString('en-GB')}). POD misuse violations are strictly blocked.`,
+          code: 'POD_PERMIT_EXEMPT',
+          permitId: activePodPermit.id,
+        });
+      }
     }
 
     const isZeroGraceRuleViolation =
@@ -10647,6 +10676,24 @@ async function startServer() {
     }
 
     if (decision === 'confirm') {
+      // Hard non-bypassable rule: Admin/Ops can NEVER confirm a POD misuse fine for an active POD Permit holder
+      if (c.violationType === 'POD misuse') {
+        const targetFp = plateFingerprint(nextPlate);
+        const activePodPermit = paymentsPermits.find(
+          (p) =>
+            p.status === 'active' &&
+            p.type === 'POD Permit' &&
+            plateFingerprint(p.plate) === targetFp &&
+            new Date(p.validUntil).getTime() >= Date.now()
+        );
+        if (activePodPermit) {
+          return res.status(409).json({
+            error: `Exempt: Vehicle ${nextPlate} holds an active POD Permit (${activePodPermit.id || 'POD'}). Confirming a POD misuse violation is blocked across all systems.`,
+            code: 'POD_PERMIT_EXEMPT',
+            permitId: activePodPermit.id,
+          });
+        }
+      }
 
       const duplicate = !forceDuplicate ? hasRecentDuplicateFine(nextPlate, c.zoneId, c.id, c.violationType) : undefined;
       if (duplicate) {

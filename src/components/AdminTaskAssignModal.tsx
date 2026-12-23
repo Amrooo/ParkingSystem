@@ -105,13 +105,13 @@ export const ADMIN_TASK_TEMPLATES: TaskTemplateDef[] = [
   {
     key: 'camera_sensor_check',
     incidentType: 'camera_fault',
-    titleEn: 'Camera / Sensor / Signage Check',
-    titleAr: 'فحص الكاميرات والمستشعرات واللوحات',
-    descEn: 'Inspect on-site ANPR camera, bay sensor, or parking signage and submit a photo report.',
-    descAr: 'فحص كاميرا ANPR أو مستشعر الموقف أو اللوحات الإرشادية وإرسال تقرير مصور.',
-    processEn: ['Inspect target hardware or signage on site', 'Capture condition photo', 'Submit condition note & close task'],
-    processAr: ['فحص الجهاز أو اللوحة في الموقع', 'التقاط صورة للحالة الراهنة', 'إرسال التقرير وإغلاق المهمة'],
-    defaultSeverity: 'low',
+    titleEn: 'Inspect Registered Asset',
+    titleAr: 'فحص أصل موقف مسجل',
+    descEn: 'Select a registered asset (sign, camera, sensor, kiosk, EV charger) to inspect and attach a photo report.',
+    descAr: 'اختر أصلاً مسجلاً (لوحة، كاميرا، مستشعر، جهاز دفع، شاحن EV) لفحصه وإرفاق تقرير مصور.',
+    processEn: ['Navigate to target asset location', 'Capture condition evidence photo', 'Set asset status (Operational / Damaged / Broken)'],
+    processAr: ['التوجه لموقع الأصل المستهدف', 'التقاط صورة إثبات للحالة', 'تحديد حالة الأصل (سليم / متضرر / معطل)'],
+    defaultSeverity: 'medium',
   },
 ];
 
@@ -201,6 +201,8 @@ interface AdminTaskAssignModalProps {
   state: ParkingHubState;
   selectedAreaId?: string;
   initialAsset?: SelectedMapAsset | null;
+  initialTaskKey?: AdminTaskActionType;
+  initialRegisteredAssetId?: string;
   lang: Language;
   onAssigned?: (message: string) => void;
 }
@@ -211,6 +213,8 @@ export function AdminTaskAssignModal({
   state,
   selectedAreaId,
   initialAsset = null,
+  initialTaskKey,
+  initialRegisteredAssetId,
   lang,
   onAssigned,
 }: AdminTaskAssignModalProps) {
@@ -236,10 +240,28 @@ export function AdminTaskAssignModal({
   const [instructions, setInstructions] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [registeredAssets, setRegisteredAssets] = useState<
+    Array<{ id: string; code: string; name: string; nameAr?: string; assetType: string; zoneId: string; bayCode?: string; condition: string; photoUrl?: string }>
+  >([]);
+  const [selectedRegisteredAssetId, setSelectedRegisteredAssetId] = useState<string>('');
 
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
+    authFetch('/api/assets')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.assets)) {
+          setRegisteredAssets(json.assets);
+        }
+      })
+      .catch(() => {});
+    if (initialTaskKey) {
+      setTaskKey(initialTaskKey);
+    }
+    if (initialRegisteredAssetId) {
+      setSelectedRegisteredAssetId(initialRegisteredAssetId);
+    }
     if (initialAsset) {
       setAssetKind(initialAsset.kind);
       if (initialAsset.kind === 'inspector') setInspectorId(initialAsset.id);
@@ -248,7 +270,7 @@ export function AdminTaskAssignModal({
       if (initialAsset.zoneId) setZoneId(initialAsset.zoneId);
       if (initialAsset.spaceId) setSpaceId(initialAsset.spaceId);
     }
-  }, [open, initialAsset]);
+  }, [open, initialAsset, initialTaskKey, initialRegisteredAssetId]);
 
   const selectedInspectorTemplate = useMemo(
     () => ADMIN_TASK_TEMPLATES.find((t) => t.key === taskKey) || ADMIN_TASK_TEMPLATES[0],
@@ -581,6 +603,72 @@ export function AdminTaskAssignModal({
               })}
             </div>
           )}
+
+          {assetKind !== 'towing' && registeredAssets.length > 0 && (() => {
+            const lockedAsset = initialRegisteredAssetId
+              ? registeredAssets.find((a) => a.id === initialRegisteredAssetId)
+              : null;
+            return (
+              <div className="p-3 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800 space-y-1.5">
+                <label className="text-[11px] font-extrabold text-[#0054A6] dark:text-sky-300 flex items-center gap-1.5">
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <span>
+                    {lockedAsset
+                      ? pickLang(lang, { en: 'Target Parking Asset (Selected)', ar: 'الأصل المستهدف (محدد)' })
+                      : pickLang(lang, { en: 'Parking Asset to Inspect (Optional)', ar: 'اختر أصل الموقف للفحص (اختياري)' })}
+                  </span>
+                </label>
+
+                {lockedAsset ? (
+                  <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900 border border-[#0054A6]/35">
+                    {lockedAsset.photoUrl ? (
+                      <img src={lockedAsset.photoUrl} alt={lockedAsset.name} className="w-10 h-10 rounded-lg object-cover shrink-0" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-lg bg-sky-50 dark:bg-slate-800 flex items-center justify-center text-[#0054A6] shrink-0">
+                        <Camera className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                        {isAr && lockedAsset.nameAr ? lockedAsset.nameAr : lockedAsset.name}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500 truncate">
+                        {lockedAsset.zoneId}{lockedAsset.bayCode ? ` · ${lockedAsset.bayCode}` : ''} · {lockedAsset.assetType.replace(/_/g, ' ')} · {lockedAsset.condition.replace(/_/g, ' ')}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <select
+                    value={selectedRegisteredAssetId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedRegisteredAssetId(nextId);
+                      const ast = registeredAssets.find((a) => a.id === nextId);
+                      if (ast) {
+                        setZoneId(ast.zoneId);
+                        if (ast.bayCode) setSpaceId(ast.bayCode);
+                        if (assetKind === 'inspector') setTaskKey('camera_sensor_check');
+                        setInstructions(
+                          `Inspect ${ast.name} (${ast.assetType.replace(/_/g, ' ')}) at ${ast.zoneId}${ast.bayCode ? ` / ${ast.bayCode}` : ''}. Capture evidence photo and confirm condition (Operational / Damaged / Broken).`
+                        );
+                      }
+                    }}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#0054A6] cursor-pointer"
+                  >
+                    <option value="">
+                      {pickLang(lang, { en: '— Select a registered asset (optional) —', ar: '— اختر أصلاً مسجلاً (اختياري) —' })}
+                    </option>
+                    {registeredAssets.map((ast) => (
+                      <option key={ast.id} value={ast.id}>
+                        {(isAr && ast.nameAr ? ast.nameAr : ast.name)} · {ast.zoneId}
+                        {ast.bayCode ? ` / ${ast.bayCode}` : ''} ({ast.condition.replace(/_/g, ' ')})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            );
+          })()}
 
           {assetKind === 'robot' && (
             <div className="grid grid-cols-3 gap-2">

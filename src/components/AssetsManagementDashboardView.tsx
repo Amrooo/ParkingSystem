@@ -4,8 +4,10 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   Building2,
+  Camera,
   CheckCircle2,
   Clock,
+  Download,
   Navigation,
   Phone,
   Plus,
@@ -15,6 +17,8 @@ import {
   Send,
   ShieldCheck,
   Truck,
+  Upload,
+  X,
 } from 'lucide-react';
 import type { ParkingHubState } from '../types/parkingHub';
 import { authFetch } from '../utils/authClient';
@@ -29,6 +33,7 @@ import {
 } from './Rich3DIcons';
 import { RobotsRmsView } from './RobotsRmsView';
 import { UaeLicensePlate } from './UaePlateAndDossier';
+import { AdminTaskAssignModal } from './AdminTaskAssignModal';
 import { mobilePatrolVehicle } from '../assets/media';
 
 interface AssetItem {
@@ -40,7 +45,15 @@ interface AssetItem {
   zoneId: string;
   bayCode?: string;
   locationNote?: string;
-  condition: 'operational' | 'issue_reported' | 'under_maintenance' | 'pending_verification';
+  photoUrl?: string;
+  condition:
+    | 'operational'
+    | 'damaged'
+    | 'broken'
+    | 'offline'
+    | 'issue_reported'
+    | 'under_maintenance'
+    | 'pending_verification';
 }
 
 interface AssetReportItem {
@@ -165,6 +178,103 @@ export function AssetsManagementDashboardView({
   const [newType, setNewType] = useState('signage');
   const [newZone, setNewZone] = useState(state.zones[0]?.id || 'PZ_A1');
   const [newBay, setNewBay] = useState('');
+  const [importingCsv, setImportingCsv] = useState(false);
+  const [assignAssetTarget, setAssignAssetTarget] = useState<AssetItem | null>(null);
+
+  const handleDownloadCsvTemplate = () => {
+    const csv = [
+      'code,assetType,name,nameAr,zoneId,bayCode,locationNote,condition',
+      'AST-SIGN-101,signage,Parking Sign North,لوحة مواقف الشمال,PZ_A1,PU_1,North Entry Curb,operational',
+      'AST-CAM-102,anpr_camera,ANPR Camera Gate 2,كاميرا البوابة 2,PZ_A1,PU_4,Pole 4 Facing East,operational',
+      'AST-MTR-103,payment_kiosk,Solar Meter K-103,جهاز دفع K-103,PZ_A1,PU_8,Sidewalk Plaza,damaged',
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'saaed-parking-assets-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportCsvFile = async (file: File | undefined) => {
+    if (!file) return;
+    setImportingCsv(true);
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length < 2) {
+        onToast?.('err', pickLang(lang, { en: 'File has no data rows.', ar: 'الملف لا يحتوي على صفوف بيانات.' }));
+        return;
+      }
+      const sep = lines[0].includes('\t') ? '\t' : ',';
+      const headers = lines[0].split(sep).map((h) => h.trim().replace(/^"|"$/g, ''));
+      const rows = lines.slice(1).map((line) => {
+        const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+        const obj: Record<string, string> = {};
+        headers.forEach((h, i) => {
+          obj[h] = cols[i] || '';
+        });
+        return obj;
+      });
+      const res = await authFetch('/api/assets/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assets: rows }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Import failed');
+      onToast?.(
+        'ok',
+        pickLang(lang, {
+          en: `Imported ${data.importedCount} asset(s) (${data.skippedCount || 0} skipped).`,
+          ar: `تم استيراد ${data.importedCount} أصل (تم تخطي ${data.skippedCount || 0}).`,
+        })
+      );
+      await loadData();
+    } catch (err) {
+      onToast?.('err', err instanceof Error ? err.message : 'Excel/CSV import failed');
+    } finally {
+      setImportingCsv(false);
+    }
+  };
+
+  const handleUploadAssetPhoto = (assetId: string, file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl.startsWith('data:image/')) return;
+      try {
+        const res = await authFetch(`/api/assets/${encodeURIComponent(assetId)}/photo`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ photoUrl: dataUrl }),
+        });
+        if (!res.ok) throw new Error('Photo upload failed');
+        setAssets((prev) => prev.map((a) => (a.id === assetId ? { ...a, photoUrl: dataUrl } : a)));
+        onToast?.('ok', pickLang(lang, { en: 'Asset photo attached.', ar: 'تم إرفاق صورة الأصل.' }));
+      } catch {
+        onToast?.('err', pickLang(lang, { en: 'Could not save asset photo.', ar: 'تعذر حفظ صورة الأصل.' }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleChangeAssetCondition = async (assetId: string, condition: AssetItem['condition']) => {
+    try {
+      const res = await authFetch(`/api/assets/${encodeURIComponent(assetId)}/condition`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ condition }),
+      });
+      if (!res.ok) throw new Error('Condition update failed');
+      setAssets((prev) => prev.map((a) => (a.id === assetId ? { ...a, condition } : a)));
+      onToast?.('ok', pickLang(lang, { en: `Asset status updated to ${condition.replace(/_/g, ' ')}.`, ar: 'تم تحديث حالة الأصل.' }));
+    } catch {
+      onToast?.('err', pickLang(lang, { en: 'Failed to update asset condition.', ar: 'تعذر تحديث حالة الأصل.' }));
+    }
+  };
 
   // Mobile ANPR Patrol Vehicles (Full Vehicle Details + 4×6h Driver Shift Rotation)
   const defaultZoneId = state.zones[0]?.id || 'PZ_A1';
@@ -578,17 +688,6 @@ export function AssetsManagementDashboardView({
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>{isAr ? 'تحديث' : 'Refresh'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSubTab('registry');
-                setShowCreate((s) => !s);
-              }}
-              className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{pickLang(lang, { en: 'Define Coded Asset', ar: 'تعريف أصل جديد' })}</span>
             </button>
           </div>
         </div>
@@ -1185,18 +1284,56 @@ export function AssetsManagementDashboardView({
       {/* ===================== TAB 4: CODED FIELD ASSETS REGISTRY ===================== */}
       {subTab === 'registry' && (
         <div className="space-y-3.5">
+          {/* Action Toolbar: Add Single Asset + Import Excel/CSV + Download Template */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreate((v) => !v)}
+                className="h-9 px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{pickLang(lang, { en: 'Add Asset', ar: 'إضافة أصل' })}</span>
+              </button>
+              <label className="h-9 px-3.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{importingCsv ? (isAr ? 'جاري الاستيراد...' : 'Importing...') : pickLang(lang, { en: 'Import Excel / CSV', ar: 'استيراد إكسل / CSV' })}</span>
+                <input
+                  type="file"
+                  accept=".csv,.tsv,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    void handleImportCsvFile(f);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleDownloadCsvTemplate}
+                className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#0054A6] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#0054A6]" />
+                <span>{pickLang(lang, { en: 'CSV Template', ar: 'نموذج CSV' })}</span>
+              </button>
+            </div>
+            <span className="text-[11px] font-mono font-bold text-slate-500">
+              {assets.length} {pickLang(lang, { en: 'assets registered', ar: 'أصل مسجل' })}
+            </span>
+          </div>
+
           {showCreate && (
             <form onSubmit={handleCreateAsset} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border-2 border-teal-500/35 shadow-sm space-y-3">
               <div className="text-xs font-extrabold text-teal-700 dark:text-teal-400">
                 {pickLang(lang, { en: 'Register & Code New Parking Asset', ar: 'تعريف وترقيم أصل موقف جديد' })}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <select value={newType} onChange={(e) => setNewType(e.target.value)} className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold">
                   {assetTypes.map((t) => (
-                    <option key={t.id} value={t.id}>{isAr ? t.ar : t.en} ({t.prefix})</option>
+                    <option key={t.id} value={t.id}>{isAr ? t.ar : t.en}</option>
                   ))}
                 </select>
-                <input type="text" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder={isAr ? 'الرمز (تلقائي إذا فارغ)' : 'Asset Code (auto if empty)'} className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono" />
                 <input type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={isAr ? 'اسم الأصل' : 'Asset Name / Description'} className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs" />
                 <div className="grid grid-cols-2 gap-2">
                   <input type="text" value={newZone} onChange={(e) => setNewZone(e.target.value)} placeholder="Zone" className="h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono" />
@@ -1215,25 +1352,125 @@ export function AssetsManagementDashboardView({
               <motion.div
                 key={a.id}
                 whileHover={{ y: -2 }}
-                className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2"
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden flex flex-col"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 text-white font-mono text-[11px] font-extrabold">{a.code}</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                    a.condition === 'operational' ? 'bg-emerald-100 text-emerald-800'
-                    : a.condition === 'issue_reported' ? 'bg-rose-100 text-rose-800'
-                    : a.condition === 'under_maintenance' ? 'bg-amber-100 text-amber-800'
-                    : 'bg-sky-100 text-sky-800'
-                  }`}>
-                    {a.condition.replace(/_/g, ' ')}
+                {/* Asset Photo Banner + Quick Attach Photo */}
+                <div className="relative h-28 bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center overflow-hidden">
+                  {a.photoUrl ? (
+                    <img src={a.photoUrl} alt={a.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="text-center text-slate-400">
+                      <Camera className="w-6 h-6 mx-auto mb-1 opacity-60" />
+                      <span className="text-[10px] font-bold">{isAr ? 'لا توجد صورة' : 'No asset photo'}</span>
+                    </div>
+                  )}
+                  <span className="absolute top-2 start-2 px-2 py-0.5 rounded-lg bg-slate-900/90 text-white font-mono text-[10.5px] font-extrabold shadow-xs">
+                    {a.code}
                   </span>
+                  <label className="absolute bottom-2 end-2 px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 hover:bg-[#0054A6] hover:text-white text-slate-800 dark:text-slate-100 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-xs transition-colors">
+                    <Camera className="w-3 h-3" />
+                    <span>{a.photoUrl ? (isAr ? 'تغيير' : 'Photo') : (isAr ? 'إرفاق صورة' : 'Attach Photo')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        handleUploadAssetPhoto(a.id, f);
+                      }}
+                    />
+                  </label>
                 </div>
-                <div className="text-sm font-extrabold text-slate-900 dark:text-white">{isAr ? a.nameAr : a.name}</div>
-                <div className="text-xs text-slate-500">{a.zoneId} {a.bayCode ? `· ${a.bayCode}` : ''} · {a.assetType.replace(/_/g, ' ')}</div>
-                {a.locationNote && <div className="text-[11px] text-slate-400">{a.locationNote}</div>}
+
+                <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">
+                      {isAr ? a.nameAr : a.name}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 font-mono">
+                      <span className="truncate">
+                        {a.zoneId} {a.bayCode ? `· ${a.bayCode}` : ''} · {a.assetType.replace(/_/g, ' ')}
+                      </span>
+                      {(() => {
+                        const z = state.zones.find((zn) => zn.id === a.zoneId || zn.code === a.zoneId);
+                        const sp = state.spaces.find((s) => s.zoneId === (z?.id || a.zoneId) && (s.code === a.bayCode || s.id === a.bayCode));
+                        const lat = sp?.lat ?? z?.lat;
+                        const lng = sp?.lng ?? z?.lng;
+                        return typeof lat === 'number' && typeof lng === 'number' ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${lat},${lng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="shrink-0 inline-flex items-center gap-1 font-sans font-bold text-[#0054A6] dark:text-sky-400 hover:underline"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>{isAr ? 'خريطة' : 'Map'}</span>
+                          </a>
+                        ) : null;
+                      })()}
+                    </div>
+                    {a.locationNote && <div className="text-[10.5px] text-slate-400 truncate">{a.locationNote}</div>}
+                  </div>
+
+                  {/* Direct Condition Selector */}
+                  <div className="flex items-center gap-2 mt-auto pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <select
+                      value={a.condition}
+                      onChange={(e) => void handleChangeAssetCondition(a.id, e.target.value as AssetItem['condition'])}
+                      className={`h-8 flex-1 px-2 rounded-lg text-[10.5px] font-extrabold cursor-pointer outline-none border ${
+                        a.condition === 'operational'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                          : a.condition === 'damaged' || a.condition === 'broken' || a.condition === 'issue_reported'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
+                            : a.condition === 'offline' || a.condition === 'under_maintenance'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+                              : 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800'
+                      }`}
+                    >
+                      <option value="operational">{isAr ? 'يعمل بشكل سليم' : 'Operational'}</option>
+                      <option value="damaged">{isAr ? 'متضرر' : 'Damaged'}</option>
+                      <option value="broken">{isAr ? 'معطل / مكسور' : 'Broken'}</option>
+                      <option value="offline">{isAr ? 'غير متصل' : 'Offline'}</option>
+                      <option value="issue_reported">{isAr ? 'بلاغ عطل' : 'Issue Reported'}</option>
+                      <option value="under_maintenance">{isAr ? 'تحت الصيانة' : 'Under Maintenance'}</option>
+                      <option value="pending_verification">{isAr ? 'بانتظار التحقق' : 'Pending Verification'}</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setAssignAssetTarget(a)}
+                      className="h-8 px-2.5 rounded-lg bg-[#0F2942] hover:bg-[#0054A6] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>{isAr ? 'توجيه فحص' : 'Assign Task'}</span>
+                    </button>
+                  </div>
+                </div>
               </motion.div>
             ))}
           </div>
+
+          {/* Reuse Unified Assign Task Popup directly from any Asset Card */}
+          <AdminTaskAssignModal
+            open={Boolean(assignAssetTarget)}
+            onClose={() => setAssignAssetTarget(null)}
+            state={state}
+            lang={lang}
+            initialTaskKey="camera_sensor_check"
+            initialRegisteredAssetId={assignAssetTarget?.id}
+            initialAsset={
+              assignAssetTarget
+                ? {
+                    kind: 'inspector',
+                    id: state.fieldInspectors?.[0]?.id || 'INS-01',
+                    name: assignAssetTarget.name,
+                    zoneId: assignAssetTarget.zoneId,
+                    spaceId: assignAssetTarget.bayCode,
+                  }
+                : null
+            }
+            onAssigned={(msg) => onToast?.('ok', msg)}
+          />
         </div>
       )}
 

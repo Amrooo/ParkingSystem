@@ -14,6 +14,9 @@ export type ParkingAssetType =
 
 export type ParkingAssetCondition =
   | 'operational'
+  | 'damaged'
+  | 'broken'
+  | 'offline'
   | 'issue_reported'
   | 'under_maintenance'
   | 'pending_verification';
@@ -33,6 +36,7 @@ export interface ParkingAssetRecord {
   zoneId: string;
   bayCode?: string;
   locationNote?: string;
+  photoUrl?: string;
   condition: ParkingAssetCondition;
   installedAt: string;
   updatedAt: string;
@@ -232,6 +236,111 @@ export function registerAssetsLifecycleRoutes(
     saveAssetsStore();
     deps.broadcastState();
     res.status(201).json({ ok: true, asset: record });
+  });
+
+  // Bulk Excel/CSV import of parking assets
+  app.post('/api/assets/import', deps.requireRoles('admin', 'ops', 'owner'), (req, res) => {
+    const rows = Array.isArray(req.body?.assets) ? (req.body.assets as Array<Record<string, any>>) : [];
+    if (rows.length === 0) {
+      return res.status(400).json({ ok: false, error: 'No asset rows provided for import.' });
+    }
+    const now = new Date().toISOString();
+    const created: ParkingAssetRecord[] = [];
+    let skipped = 0;
+
+    for (const row of rows.slice(0, 500)) {
+      const rawName = String(row.name || row.assetName || row.title || '').trim();
+      if (!rawName) {
+        skipped++;
+        continue;
+      }
+      const rawType = String(row.assetType || row.type || 'signage').trim().toLowerCase();
+      const typeMeta =
+        ASSET_TYPES.find((t) => t.id === rawType || t.en.toLowerCase().includes(rawType) || t.prefix.toLowerCase().includes(rawType)) ||
+        ASSET_TYPES[0];
+      const nextNum = String(parkingAssets.length + created.length + 1).padStart(3, '0');
+      const cleanCode = String(row.code || row.assetCode || `${typeMeta.prefix}-${nextNum}`)
+        .trim()
+        .toUpperCase();
+      if (parkingAssets.some((a) => a.code.toUpperCase() === cleanCode)) {
+        skipped++;
+        continue;
+      }
+      const validConds: ParkingAssetCondition[] = [
+        'operational',
+        'damaged',
+        'broken',
+        'offline',
+        'issue_reported',
+        'under_maintenance',
+        'pending_verification',
+      ];
+      const rawCond = String(row.condition || row.status || 'operational').trim().toLowerCase().replace(/\s+/g, '_') as ParkingAssetCondition;
+      const cond: ParkingAssetCondition = validConds.includes(rawCond) ? rawCond : 'operational';
+
+      const rec: ParkingAssetRecord = {
+        id: `ASSET-${Date.now().toString().slice(-6)}-${created.length}`,
+        code: cleanCode,
+        name: rawName.slice(0, 140),
+        nameAr: String(row.nameAr || rawName).trim().slice(0, 140),
+        assetType: typeMeta.id,
+        zoneId: String(row.zoneId || row.zone || row.location || 'PZ_A1').trim(),
+        bayCode: row.bayCode || row.bay ? String(row.bayCode || row.bay).trim() : undefined,
+        locationNote: row.locationNote || row.location ? String(row.locationNote || row.location).trim().slice(0, 180) : undefined,
+        photoUrl: typeof row.photoUrl === 'string' && row.photoUrl.startsWith('data:image/') ? row.photoUrl : undefined,
+        condition: cond,
+        installedAt: now,
+        updatedAt: now,
+      };
+      parkingAssets.unshift(rec);
+      created.push(rec);
+    }
+
+    saveAssetsStore();
+    deps.broadcastState();
+    res.status(201).json({ ok: true, importedCount: created.length, skippedCount: skipped, assets: created });
+  });
+
+  // Attach / update asset photo
+  app.post('/api/assets/:id/photo', deps.requireRoles('admin', 'ops', 'owner', 'inspector'), (req, res) => {
+    const asset = parkingAssets.find((a) => a.id === req.params.id || a.code === req.params.id);
+    if (!asset) return res.status(404).json({ ok: false, error: 'Asset not found.' });
+    const photoUrl = typeof req.body?.photoUrl === 'string' ? req.body.photoUrl : '';
+    if (!photoUrl || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoUrl)) {
+      return res.status(400).json({ ok: false, error: 'Valid image data URL required.' });
+    }
+    asset.photoUrl = photoUrl;
+    asset.updatedAt = new Date().toISOString();
+    saveAssetsStore();
+    deps.broadcastState();
+    res.json({ ok: true, asset });
+  });
+
+  // Update asset condition directly (operational, damaged, broken, offline, under_maintenance, etc.)
+  app.post('/api/assets/:id/condition', deps.requireRoles('admin', 'ops', 'owner', 'inspector'), (req, res) => {
+    const asset = parkingAssets.find((a) => a.id === req.params.id || a.code === req.params.id);
+    if (!asset) return res.status(404).json({ ok: false, error: 'Asset not found.' });
+    const validConds: ParkingAssetCondition[] = [
+      'operational',
+      'damaged',
+      'broken',
+      'offline',
+      'issue_reported',
+      'under_maintenance',
+      'pending_verification',
+    ];
+    const nextCond = String(req.body?.condition || '').trim().toLowerCase() as ParkingAssetCondition;
+    if (!validConds.includes(nextCond)) {
+      return res.status(400).json({ ok: false, error: 'Invalid asset condition.' });
+    }
+    asset.condition = nextCond;
+    if (typeof req.body?.photoUrl === 'string' && req.body.photoUrl.startsWith('data:image/')) {
+      asset.photoUrl = req.body.photoUrl;
+    }
+    asset.updatedAt = new Date().toISOString();
+    saveAssetsStore();
+    deps.broadcastState();
+    res.json({ ok: true, asset });
   });
 
   // Step 2 (Inspector): Report an asset condition/issue with multiple photos -> sends to Operations

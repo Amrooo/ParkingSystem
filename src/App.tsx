@@ -7,6 +7,7 @@ import {
   Camera,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
   Globe,
   Layers,
   LogOut,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import type { ParkingHubState, ParkingSystemConfig, PaymentPermitRecord } from './types/parkingHub';
 import { DigitalTwinView } from './components/DigitalTwinView';
+import { TasksStatusDashboardView } from './components/TasksStatusDashboardView';
 import { InspectionCasesView } from './components/InspectionCasesView';
 import { RobotsRmsView } from './components/RobotsRmsView';
 import { CamerasAnprView } from './components/CamerasAnprView';
@@ -64,6 +66,7 @@ import { authFetch, clearAuthSession, getAuthToken, getAuthUserSession, setAuthS
 type NavTab =
   | 'digital_twin'
   | 'inspection'
+  | 'tasks_status'
   | 'robots'
   | 'cameras_anpr'
   | 'gis_areas'
@@ -847,6 +850,7 @@ export default function App() {
       ? [
           'digital_twin',
           'inspection',
+          'tasks_status',
           'robots',
           'cameras_anpr',
           'gis_areas',
@@ -860,7 +864,7 @@ export default function App() {
         ]
       : operator.role === 'owner'
         ? ['analytics', 'gis_areas', 'integration']
-        : ['digital_twin', 'inspection', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'towing_requests', 'assets_management', 'analytics']
+        : ['digital_twin', 'inspection', 'tasks_status', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'towing_requests', 'assets_management', 'analytics']
   );
 
   const effectiveTab: NavTab = allowedTabSet.has(activeTab)
@@ -1151,6 +1155,35 @@ export default function App() {
                   setSidebarOpen(false);
                 }}
               />
+            )}
+            {allowedTabSet.has('tasks_status') && !sidebarCollapsed && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('tasks_status');
+                  setSidebarOpen(false);
+                }}
+                className={`w-full ms-3 max-w-[calc(100%-0.75rem)] px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 transition-all cursor-pointer border ${
+                  activeTab === 'tasks_status'
+                    ? 'bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white border-sky-400/50 shadow-md shadow-[#0054A6]/25'
+                    : 'bg-white/75 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#0054A6]/50 hover:text-[#0054A6]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeTab === 'tasks_status' ? 'bg-emerald-300' : 'bg-[#0054A6]'}`} />
+                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{pickLang(lang, { en: 'Tasks Status', ar: 'حالة المهام' })}</span>
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] font-black tabular-nums ${
+                    activeTab === 'tasks_status'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                >
+                  {(hubState?.opsIncidents || []).filter((t) => t.status !== 'closed').length}
+                </span>
+              </button>
             )}
           </div>
           )}
@@ -1796,6 +1829,13 @@ export default function App() {
                     onOpenCase={handleOpenCase}
                     onOpenConfigurator={() => setActiveTab('configurator')}
                     onRefreshState={fetchState}
+                  />
+                )}
+                {effectiveTab === 'tasks_status' && allowedTabSet.has('tasks_status') && (
+                  <TasksStatusDashboardView
+                    state={scopedHubState}
+                    lang={lang}
+                    onRefresh={() => void fetchState()}
                   />
                 )}
                 {effectiveTab === 'towing_requests' && allowedTabSet.has('towing_requests') && (

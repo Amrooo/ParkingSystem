@@ -1746,7 +1746,9 @@ export function DigitalTwinView({
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          if (caseRecord) {
+                                          const isCompliantBay =
+                                            space.paymentStatus === 'paid' || space.paymentStatus === 'permit';
+                                          if (caseRecord && !isCompliantBay && caseRecord.stage !== 'rejected') {
                                             onOpenCase(caseRecord.id);
                                           } else {
                                             setSelectedEntity({ kind: 'space', id: space.id });
@@ -1755,7 +1757,10 @@ export function DigitalTwinView({
                                         }}
                                         className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] active:scale-[0.98] cursor-pointer ${actionButtonClass}`}
                                       >
-                                        {caseRecord
+                                        {caseRecord &&
+                                        space.paymentStatus !== 'paid' &&
+                                        space.paymentStatus !== 'permit' &&
+                                        caseRecord.stage !== 'rejected'
                                           ? pickLang(lang, {
                                               en: 'Review Case',
                                               ar: 'مراجعة الحالة',
@@ -2849,7 +2854,10 @@ export function DigitalTwinView({
                           );
                         })()}
 
-                        {linkedCase ? (() => {
+                        {linkedCase &&
+                        selectedSpace.paymentStatus !== 'permit' &&
+                        selectedSpace.paymentStatus !== 'paid' &&
+                        linkedCase.stage !== 'rejected' ? (() => {
                           const linkedIsZeroGrace =
                             linkedCase.violationType === 'Restricted zone' ||
                             linkedCase.violationType === 'POD misuse' ||
@@ -2870,9 +2878,7 @@ export function DigitalTwinView({
                                   ? 'bg-gradient-to-r from-[#E11D48] to-[#BE123C] hover:from-[#F43F5E] hover:to-[#E11D48] shadow-rose-500/25'
                                   : linkedCase.stage === 'deferred'
                                     ? 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 shadow-indigo-500/25'
-                                    : linkedCase.stage === 'rejected'
-                                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-500/25'
-                                      : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-500/25'
+                                    : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-500/25'
                               }`}
                             >
                               <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
