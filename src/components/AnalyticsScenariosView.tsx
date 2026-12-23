@@ -243,56 +243,79 @@ export function AnalyticsScenariosView({
         </div>
       </div>
 
-      {/* Detection & Recognition Verification Benchmarks */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-emerald-300/75 via-white/90 to-sky-300/65 dark:from-emerald-500/45 dark:via-slate-700/80 dark:to-sky-500/40 shadow-2xs">
-          <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">{t.anaOccDetection}</div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {state.analytics.occupancyDetectionAccuracy.toFixed(2)}%
+      {/* Real-Time Operational KPIs (Computed from Live System State) */}
+      {(() => {
+        const totalBays = state.spaces.length;
+        const occupiedBays = state.spaces.filter((s) => s.status !== 'free').length;
+        const occPct = totalBays > 0 ? Math.round((occupiedBays / totalBays) * 100) : 0;
+        const freeBays = totalBays - occupiedBays;
+        const openCases = state.cases.filter(
+          (c) => ['awaiting_review', 'returned', 'disputed'].includes(c.stage)
+        ).length;
+        const confirmedCases = state.cases.filter((c) => c.stage === 'confirmed').length;
+        const activeTasks = (state.opsIncidents || []).filter((i) => i.status !== 'closed').length;
+        const closedTasks = (state.opsIncidents || []).filter((i) => i.status === 'closed').length;
+        const activePermits = state.paymentsPermits.filter(
+          (p) => p.status === 'active' && p.type !== 'Active Session'
+        ).length;
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-emerald-300/75 via-white/90 to-sky-300/65 dark:from-emerald-500/45 dark:via-slate-700/80 dark:to-sky-500/40 shadow-2xs">
+              <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  {pickLang(lang, { en: 'Live Occupancy Rate', ar: 'نسبة الإشغال المباشرة' })}
+                </div>
+                <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {occPct}%
+                </div>
+                <div className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {occupiedBays}/{totalBays} {pickLang(lang, { en: `occupied · ${freeBays} free`, ar: `مشغول · ${freeBays} شاغر` })}
+                </div>
+              </div>
             </div>
-            <div className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              {t.anaBenchmark} &ge; 98.80%
-            </div>
-          </div>
-        </div>
 
-        <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-sky-300/75 via-white/90 to-teal-300/65 dark:from-sky-500/45 dark:via-slate-700/80 dark:to-teal-500/40 shadow-2xs">
-          <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">{t.anaStationary}</div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {state.analytics.stationaryClassificationAccuracy.toFixed(2)}%
+            <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-rose-300/75 via-white/90 to-amber-300/65 dark:from-rose-500/45 dark:via-slate-700/80 dark:to-amber-500/40 shadow-2xs">
+              <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  {pickLang(lang, { en: 'Active Violation Cases', ar: 'حالات المخالفات النشطة' })}
+                </div>
+                <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {openCases}
+                </div>
+                <div className="mt-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                  {confirmedCases} {pickLang(lang, { en: 'confirmed fines', ar: 'مخالفة مؤكدة' })}
+                </div>
+              </div>
             </div>
-            <div className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              {t.anaBenchmark} &ge; 98.80%
-            </div>
-          </div>
-        </div>
 
-        <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-indigo-300/75 via-white/90 to-sky-300/65 dark:from-indigo-500/45 dark:via-slate-700/80 dark:to-sky-500/40 shadow-2xs">
-          <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">{t.anaSpatialAssign}</div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {state.analytics.spaceAssignmentAccuracy.toFixed(2)}%
+            <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-sky-300/75 via-white/90 to-indigo-300/65 dark:from-sky-500/45 dark:via-slate-700/80 dark:to-indigo-500/40 shadow-2xs">
+              <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  {pickLang(lang, { en: 'Field Tasks & Permits', ar: 'المهام الميدانية والتصاريح' })}
+                </div>
+                <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {activeTasks}
+                </div>
+                <div className="mt-1 text-[11px] font-semibold text-[#0054A6] dark:text-sky-400 tabular-nums">
+                  {closedTasks} {pickLang(lang, { en: `closed · ${activePermits} permits`, ar: `مغلقة · ${activePermits} تصريح` })}
+                </div>
+              </div>
             </div>
-            <div className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              {t.anaBenchmark} &ge; 93.70%
-            </div>
-          </div>
-        </div>
 
-        <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-amber-300/75 via-white/90 to-emerald-300/65 dark:from-amber-500/45 dark:via-slate-700/80 dark:to-emerald-500/40 shadow-2xs">
-          <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">{t.anaDailyRev}</div>
-            <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              AED {state.analytics.dailyRevenueAed.toLocaleString()}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-              {t.anaCoverage}: {state.analytics.inspectionCoveragePct.toFixed(1)}%
+            <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-amber-300/75 via-white/90 to-emerald-300/65 dark:from-amber-500/45 dark:via-slate-700/80 dark:to-emerald-500/40 shadow-2xs">
+              <div className="h-full bg-white/90 dark:bg-[#111827]/92 backdrop-blur-xl rounded-2xl p-3.5">
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">{t.anaDailyRev}</div>
+                <div className="mt-1 text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  AED {state.analytics.dailyRevenueAed.toLocaleString()}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  {t.anaCoverage}: {state.analytics.inspectionCoveragePct.toFixed(1)}%
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Entity & Parking Area Portfolio Analysis */}
       <div className="p-[1.5px] rounded-[25.5px] bg-gradient-to-br from-sky-300/75 via-white/95 to-emerald-300/65 dark:from-sky-500/45 dark:via-slate-700/80 dark:to-emerald-500/40 shadow-xs">

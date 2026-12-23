@@ -1738,8 +1738,39 @@ export function YandexGeoNetworkMap({
 
     for (const sp of visibleBays) {
       if (typeof sp.lat !== 'number' || typeof sp.lng !== 'number') continue;
-      // Only draw status dots on actual parking slots — never on restricted zones/areas
-      if (sp.type === 'Restricted') continue;
+      // Draw custom Restricted zone/area polygon in dashed rose-red (no status dot)
+      if ((sp.type as string) === 'Restricted') {
+        if (sp.vehicleBbox && sp.vehicleBbox.length >= 3) {
+          const rPoly = L.polygon(
+            sp.vehicleBbox.map((c) => [c.lat, c.lng] as [number, number]),
+            {
+              pane: 'bayHitPane',
+              color: '#E11D48',
+              weight: 2.6,
+              dashArray: '5, 4',
+              fillColor: '#E11D48',
+              fillOpacity: 0.34,
+            }
+          )
+            .bindTooltip(`<b>${escapeHtml(sp.code)}</b> · RESTRICTED AREA`, {
+              direction: 'top',
+              sticky: true,
+            })
+            .addTo(layer);
+          rPoly.on('mouseover', () => {
+            rPoly.setStyle({ weight: 3.4, fillOpacity: 0.48 });
+            rPoly.bringToFront();
+          });
+          rPoly.on('mouseout', () => {
+            rPoly.setStyle({ weight: 2.6, fillOpacity: 0.34 });
+          });
+          rPoly.on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            onSelectSpaceRef.current(sp.id);
+          });
+        }
+        continue;
+      }
       const dotColor =
         sp.status === 'free'
           ? '#10B981'
@@ -1780,12 +1811,13 @@ export function YandexGeoNetworkMap({
           onSelectSpaceRef.current(sp.id);
         });
       }
-      if (sp.status !== 'free' && sp.vehicleBbox && sp.vehicleBbox.length >= 3) {
+      if (sp.vehicleBbox && sp.vehicleBbox.length >= 3) {
         const bLat = sp.vehicleBbox.reduce((sum, p) => sum + p.lat, 0) / sp.vehicleBbox.length;
         const bLng = sp.vehicleBbox.reduce((sum, p) => sum + p.lng, 0) / sp.vehicleBbox.length;
         const cosLat = Math.cos((sp.lat * Math.PI) / 180);
         const ownMeters = Math.hypot((bLat - sp.lat) * 111320, (bLng - sp.lng) * 111320 * cosLat);
         const sitsInsideDifferentFreeBay =
+          sp.status !== 'free' &&
           ownMeters > 7 &&
           visibleBays.some(
             (other) =>
@@ -1795,25 +1827,41 @@ export function YandexGeoNetworkMap({
               typeof other.lng === 'number' &&
               Math.hypot((bLat - other.lat) * 111320, (bLng - other.lng) * 111320 * cosLat) < 4.5
           );
-        if (ownMeters <= 12 && !sitsInsideDifferentFreeBay) {
+        if (ownMeters <= 25 && !sitsInsideDifferentFreeBay) {
+          const isRestrictedBay = (sp.type as string) === 'Restricted';
+          const polyStroke = isRestrictedBay
+            ? '#E11D48'
+            : sp.status !== 'free'
+              ? dotColor
+              : sp.type === 'EV'
+                ? '#10B981'
+                : sp.type === 'POD'
+                  ? '#06B6D4'
+                  : sp.type === 'Premium'
+                    ? '#F59E0B'
+                    : '#0054A6';
           const bboxPoly = L.polygon(
             sp.vehicleBbox.map((c) => [c.lat, c.lng] as [number, number]),
             {
               pane: 'bayHitPane',
-              color: dotColor,
-              weight: 2.2,
-              fillColor: dotColor,
-              fillOpacity: 0.28,
+              color: polyStroke,
+              weight: isRestrictedBay ? 2.6 : 2.2,
+              dashArray: isRestrictedBay ? '5, 4' : undefined,
+              fillColor: polyStroke,
+              fillOpacity: isRestrictedBay ? 0.34 : sp.status !== 'free' ? 0.28 : 0.2,
             }
           )
             .bindTooltip(slotTipHtml, slotTooltipOpts)
             .addTo(layer);
           bboxPoly.on('mouseover', () => {
-            bboxPoly.setStyle({ weight: 3, fillOpacity: 0.42 });
+            bboxPoly.setStyle({ weight: 3.2, fillOpacity: 0.45 });
             bboxPoly.bringToFront();
           });
           bboxPoly.on('mouseout', () => {
-            bboxPoly.setStyle({ weight: 2.2, fillOpacity: 0.28 });
+            bboxPoly.setStyle({
+              weight: isRestrictedBay ? 2.6 : 2.2,
+              fillOpacity: isRestrictedBay ? 0.34 : sp.status !== 'free' ? 0.28 : 0.2,
+            });
           });
           bboxPoly.on('click', (e) => {
             L.DomEvent.stopPropagation(e);
@@ -2661,8 +2709,8 @@ export function YandexGeoNetworkMap({
         </div>
       )}
 
-      {/* Bottom-Right Live Google Maps Zoom (Z3..Z22) + Clear Streets / Satellite Switcher */}
-      <div className="absolute bottom-3 end-3 z-20 flex items-center gap-1.5">
+      {/* Bottom-Right Live Google Maps Zoom (Z3..Z22) + Clear Streets / Satellite Switcher (Always on Top) */}
+      <div className="absolute bottom-3 end-3 z-[450] flex items-center gap-1.5">
         <span className="px-2 py-1 rounded-xl bg-slate-900/88 text-white font-mono text-[10px] font-bold tabular-nums shadow-sm">
           Z{zoomLevel}/22
         </span>
