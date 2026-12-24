@@ -26,6 +26,11 @@ import { registerWebPushRoutes, sendCustomerWebPush } from './src/server/webPush
 import { registerTowingRoutes } from './src/server/towingService';
 import { registerAssetsLifecycleRoutes } from './src/server/assetsLifecycleService';
 import { registerPatrolAnprRoutes } from './src/server/patrolAnprService';
+import { registerMotoristParityRoutes } from './src/server/motoristParityService';
+import { registerSmartOpsRoutes } from './src/server/smartOpsService';
+import { registerEnterprisePlatformRoutes } from './src/server/enterprisePlatformService';
+import { registerOperationsSuiteRoutes } from './src/server/operationsSuiteService';
+import { registerCoverageControlRoutes } from './src/server/coverageControlService';
 import type {
   AnprNightlyRetrainStatus,
   AnprRead,
@@ -7657,7 +7662,76 @@ async function startServer() {
     broadcastState,
   });
 
-  // Authentication & Session Endpoints (5-Role RBAC)
+  registerMotoristParityRoutes(app, {
+    zones,
+    requireRoles,
+    getActiveDriverProfile: () => {
+      const p = getActiveDriverProfile();
+      return {
+        id: p.id,
+        name: p.fullName,
+        walletBalanceAed: p.walletBalanceAed,
+        phone: p.phone,
+        email: p.email,
+      };
+    },
+    chargeDriverWallet: (amountAed: number) => {
+      const p = getActiveDriverProfile();
+      if (p.walletBalanceAed < amountAed) return false;
+      p.walletBalanceAed = Number((p.walletBalanceAed - amountAed).toFixed(2));
+      savePersistedWorkspaceState();
+      return true;
+    },
+    creditDriverWallet: (amountAed: number) => {
+      const p = getActiveDriverProfile();
+      p.walletBalanceAed = Number((p.walletBalanceAed + amountAed).toFixed(2));
+      savePersistedWorkspaceState();
+    },
+    emitDriverNotice: (title: string, message: string) => {
+      const p = getActiveDriverProfile();
+      emitDriverNotice({
+        plate: 'SYSTEM',
+        kind: 'permit_activated',
+        title,
+        body: message,
+        driverId: p.id,
+      });
+    },
+    broadcastState,
+  });
+
+  registerSmartOpsRoutes(app, {
+    zones,
+    spaces,
+    cases,
+    robots,
+    fieldInspectors,
+    patrolUnits,
+    requireRoles,
+  });
+
+  registerEnterprisePlatformRoutes(app, {
+    requireRoles,
+  });
+
+  registerOperationsSuiteRoutes(app, {
+    zones,
+    spaces,
+    cases,
+    patrolUnits,
+    requireRoles,
+  });
+
+  registerCoverageControlRoutes(app, {
+    zones,
+    spaces,
+    cases,
+    robots,
+    cameras,
+    fieldInspectors,
+    patrolUnits,
+    requireRoles,
+  });
   app.get('/api/auth/status', (_req, res) => {
     const cfg = isAuthConfigured();
     res.json({

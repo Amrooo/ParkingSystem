@@ -42,6 +42,9 @@ export interface ParkingArea {
   polygon?: Array<{ lat: number; lng: number }>;
   isCustom?: boolean;
   allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
+  parkingMode?: 'open' | 'closed';
+  operatingHoursPerDay?: number;
+  requiredScansPerDay?: number;
   createdAt?: string;
 }
 
@@ -94,6 +97,9 @@ export interface ParkingZone {
   gpkgLayers?: ZoneGpkgLayer[];
   isCustom?: boolean;
   allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
+  parkingMode?: 'open' | 'closed';
+  operatingHoursPerDay?: number;
+  requiredScansPerDay?: number;
   createdAt?: string;
   createdBy?: string;
 }

@@ -120,7 +120,7 @@ export const TRANSLATIONS = {
     // Digital Twin View KPIs
     kpiOccupancy: 'Observed Bay Occupancy',
     kpiAttention: 'Compliance Cases Queue',
-    kpiRobots: 'Autonomous RMS Fleet',
+    kpiRobots: 'Parking Resources',
     kpiAnpr: 'ANPR Recognition Rate',
     baysUnit: 'slots',
     freeLabel: 'free',
@@ -414,7 +414,7 @@ export const TRANSLATIONS = {
     // Digital Twin View KPIs
     kpiOccupancy: 'نسبة إشغال المواقف',
     kpiAttention: 'حالات قيد المراجعة',
-    kpiRobots: 'أسطول الروبوتات الذاتية',
+    kpiRobots: 'موارد المواقف',
     kpiAnpr: 'معدل دقة قراءة اللوحات',
     baysUnit: 'موقف',
     freeLabel: 'شاغر',
@@ -708,7 +708,7 @@ export const TRANSLATIONS = {
     // Digital Twin View KPIs
     kpiOccupancy: 'پارکنگ سلاٹس کا قبضہ',
     kpiAttention: 'زیرِ جائزہ کیسز',
-    kpiRobots: 'خودکار RMS فلیٹ',
+    kpiRobots: 'پارکنگ وسائل',
     kpiAnpr: 'ANPR شناخت کی شرح',
     baysUnit: 'سلاٹس',
     freeLabel: 'خالی',
@@ -1002,7 +1002,7 @@ export const TRANSLATIONS = {
     // Digital Twin View KPIs
     kpiOccupancy: 'Занятость парковочных мест',
     kpiAttention: 'Очередь инспекции',
-    kpiRobots: 'Автономный флот RMS',
+    kpiRobots: 'Ресурсы парковки',
     kpiAnpr: 'Точность ANPR',
     baysUnit: 'мест',
     freeLabel: 'свободно',

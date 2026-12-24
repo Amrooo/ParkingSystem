@@ -6,6 +6,7 @@ import {
   Building2,
   Camera,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Download,
   Navigation,
@@ -32,6 +33,7 @@ import {
   Icon3DTowingTruck,
 } from './Rich3DIcons';
 import { RobotsRmsView } from './RobotsRmsView';
+import { OperationsSuiteView } from './OperationsSuiteView';
 import { UaeLicensePlate } from './UaePlateAndDossier';
 import { AdminTaskAssignModal } from './AdminTaskAssignModal';
 import { mobilePatrolVehicle } from '../assets/media';
@@ -134,7 +136,7 @@ interface TowingFleetUnit {
   activeRequestId?: string | null;
 }
 
-export type AssetsSubTab = 'robots' | 'patrols' | 'towing' | 'drones' | 'registry' | 'reports';
+export type AssetsSubTab = 'robots' | 'patrols' | 'towing' | 'drones' | 'registry' | 'reports' | 'handovers';
 
 export function AssetsManagementDashboardView({
   state,
@@ -764,6 +766,18 @@ export function AssetsManagementDashboardView({
               count: stats.openReports,
               activeCls: 'from-amber-500 to-orange-600',
             },
+            {
+              id: 'handovers' as const,
+              icon3d: (
+                <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center shrink-0 text-emerald-700">
+                  <ClipboardCheck className="w-4 h-4" />
+                </span>
+              ),
+              en: 'Fleet Handover & Safety',
+              ar: 'استلام وتسليم وفحص الأسطول',
+              count: state.patrolUnits?.length || 0,
+              activeCls: 'from-emerald-600 to-teal-600',
+            },
           ].map((tab) => {
             const active = subTab === tab.id;
             return (
@@ -793,6 +807,16 @@ export function AssetsManagementDashboardView({
       </div>
 
       {/* ===================== TAB 1: ROBOTS (RMS) ===================== */}
+      {subTab === 'handovers' && (
+        <OperationsSuiteView
+          lang={lang}
+          zones={state.zones}
+          spaces={state.spaces}
+          visibleTabs={['fleet']}
+          defaultTab="fleet"
+          hideHeader
+        />
+      )}
       {subTab === 'robots' && (
         <RobotsRmsView state={state} lang={lang} onDispatchRobot={onDispatchRobot} />
       )}
@@ -1167,22 +1191,46 @@ export function AssetsManagementDashboardView({
             {droneUnits.map((drone) => {
               const isSelected = drone.id === selectedDrone?.id;
               return (
-                <motion.button
+                <div
                   key={drone.id}
+                  className={`p-[1.5px] rounded-[17.5px] transition-all shadow-2xs ${
+                    isSelected
+                      ? 'bg-gradient-to-br from-indigo-500 via-violet-400 to-sky-500 shadow-indigo-500/20'
+                      : 'bg-gradient-to-br from-slate-200/90 via-white/95 to-indigo-200/75 dark:from-slate-700/85 dark:via-slate-800/70 dark:to-indigo-600/35 hover:from-indigo-400/75 hover:to-violet-400/75'
+                  }`}
+                >
+                <motion.button
                   type="button"
                   whileHover={{ y: -2 }}
                   whileTap={{ scale: 0.99 }}
                   onClick={() => setSelectedDroneId(drone.id)}
-                  className={`relative overflow-hidden text-start p-4 rounded-2xl border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-indigo-500 ring-2 ring-indigo-500/25 shadow-lg'
-                      : 'border-slate-200/90 dark:border-slate-800 hover:border-indigo-400/50 shadow-xs'
-                  } bg-gradient-to-br from-white via-indigo-50/35 to-violet-50/40 dark:from-slate-900 dark:via-indigo-950/25 dark:to-slate-900`}
+                  className="group relative overflow-hidden w-full h-full text-start p-4 rounded-2xl bg-white/95 dark:bg-slate-900/95 transition-all cursor-pointer"
                 >
-                  <div className="space-y-3">
+                  {/* Drone Photo Fading Top-Right -> Bottom-Left (same concept as Robot RMS cards) */}
+                  <img
+                    src="/assets/icons/drone-card-photo.jpg"
+                    alt={drone.id}
+                    className="absolute inset-0 w-full h-full object-cover object-right-top opacity-[0.81] transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div
+                    className="absolute inset-0 dark:hidden"
+                    style={{
+                      background:
+                        'linear-gradient(225deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.58) 38%, rgba(255,255,255,0.93) 70%, rgba(255,255,255,0.98) 100%)',
+                    }}
+                  />
+                  <div
+                    className="hidden dark:block absolute inset-0"
+                    style={{
+                      background:
+                        'linear-gradient(225deg, rgba(15,23,42,0.14) 0%, rgba(15,23,42,0.72) 40%, rgba(15,23,42,0.95) 72%, rgba(15,23,42,0.99) 100%)',
+                    }}
+                  />
+
+                  <div className="relative z-10 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-500/15 backdrop-blur-md border border-indigo-400/35 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
                           <Radar className={`w-5 h-5 ${drone.status === 'airborne' ? 'animate-spin' : ''}`} style={{ animationDuration: '4s' }} />
                         </div>
                         <div className="min-w-0">
@@ -1190,28 +1238,37 @@ export function AssetsManagementDashboardView({
                           <div className="text-xs text-slate-600 dark:text-slate-300 truncate">{drone.model}</div>
                         </div>
                       </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0 ${
-                          drone.status === 'airborne'
-                            ? 'bg-indigo-600 text-white'
-                            : drone.status === 'charging'
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        }`}
-                      >
-                        {drone.status}
-                      </span>
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase whitespace-nowrap ${
+                            drone.status === 'airborne'
+                              ? 'bg-indigo-600 text-white'
+                              : drone.status === 'charging'
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300/60'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-300/60'
+                          }`}
+                        >
+                          {drone.status}
+                        </span>
+                        <div className="px-1.5 py-0.5 rounded-lg bg-white/85 dark:bg-slate-900/85 border border-indigo-400/45 backdrop-blur-md shadow-2xs flex items-center justify-center">
+                          <img
+                            src="/assets/icons/dispatch-drone-3d.png"
+                            alt={`${drone.id} Drone Logo`}
+                            className="w-8 h-6 object-contain drop-shadow-[0_2px_4px_rgba(15,41,66,0.22)]"
+                          />
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{drone.currentTask}</div>
+                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 max-w-[82%]">{drone.currentTask}</div>
 
-                    <div className="grid grid-cols-2 gap-3 text-[11px] font-mono">
+                    <div className="grid grid-cols-2 gap-3 text-[11px] font-mono max-w-[88%]">
                       <div>
                         <div className="flex justify-between text-slate-600 dark:text-slate-300 mb-1">
                           <span>{isAr ? 'البطارية' : 'Flight Bat'}</span>
                           <span className="font-bold">{drone.batteryPct}%</span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
                           <div className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500" style={{ width: `${drone.batteryPct}%` }} />
                         </div>
                       </div>
@@ -1220,7 +1277,7 @@ export function AssetsManagementDashboardView({
                           <span>{isAr ? 'اتصال 5G' : '5G Link'}</span>
                           <span className="font-bold">{drone.linkQualityPct}%</span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
                           <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500" style={{ width: `${drone.linkQualityPct}%` }} />
                         </div>
                       </div>
@@ -1232,6 +1289,7 @@ export function AssetsManagementDashboardView({
                     </div>
                   </div>
                 </motion.button>
+                </div>
               );
             })}
           </div>

@@ -59,6 +59,9 @@ export interface CreateZonePayload {
   tariffOffPeakAed: number;
   maxDurationHours: number;
   gracePeriodMinutes: number;
+  parkingMode?: 'open' | 'closed';
+  operatingHoursPerDay?: number;
+  requiredScansPerDay?: number;
   allowedPermitTypes?: Array<'Resident Permit' | 'All Zones Permit' | 'Villa Parking' | 'EV Pass' | 'POD Permit'>;
   entityId?: string;
   newEntity?: {
@@ -338,6 +341,9 @@ export function ParkingAreaBuilderModal({
 
   // Entity selection vs inline entity creation
   const [createNewEntity, setCreateNewEntity] = useState(false);
+  const [parkingMode, setParkingMode] = useState<'open' | 'closed'>('open');
+  const [operatingHoursPerDay, setOperatingHoursPerDay] = useState<number>(16);
+  const [formStep, setFormStep] = useState<1 | 2 | 3>(1);
   const [selectedEntityId, setSelectedEntityId] = useState<string>(entities[0]?.id || 'ENT-ITC');
   const [newEntName, setNewEntName] = useState('');
   const [newEntCode, setNewEntCode] = useState('');
@@ -735,6 +741,12 @@ export function ParkingAreaBuilderModal({
         tariffOffPeakAed,
         maxDurationHours,
         gracePeriodMinutes,
+        parkingMode,
+        operatingHoursPerDay,
+        requiredScansPerDay:
+          parkingMode === 'closed'
+            ? operatingHoursPerDay * 4
+            : Math.max(1, totalBays) * operatingHoursPerDay * 4,
         allowedPermitTypes,
         entityId: createNewEntity ? undefined : selectedEntityId,
         newEntity: createNewEntity
@@ -769,12 +781,12 @@ export function ParkingAreaBuilderModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-md flex items-center justify-center p-2 sm:p-3 overflow-y-auto lg:overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Create Parking Area & Assign Entity"
     >
-      <div className="w-full max-w-6xl bg-white dark:bg-[#0F172A] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col">
+      <div className="w-full max-w-7xl bg-white dark:bg-[#0F172A] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto max-h-[92vh] lg:h-[90vh] flex flex-col">
         {/* Top Modal Header */}
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900/80 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -812,10 +824,10 @@ export function ParkingAreaBuilderModal({
         </div>
 
         {/* Main 2-Column Body */}
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden p-3 sm:p-4 flex flex-col">
+          <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-4 flex-1 min-h-0">
             {/* LEFT COLUMN: .gpkg Site-Mapping Uploader + Interactive Map + Pre-Creation Analysis */}
-            <div className="lg:col-span-7 space-y-4">
+            <div className="lg:col-span-7 flex flex-col min-h-0 lg:overflow-y-auto pe-0.5 space-y-2.5">
               {/* Site-Mapping GeoPackage (.gpkg / .geojson) Uploader */}
               <div
                 onDragOver={(e) => {
@@ -829,7 +841,7 @@ export function ParkingAreaBuilderModal({
                   const file = e.dataTransfer.files?.[0];
                   if (file) void handleSiteMappingFile(file);
                 }}
-                className={`rounded-2xl border-2 border-dashed p-3.5 transition-all ${
+                className={`rounded-2xl border-2 border-dashed p-2.5 transition-all shrink-0 ${
                   isDragOver
                     ? 'border-[#0054A6] bg-[#0054A6]/10 dark:bg-sky-500/15'
                     : gpkgSummary
@@ -1234,104 +1246,89 @@ export function ParkingAreaBuilderModal({
                     </div>
                   </div>
 
-                  {/* Hand-Draw Rectangular Parking Slots Toolbar */}
-                  <div className="rounded-xl border border-sky-200/80 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSlotDrawEnabled((v) => !v)}
-                        className={`h-8 px-3 rounded-lg font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                          slotDrawEnabled
-                            ? 'bg-[#0054A6] text-white shadow-sm ring-2 ring-[#0054A6]/30'
-                            : 'bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white border border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        <Pentagon className="w-3.5 h-3.5" />
-                        <span>
-                          {slotDrawEnabled
-                            ? isAr ? 'جارٍ رسم المواقف (اضغط على الخريطة)' : 'Drawing Slots (Click Map)'
-                            : isAr ? 'رسم المواقف يدوياً' : 'Draw Slots by Hand'}
-                        </span>
-                      </button>
+                  {/* Compact Slot-Draw Options Strip — Only Shown When Active (Saves Full Row Height) */}
+                  {(slotDrawEnabled || importedSlots.length > 0) && (
+                    <div className="rounded-xl border border-sky-200/80 dark:border-sky-800 bg-sky-50/75 dark:bg-sky-950/35 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {slotDrawEnabled && (
+                          <>
+                            {([
+                              ['vertical', isAr ? 'عمودي' : 'Vertical'],
+                              ['parallel', isAr ? 'موازي' : 'Parallel'],
+                              ['side', isAr ? 'مائل 45°' : 'Side 45°'],
+                            ] as const).map(([key, label]) => (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => setSlotOrientation(key)}
+                                className={`h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                                  slotOrientation === key
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                            <select
+                              value={slotDrawType}
+                              onChange={(e) => setSlotDrawType(e.target.value as any)}
+                              className="h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold cursor-pointer"
+                            >
+                              <option value="Standard">{isAr ? 'عادي' : 'Standard'}</option>
+                              <option value="EV">EV</option>
+                              <option value="POD">POD</option>
+                              <option value="Premium">{isAr ? 'مميز' : 'Premium'}</option>
+                              <option value="Restricted">{isAr ? 'ممنوع' : 'Restricted'}</option>
+                            </select>
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => setSlotDrawAngle((a) => (a - 15 + 360) % 360)}
+                                className="h-7 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold cursor-pointer"
+                                title="Rotate -15°"
+                              >
+                                -15°
+                              </button>
+                              <span className="px-1.5 font-mono text-[10.5px] font-bold text-slate-500">
+                                {slotDrawAngle}°
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSlotDrawAngle((a) => (a + 15) % 360)}
+                                className="h-7 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold cursor-pointer"
+                                title="Rotate +15°"
+                              >
+                                +15°
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
 
-                      {slotDrawEnabled && (
-                        <>
-                          {([
-                            ['vertical', isAr ? 'عمودي' : 'Vertical'],
-                            ['parallel', isAr ? 'موازي' : 'Parallel'],
-                            ['side', isAr ? 'مائل 45°' : 'Side 45°'],
-                          ] as const).map(([key, label]) => (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => setSlotOrientation(key)}
-                              className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${
-                                slotOrientation === key
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                          <select
-                            value={slotDrawType}
-                            onChange={(e) => setSlotDrawType(e.target.value as any)}
-                            className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold cursor-pointer"
+                      {importedSlots.length > 0 && (
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] font-extrabold text-[#0054A6]">
+                            {importedSlots.length} {isAr ? 'موقف' : 'slots'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setImportedSlots((prev) => prev.slice(0, -1))}
+                            className="h-6 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold cursor-pointer"
                           >
-                            <option value="Standard">{isAr ? 'عادي' : 'Standard'}</option>
-                            <option value="EV">EV</option>
-                            <option value="POD">POD</option>
-                            <option value="Premium">{isAr ? 'مميز' : 'Premium'}</option>
-                            <option value="Restricted">{isAr ? 'ممنوع' : 'Restricted'}</option>
-                          </select>
-                          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
-                            <button
-                              type="button"
-                              onClick={() => setSlotDrawAngle((a) => (a - 15 + 360) % 360)}
-                              className="h-8 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold cursor-pointer"
-                              title="Rotate -15°"
-                            >
-                              -15°
-                            </button>
-                            <span className="px-1.5 font-mono text-[10.5px] font-bold text-slate-500">
-                              {slotDrawAngle}°
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setSlotDrawAngle((a) => (a + 15) % 360)}
-                              className="h-8 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold cursor-pointer"
-                              title="Rotate +15°"
-                            >
-                              +15°
-                            </button>
-                          </div>
-                        </>
+                            {isAr ? 'تراجع' : 'Undo'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setImportedSlots([])}
+                            className="h-6 px-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 border border-rose-200 dark:border-rose-800 text-[10.5px] font-bold cursor-pointer"
+                          >
+                            {isAr ? 'مسح' : 'Clear'}
+                          </button>
+                        </div>
                       )}
                     </div>
-
-                    {importedSlots.length > 0 && (
-                      <div className="inline-flex items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] font-extrabold text-[#0054A6]">
-                          {importedSlots.length} {isAr ? 'موقف' : 'slots'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setImportedSlots((prev) => prev.slice(0, -1))}
-                          className="h-7 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold cursor-pointer"
-                        >
-                          {isAr ? 'تراجع' : 'Undo'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setImportedSlots([])}
-                          className="h-7 px-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 border border-rose-200 dark:border-rose-800 text-[10.5px] font-bold cursor-pointer"
-                        >
-                          {isAr ? 'مسح' : 'Clear'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  )}
 
                   <ZoneMapPicker
                     zones={state.zones}
@@ -1341,6 +1338,7 @@ export function ParkingAreaBuilderModal({
                     parcelMode={parcelMode}
                     parcelAngle={parcelAngle}
                     slotDrawEnabled={slotDrawEnabled}
+                    onToggleSlotDraw={() => setSlotDrawEnabled((v) => !v)}
                     onDrawSlotClick={handleDrawSlotClick}
                     onChangeParcelMode={(nextMode) => {
                       setParcelMode(nextMode);
@@ -1539,11 +1537,39 @@ export function ParkingAreaBuilderModal({
               </div>
             </div>
 
-            {/* RIGHT COLUMN: Area Hierarchy + Entity + Zone + Bays */}
-            <div className="lg:col-span-5 space-y-3.5">
+            {/* RIGHT COLUMN: Smart 3-Step No-Scroll Studio Panel + Pinned Action Bar */}
+            <div className="lg:col-span-5 flex flex-col min-h-0 h-full">
+              {/* Smart 3-Step Pill Switcher */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 mb-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                {(
+                  [
+                    [1, isAr ? '1. المنطقة والجهة' : '1. Area & Entity'],
+                    [2, isAr ? '2. التعرفة والتصاريح' : '2. Tariffs & Permits'],
+                    [3, isAr ? '3. المواقف والمسح' : '3. Bays & 15m Plan'],
+                  ] as const
+                ).map(([stepNum, label]) => {
+                  const active = formStep === stepNum;
+                  return (
+                    <button
+                      key={stepNum}
+                      type="button"
+                      onClick={() => setFormStep(stepNum)}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer truncate ${
+                        active
+                          ? 'bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
 
+              {/* Scroll-free Active Step Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pe-0.5">
               {/* Step 0: Parent Parking Area Mode (New Area vs Zone inside existing Area) */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5 bg-white dark:bg-slate-900">
+              <div className={formStep === 1 ? 'rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-white dark:bg-slate-900' : 'hidden'}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400" />
@@ -1634,7 +1660,7 @@ export function ParkingAreaBuilderModal({
               </div>
 
               {/* Step 1: Entity Assignment */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5 bg-white dark:bg-slate-900">
+              <div className={formStep === 1 ? 'rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-white dark:bg-slate-900' : 'hidden'}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400" />
@@ -1763,7 +1789,7 @@ export function ParkingAreaBuilderModal({
               </div>
 
               {/* Step 2: Zone Identity & Tariffs */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5 bg-white dark:bg-slate-900">
+              <div className={formStep === 2 ? 'rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-white dark:bg-slate-900' : 'hidden'}>
                 <div className="text-xs font-extrabold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-[#0054A6] dark:text-sky-400" />
                   <span>
@@ -1942,7 +1968,7 @@ export function ParkingAreaBuilderModal({
               </div>
 
               {/* Step 3: Bay Capacity & Mix Builder */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5 bg-white dark:bg-slate-900">
+              <div className={formStep === 3 ? 'rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-white dark:bg-slate-900' : 'hidden'}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-900 dark:text-white">
                     {pickLang(lang, {
@@ -2047,34 +2073,128 @@ export function ParkingAreaBuilderModal({
                 </div>
               )}
 
-              {/* Submit Actions */}
-              <div className="flex items-center justify-end gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:from-[#004488] hover:to-[#0369A1] text-white text-xs font-extrabold shadow-md shadow-[#0054A6]/25 transition-all cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    {submitting
-                      ? isAr
-                        ? 'جاري الحفظ والمزامنة...'
-                        : 'Saving & Syncing...'
-                      : pickLang(lang, {
-                          en: `Save ${code || defaultCode} & Apply RMS`,
-                          ar: `حفظ ${code || defaultCode} وتطبيق قواعد RMS`,
-                          ur: `${code || defaultCode} محفوظ کریں اور RMS لاگو کریں`,
-                          ru: `Сохранить ${code || defaultCode} и применить RMS`,
-                        })}
+              {/* Monitoring Mode (Open Slot vs Closed Area) + Auto 15-Minute Required Scans Calculator */}
+              <div className={formStep === 3 ? 'p-3 rounded-2xl bg-sky-50/85 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 space-y-2' : 'hidden'}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#0F2942] dark:text-sky-200">
+                    {isAr ? 'نمط الرصد وجدول المسح المطلوب (كل 15 دقيقة)' : 'Monitoring Mode & 15-Min Required Scans'}
                   </span>
-                </button>
+                  <span className="px-2 py-0.5 rounded-full bg-[#0054A6] text-white text-[10px] font-mono font-bold">
+                    4× / hr
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setParkingMode('open')}
+                    className={`py-2 px-3 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                      parkingMode === 'open'
+                        ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {isAr ? 'موقف مفتوح (رصد بالسلوت)' : 'Open Lot (By Slot)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setParkingMode('closed')}
+                    className={`py-2 px-3 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                      parkingMode === 'closed'
+                        ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {isAr ? 'موقف مغلق (رصد بالموقف)' : 'Closed Lot (By Area)'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <label className="font-bold text-slate-600 dark:text-slate-300">
+                    {isAr ? 'ساعات التشغيل يومياً:' : 'Operating Hours / Day:'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    value={operatingHoursPerDay}
+                    onChange={(e) => setOperatingHoursPerDay(Math.max(1, Math.min(24, Number(e.target.value) || 16)))}
+                    className="w-20 h-8 px-2 rounded-lg border border-sky-300 bg-white dark:bg-slate-900 font-mono text-xs font-bold text-center"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-sky-200/70">
+                    <div className="text-[10px] text-slate-500">
+                      {isAr ? 'عدد دورات المسح يومياً (كل 15 د)' : 'Daily Sweeps (15m cycle)'}
+                    </div>
+                    <div className="text-base font-black font-mono text-[#0054A6]">
+                      {operatingHoursPerDay * 4}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/70">
+                    <div className="text-[10px] text-slate-500">
+                      {parkingMode === 'closed'
+                        ? isAr ? 'مسحات البوابة / اليوم' : 'Gate Area Scans / Day'
+                        : isAr ? 'إجمالي مسحات المواقف / اليوم' : 'Total Bay Scans / Day'}
+                    </div>
+                    <div className="text-base font-black font-mono text-emerald-600">
+                      {parkingMode === 'closed'
+                        ? operatingHoursPerDay * 4
+                        : Math.max(1, totalBays) * operatingHoursPerDay * 4}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              </div>
+
+              {/* Pinned Bottom Action Bar (Always Visible — Zero Scrolling) */}
+              <div className="shrink-0 pt-2.5 mt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-white dark:bg-[#0F172A]">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    {isAr ? 'إلغاء' : 'Cancel'}
+                  </button>
+                  {formStep > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setFormStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3) : s))}
+                      className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      {isAr ? 'السابق' : 'Back'}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {formStep < 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setFormStep((s) => (s < 3 ? ((s + 1) as 1 | 2 | 3) : s))}
+                      className="px-3.5 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 text-[#0054A6] text-xs font-extrabold cursor-pointer"
+                    >
+                      {isAr ? 'التالي →' : 'Next →'}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] hover:from-[#004488] hover:to-[#0369A1] text-white text-xs font-extrabold shadow-md shadow-[#0054A6]/25 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {submitting
+                        ? isAr
+                          ? 'جاري الحفظ...'
+                          : 'Saving...'
+                        : pickLang(lang, {
+                            en: `Save ${code || defaultCode}`,
+                            ar: `حفظ ${code || defaultCode}`,
+                            ur: `${code || defaultCode} محفوظ کریں`,
+                            ru: `Сохранить ${code || defaultCode}`,
+                          })}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

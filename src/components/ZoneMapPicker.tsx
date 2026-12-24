@@ -494,6 +494,7 @@ interface ZoneMapPickerProps {
   hiddenLayerNames?: string[];
   focusLayerRequest?: { tableName: string; nonce: number } | null;
   slotDrawEnabled?: boolean;
+  onToggleSlotDraw?: () => void;
   onDrawSlotClick?: (pt: LatLngPoint) => void;
   entityColorHex?: string;
   lang?: Language;
@@ -517,6 +518,7 @@ export function ZoneMapPicker({
   hiddenLayerNames = [],
   focusLayerRequest,
   slotDrawEnabled = false,
+  onToggleSlotDraw,
   onDrawSlotClick,
   entityColorHex = '#0054A6',
   lang = 'en',
@@ -1166,6 +1168,28 @@ export function ZoneMapPicker({
                 })}
               </span>
             </button>
+
+            {onToggleSlotDraw && (
+              <button
+                type="button"
+                onClick={onToggleSlotDraw}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                  slotDrawEnabled
+                    ? 'bg-[#0054A6] text-white shadow-xs ring-2 ring-[#0054A6]/25'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Pentagon className="w-3.5 h-3.5" />
+                <span>
+                  {pickLang(lang, {
+                    en: slotDrawEnabled ? 'Drawing Slots' : 'Draw Slots',
+                    ar: slotDrawEnabled ? 'جارٍ رسم المواقف' : 'رسم المواقف',
+                    ur: 'سلاٹس بنائیں',
+                    ru: 'Слоты',
+                  })}
+                </span>
+              </button>
+            )}
           </div>
 
           {!drawActive && parcelMode === 'auto' && (

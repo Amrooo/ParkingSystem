@@ -315,7 +315,7 @@ export function ParkingTicketCard({
                   type="button"
                   disabled={busy}
                   onClick={onExtend60m}
-                  className="min-h-[44px] px-2 rounded-xl bg-[#4A9F72] hover:bg-[#3B8B61] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="min-h-[44px] px-2 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   +1h
                 </button>

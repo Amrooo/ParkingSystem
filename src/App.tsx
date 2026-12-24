@@ -22,8 +22,12 @@ import {
   Receipt,
   Search,
   ShieldAlert,
+  Building2,
+  ShieldCheck,
   SlidersHorizontal,
+  Target,
   Smartphone,
+  Sparkles,
   Sun,
   Truck,
   Wrench,
@@ -37,6 +41,10 @@ import { RobotsRmsView } from './components/RobotsRmsView';
 import { CamerasAnprView } from './components/CamerasAnprView';
 import { IntegrationHubView } from './components/IntegrationHubView';
 import { AnalyticsScenariosView } from './components/AnalyticsScenariosView';
+import { SmartOpsIntelligenceView } from './components/SmartOpsIntelligenceView';
+import { EnterprisePlatformView } from './components/EnterprisePlatformView';
+import { OperationsSuiteView } from './components/OperationsSuiteView';
+import { CoverageControlCenterView } from './components/CoverageControlCenterView';
 import { ConfiguratorView } from './components/ConfiguratorView';
 import { PermitsBillingView } from './components/PermitsBillingView';
 import { AnprWorkbenchView } from './components/AnprWorkbenchView';
@@ -71,10 +79,13 @@ type NavTab =
   | 'cameras_anpr'
   | 'gis_areas'
   | 'anpr_workbench'
-  | 'integration'
   | 'permits_billing'
   | 'towing_requests'
   | 'assets_management'
+  | 'smart_ops'
+  | 'enterprise_platform'
+  | 'operations_suite'
+  | 'coverage_control'
   | 'analytics'
   | 'configurator';
 
@@ -90,6 +101,10 @@ export default function App() {
   const [selectedAreaId, setSelectedAreaId] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [analyticsSubTab, setAnalyticsSubTab] = useState<'kpi' | 'smart_ops'>('kpi');
+  const [gisAnprSubTab, setGisAnprSubTab] = useState<'gis' | 'anpr'>('gis');
+  const [coverageOpsSubTab, setCoverageOpsSubTab] = useState<'coverage' | 'suite'>('coverage');
+  const [permitsSubTab, setPermitsSubTab] = useState<'permits' | 'reserved'>('permits');
   const [darkMode, setDarkMode] = useState(false);
   const [areaBuilderOpen, setAreaBuilderOpen] = useState(false);
   const [taskAssignOpen, setTaskAssignOpen] = useState(false);
@@ -706,12 +721,6 @@ export default function App() {
       icon: Brain,
     },
     {
-      id: 'integration',
-      label: t.navIntegration,
-      breadcrumb: t.navIntegration,
-      icon: Network,
-    },
-    {
       id: 'permits_billing',
       label: t.navPermitsBilling,
       breadcrumb: t.navPermitsBilling,
@@ -855,16 +864,19 @@ export default function App() {
           'cameras_anpr',
           'gis_areas',
           'anpr_workbench',
-          'integration',
           'permits_billing',
           'towing_requests',
           'assets_management',
+          'smart_ops',
+          'enterprise_platform',
+          'operations_suite',
+          'coverage_control',
           'analytics',
           'configurator',
         ]
       : operator.role === 'owner'
-        ? ['analytics', 'gis_areas', 'integration']
-        : ['digital_twin', 'inspection', 'tasks_status', 'robots', 'cameras_anpr', 'gis_areas', 'integration', 'towing_requests', 'assets_management', 'analytics']
+        ? ['analytics', 'gis_areas']
+        : ['digital_twin', 'inspection', 'tasks_status', 'robots', 'cameras_anpr', 'gis_areas', 'towing_requests', 'assets_management', 'smart_ops', 'operations_suite', 'coverage_control', 'analytics']
   );
 
   const effectiveTab: NavTab = allowedTabSet.has(activeTab)
@@ -1156,7 +1168,7 @@ export default function App() {
                 }}
               />
             )}
-            {allowedTabSet.has('tasks_status') && !sidebarCollapsed && (
+            {allowedTabSet.has('tasks_status') && !sidebarCollapsed && (activeTab === 'inspection' || activeTab === 'tasks_status') && (
               <button
                 type="button"
                 onClick={() => {
@@ -1195,37 +1207,14 @@ export default function App() {
                   id: 'gis_areas' as const,
                   code: 'HUB' as const,
                   badgeCode: 'GIS',
-                  label: pickLang(lang, { en: 'GIS Areas & Cameras', ar: 'مناطق GIS والكاميرات' }),
+                  label: pickLang(lang, { en: 'GIS, Cameras & ANPR', ar: 'مناطق GIS والكاميرات و ANPR' }),
                   sub: pickLang(lang, {
-                    en: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} pending · Site VMS`,
-                    ar: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} بانتظار التفعيل · كاميرات`,
+                    en: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} pending · Cameras & ONNX Lab`,
+                    ar: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} بانتظار التفعيل · كاميرات ومختبر ANPR`,
                   }),
                   activeCardBg: 'bg-gradient-to-r from-[#0E7490] via-[#0891B2] to-[#0284C7] border-cyan-300/40 shadow-[0_8px_22px_rgba(8,145,178,0.36)]',
                   badgeTextOnWhite: 'bg-white text-[#0E7490]',
                   icon: Layers,
-                },
-                {
-                  id: 'anpr_workbench' as const,
-                  code: 'CFG' as const,
-                  badgeCode: 'LAB',
-                  label: pickLang(lang, { en: 'ANPR Test & Teach', ar: 'اختبار وتعليم ANPR' }),
-                  sub: pickLang(lang, {
-                    en: 'Admin ONNX Lab · 02:30 Retrain',
-                    ar: 'اختبار وتدريب محرك ساعد',
-                  }),
-                  activeCardBg: 'bg-gradient-to-r from-[#3730A3] via-[#4F46E5] to-[#6366F1] border-indigo-300/40 shadow-[0_8px_22px_rgba(79,70,229,0.36)]',
-                  badgeTextOnWhite: 'bg-white text-[#3730A3]',
-                  icon: Brain,
-                },
-                {
-                  id: 'integration' as const,
-                  code: 'HUB' as const,
-                  badgeCode: 'HUB',
-                  label: t.navIntegration,
-                  sub: 'REST · SSE · Partner v1',
-                  activeCardBg: 'bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#9333EA] border-violet-300/40 shadow-[0_8px_22px_rgba(124,58,237,0.36)]',
-                  badgeTextOnWhite: 'bg-white text-[#5B21B6]',
-                  icon: Network,
                 },
                 {
                   id: 'permits_billing' as const,
@@ -1269,15 +1258,39 @@ export default function App() {
                   icon: Wrench,
                 },
                 {
+                  id: 'coverage_control' as const,
+                  code: 'KPI' as const,
+                  badgeCode: '100%',
+                  label: pickLang(lang, { en: 'Coverage & Operations', ar: 'التغطية والعمليات' }),
+                  sub: pickLang(lang, {
+                    en: '100% Plan · Heatmaps & Feedback',
+                    ar: 'التغطية 100% · خرائط حرارية وشكاوى',
+                  }),
+                  activeCardBg: 'bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] border-sky-300/40 shadow-[0_8px_22px_rgba(2,132,199,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#0054A6]',
+                  icon: Target,
+                },
+                {
+                  id: 'enterprise_platform' as const,
+                  code: 'HUB' as const,
+                  badgeCode: 'API',
+                  label: pickLang(lang, { en: 'Platform & API', ar: 'المنصة و API' }),
+                  sub: pickLang(lang, {
+                    en: 'Tenants, Adapters & PDPL',
+                    ar: 'المستأجرون والمحولات و PDPL',
+                  }),
+                  activeCardBg: 'bg-gradient-to-r from-[#0F2942] via-[#1E3A8A] to-[#2563EB] border-blue-300/40 shadow-[0_8px_22px_rgba(37,99,235,0.36)]',
+                  badgeTextOnWhite: 'bg-white text-[#1E3A8A]',
+                  icon: Building2,
+                },
+                {
                   id: 'analytics' as const,
                   code: 'KPI' as const,
                   badgeCode: 'KPI',
-                  label: t.navAnalytics,
+                  label: pickLang(lang, { en: 'Analytics & AI', ar: 'التحليلات والذكاء الاصطناعي' }),
                   sub: pickLang(lang, {
-                    en: 'City Intelligence & KPIs',
-                    ar: 'ذكاء المدينة والمؤشرات',
-                    ur: 'گاڑیاں، KPIs اور منظرنامے',
-                    ru: 'Транспорт, KPI и сценарии',
+                    en: 'City KPIs, Leakage & Copilot',
+                    ar: 'المؤشرات والتوقعات والمساعد الذكي',
                   }),
                   activeCardBg: 'bg-gradient-to-r from-[#B45309] via-[#D97706] to-[#EA580C] border-amber-300/40 shadow-[0_8px_22px_rgba(217,119,6,0.36)]',
                   badgeTextOnWhite: 'bg-white text-[#B45309]',
@@ -1793,43 +1806,104 @@ export default function App() {
                   />
                 )}
                 {effectiveTab === 'gis_areas' && allowedTabSet.has('gis_areas') && (
-                  <EntityGisAreasView
-                    state={hubState || scopedHubState}
-                    lang={lang}
-                    onRefreshState={fetchState}
-                    onLocateZone={(zId) => {
-                      setFocusedZoneId(zId);
-                      setActiveTab('digital_twin');
-                    }}
-                  />
-                )}
-                {effectiveTab === 'anpr_workbench' && operator.role === 'admin' && (
-                  <AnprWorkbenchView
-                    state={hubState || scopedHubState}
-                    lang={lang}
-                    onRefreshState={fetchState}
-                  />
-                )}
-                {effectiveTab === 'integration' && allowedTabSet.has('integration') && (
-                  <IntegrationHubView
-                    state={scopedHubState}
-                    lang={lang}
-                    sseConnected={sseConnected}
-                    userRole={operator.role}
-                    onRefreshState={fetchState}
-                  />
+                  <div className="space-y-4">
+                    <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() => setGisAnprSubTab('gis')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                          gisAnprSubTab === 'gis'
+                            ? 'bg-gradient-to-r from-[#0E7490] to-[#0284C7] text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'GIS Areas & Cameras', ar: 'مناطق GIS والكاميرات' })}</span>
+                      </button>
+                      {operator.role === 'admin' && (
+                        <button
+                          type="button"
+                          onClick={() => setGisAnprSubTab('anpr')}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                            gisAnprSubTab === 'anpr'
+                              ? 'bg-gradient-to-r from-[#3730A3] to-[#6366F1] text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Brain className="w-3.5 h-3.5" />
+                          <span>{pickLang(lang, { en: 'ANPR Test & Teach', ar: 'اختبار وتعليم ANPR' })}</span>
+                        </button>
+                      )}
+                    </div>
+                    {gisAnprSubTab === 'anpr' && operator.role === 'admin' ? (
+                      <AnprWorkbenchView
+                        state={hubState || scopedHubState}
+                        lang={lang}
+                        onRefreshState={fetchState}
+                      />
+                    ) : (
+                      <EntityGisAreasView
+                        state={hubState || scopedHubState}
+                        lang={lang}
+                        onRefreshState={fetchState}
+                        onLocateZone={(zId) => {
+                          setFocusedZoneId(zId);
+                          setActiveTab('digital_twin');
+                        }}
+                      />
+                    )}
+                  </div>
                 )}
                 {effectiveTab === 'permits_billing' && allowedTabSet.has('permits_billing') && (
-                  <PermitsBillingView
-                    state={scopedHubState}
-                    lang={lang}
-                    operatorName={operator.fullName}
-                    onUpsertPermit={handleUpsertPermit}
-                    onSettleCase={handleSettleCase}
-                    onOpenCase={handleOpenCase}
-                    onOpenConfigurator={() => setActiveTab('configurator')}
-                    onRefreshState={fetchState}
-                  />
+                  <div className="space-y-4">
+                    <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() => setPermitsSubTab('permits')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                          permitsSubTab === 'permits'
+                            ? 'bg-gradient-to-r from-[#115E59] to-[#059669] text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'Permits, Sessions & Billing', ar: 'التصاريح والجلسات والفوترة' })}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPermitsSubTab('reserved')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                          permitsSubTab === 'reserved'
+                            ? 'bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'Reserved Parkings (Shops / Gov / Imams)', ar: 'حجز المواقف (محلات / حكومي / أئمة)' })}</span>
+                      </button>
+                    </div>
+                    {permitsSubTab === 'reserved' ? (
+                      <OperationsSuiteView
+                        lang={lang}
+                        zones={scopedHubState.zones}
+                        spaces={scopedHubState.spaces}
+                        visibleTabs={['reservations']}
+                        defaultTab="reservations"
+                        hideHeader
+                      />
+                    ) : (
+                      <PermitsBillingView
+                        state={scopedHubState}
+                        lang={lang}
+                        operatorName={operator.fullName}
+                        onUpsertPermit={handleUpsertPermit}
+                        onSettleCase={handleSettleCase}
+                        onOpenCase={handleOpenCase}
+                        onOpenConfigurator={() => setActiveTab('configurator')}
+                        onRefreshState={fetchState}
+                      />
+                    )}
+                  </div>
                 )}
                 {effectiveTab === 'tasks_status' && allowedTabSet.has('tasks_status') && (
                   <TasksStatusDashboardView
@@ -1854,21 +1928,101 @@ export default function App() {
                     onToast={(tone, msg) => showToast(tone, msg)}
                   />
                 )}
+                {effectiveTab === 'smart_ops' && allowedTabSet.has('smart_ops') && (
+                  <SmartOpsIntelligenceView lang={lang} />
+                )}
+                {effectiveTab === 'coverage_control' && allowedTabSet.has('coverage_control') && (
+                  <div className="space-y-4">
+                    <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() => setCoverageOpsSubTab('coverage')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                          coverageOpsSubTab === 'coverage'
+                            ? 'bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Target className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'Coverage 100% & Scheduling', ar: 'التغطية 100% والجدولة' })}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCoverageOpsSubTab('suite')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                          coverageOpsSubTab === 'suite'
+                            ? 'bg-gradient-to-r from-[#0F766E] to-[#059669] text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'Parking Heatmaps & Feedback', ar: 'الخرائط الحرارية وشكاوى الجمهور' })}</span>
+                      </button>
+                    </div>
+                    {coverageOpsSubTab === 'suite' ? (
+                      <OperationsSuiteView
+                        lang={lang}
+                        zones={scopedHubState.zones}
+                        spaces={scopedHubState.spaces}
+                        visibleTabs={['heatmaps', 'feedback']}
+                        defaultTab="heatmaps"
+                        hideHeader
+                      />
+                    ) : (
+                      <CoverageControlCenterView lang={lang} />
+                    )}
+                  </div>
+                )}
+                {effectiveTab === 'enterprise_platform' && allowedTabSet.has('enterprise_platform') && (
+                  <EnterprisePlatformView lang={lang} />
+                )}
                 {effectiveTab === 'analytics' && allowedTabSet.has('analytics') && (
-                  <AnalyticsScenariosView
-                    state={scopedHubState}
-                    fullState={hubState || scopedHubState}
-                    lang={lang}
-                    userRole={operator.role}
-                    onOpenCreateArea={() => setAreaBuilderOpen(true)}
-                    onAssignZoneEntity={handleAssignZoneEntity}
-                    onDeleteZone={handleDeleteZone}
-                    onRefreshState={fetchState}
-                    onFocusZoneInTwin={(zId) => {
-                      setFocusedZoneId(zId);
-                      setActiveTab('digital_twin');
-                    }}
-                  />
+                  <div className="space-y-4">
+                    <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() => setAnalyticsSubTab('kpi')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                          analyticsSubTab === 'kpi'
+                            ? 'bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Activity className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'City KPIs & Areas', ar: 'مؤشرات المدينة والمناطق' })}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAnalyticsSubTab('smart_ops')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                          analyticsSubTab === 'smart_ops'
+                            ? 'bg-gradient-to-r from-[#4338CA] to-[#6366F1] text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'Smart Ops AI & Copilot', ar: 'العمليات الذكية والمساعد' })}</span>
+                      </button>
+                    </div>
+                    {analyticsSubTab === 'smart_ops' ? (
+                      <SmartOpsIntelligenceView lang={lang} />
+                    ) : (
+                      <AnalyticsScenariosView
+                        state={scopedHubState}
+                        fullState={hubState || scopedHubState}
+                        lang={lang}
+                        userRole={operator.role}
+                        onOpenCreateArea={() => setAreaBuilderOpen(true)}
+                        onAssignZoneEntity={handleAssignZoneEntity}
+                        onDeleteZone={handleDeleteZone}
+                        onRefreshState={fetchState}
+                        onFocusZoneInTwin={(zId) => {
+                          setFocusedZoneId(zId);
+                          setActiveTab('digital_twin');
+                        }}
+                      />
+                    )}
+                  </div>
                 )}
                 {effectiveTab === 'configurator' && allowedTabSet.has('configurator') && (
                   <ConfiguratorView
@@ -1899,7 +2053,6 @@ export default function App() {
               { id: 'permits_billing' as const, icon: Receipt, label: pickLang(lang, { en: 'Billing', ar: 'الفوترة', ur: 'بلنگ', ru: 'Счета' }) },
               { id: 'robots' as const, icon: Bot, label: 'RMS' },
               { id: 'gis_areas' as const, icon: Layers, label: 'GIS' },
-              { id: 'integration' as const, icon: Network, label: 'HUB' },
               { id: 'analytics' as const, icon: Activity, label: pickLang(lang, { en: 'KPI', ar: 'المؤشرات', ur: 'KPI', ru: 'KPI' }) },
             ]
           )

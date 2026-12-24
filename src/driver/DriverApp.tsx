@@ -129,6 +129,8 @@ import {
   type SavedCarPin,
 } from './CustomerSmartEcosystem';
 import { CustomerTowingOrderBanner } from './CustomerTowingOrderBanner';
+import { MotoristParityHub, type ParityHubTab } from './MotoristParityHub';
+import { PinNearbyParkingsModal } from './PinNearbyParkingsModal';
 import { SaaedCinematicIntro } from './SaaedCinematicIntro';
 import { WalkthroughScene } from './WalkthroughScene';
 import {
@@ -463,6 +465,9 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   } | null>(null);
   const [showAiAgent, setShowAiAgent] = useState(false);
   const [showMyRequestsModal, setShowMyRequestsModal] = useState(false);
+  const [showParityHub, setShowParityHub] = useState(false);
+  const [parityHubTab, setParityHubTab] = useState<ParityHubTab>('autopay');
+  const [showPinNearbyModal, setShowPinNearbyModal] = useState(false);
   const [myRequestsTowing, setMyRequestsTowing] = useState<any[]>([]);
   const [myRequestsLoading, setMyRequestsLoading] = useState(false);
   const [walkthroughStep, setWalkthroughStep] = useState(0);
@@ -508,7 +513,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
   const [customPlateInput, setCustomPlateInput] = useState('');
   const [selectedZoneId, setSelectedZoneId] = useState('PZ_A1');
   const [selectedBayId, setSelectedBayId] = useState<string>('AUTO');
-  const [durationMinutes, setDurationMinutes] = useState<number>(120);
+  const [durationMinutes, setDurationMinutes] = useState<number>(60);
   const [tariffMode, setTariffMode] = useState<'peak' | 'off_peak'>('peak');
   const [bookingMode, setBookingMode] = useState<'now' | 'advance'>('now');
   const [advanceDelayMin, setAdvanceDelayMin] = useState<number>(30);
@@ -2702,7 +2707,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
     badge?: number;
   }> = [
       { id: 'home', label: isAr ? 'الرئيسية' : 'Home', icon: Icon3DNavHome },
-      { id: 'book', label: isAr ? 'حجز' : 'Park', icon: Icon3DNavPark },
+      { id: 'book', label: isAr ? 'دفع' : 'Pay', icon: Icon3DNavPark },
       {
         id: 'activity',
         label: isAr ? 'حجوزاتي' : 'Bookings',
@@ -2718,7 +2723,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       case 'home':
         return isAr ? 'تطبيق المتعاملين' : 'Customer App';
       case 'book':
-        return isAr ? 'حجز موقف' : 'Park & Pay';
+        return isAr ? 'دفع رسوم الموقف' : 'Pay for Parking';
       case 'activity':
         return isAr ? 'الأنشطة والمخالفات' : 'Activities & Fines';
       case 'vehicles':
@@ -3130,15 +3135,22 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
                   {/* Primary Column: Active Ticket · District Filter · Map · Nearby Spots */}
                   <div className="lg:col-span-7 xl:col-span-8 space-y-4 min-w-0">
-                    {/* Active & Expired Perforated QR Parking Tickets — Adaptive 2-per-Row Grid */}
+                    {/* Active & Expired Perforated QR Parking Tickets — Mobile Touch Swiper (2+ tickets) / Desktop 2-Col Grid */}
                     {displayedParkingSessions.length > 0 && (
-                      <div
-                        className={
-                          displayedParkingSessions.length >= 2
-                            ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch'
-                            : 'grid grid-cols-1 gap-3'
-                        }
-                      >
+                      <div className="space-y-1.5">
+                        {displayedParkingSessions.length >= 2 && (
+                          <div className="flex sm:hidden items-center justify-between px-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                            <span>{isAr ? `التذاكر النشطة (${displayedParkingSessions.length})` : `Open Tickets (${displayedParkingSessions.length})`}</span>
+                            <span>{isAr ? 'اسحب للتنقل ←' : 'Swipe →'}</span>
+                          </div>
+                        )}
+                        <div
+                          className={
+                            displayedParkingSessions.length >= 2
+                              ? 'flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-3 pb-2 no-scrollbar sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 sm:items-stretch'
+                              : 'grid grid-cols-1 gap-3'
+                          }
+                        >
                         {displayedParkingSessions.map((session) => {
                       const zone = data.zones.find((z) => z.id === session.zoneId);
                       const parkedBay = data.spaces.find(
@@ -3167,8 +3179,15 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       };
 
                       return (
-                        <ParkingTicketCard
+                        <div
                           key={session.plate}
+                          className={
+                            displayedParkingSessions.length >= 2
+                              ? 'w-[88%] shrink-0 snap-center sm:w-auto sm:shrink'
+                              : ''
+                          }
+                        >
+                        <ParkingTicketCard
                           ticket={ticketData}
                           zone={zone}
                           nowMs={nowMs}
@@ -3180,8 +3199,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           onCheckout={() => handleStopSession(session.plate)}
                           onOpenQrModal={setActiveQrTicket}
                         />
+                        </div>
                       );
                     })}
+                      </div>
                       </div>
                     )}
 
@@ -4237,17 +4258,24 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                           onClick={() => setActiveTab('book')}
                           className="min-h-[44px] px-5 rounded-2xl bg-[#0054A6] text-white text-xs font-semibold cursor-pointer"
                         >
-                          {isAr ? 'حجز موقف جديد' : 'Book Parking'}
+                          {isAr ? 'ادفع لموقف جديد' : 'Pay'}
                         </button>
                       </div>
                     ) : (
-                      <div
-                        className={
-                          displayedParkingSessions.length >= 2
-                            ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch'
-                            : 'grid grid-cols-1 gap-3'
-                        }
-                      >
+                      <div className="space-y-1.5">
+                        {displayedParkingSessions.length >= 2 && (
+                          <div className="flex sm:hidden items-center justify-between px-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                            <span>{isAr ? `التذاكر النشطة (${displayedParkingSessions.length})` : `Open Tickets (${displayedParkingSessions.length})`}</span>
+                            <span>{isAr ? 'اسحب للتنقل ←' : 'Swipe →'}</span>
+                          </div>
+                        )}
+                        <div
+                          className={
+                            displayedParkingSessions.length >= 2
+                              ? 'flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-3 pb-2 no-scrollbar sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 sm:items-stretch'
+                              : 'grid grid-cols-1 gap-3'
+                          }
+                        >
                         {displayedParkingSessions.map((session) => {
                         const zone = data.zones.find((z) => z.id === session.zoneId);
                         const parkedBay = data.spaces.find(
@@ -4273,8 +4301,15 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         };
 
                         return (
-                          <ParkingTicketCard
+                          <div
                             key={session.plate}
+                            className={
+                              displayedParkingSessions.length >= 2
+                                ? 'w-[88%] shrink-0 snap-center sm:w-auto sm:shrink'
+                                : ''
+                            }
+                          >
+                          <ParkingTicketCard
                             ticket={ticketData}
                             zone={zone}
                             nowMs={nowMs}
@@ -4286,8 +4321,10 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             onCheckout={() => handleStopSession(session.plate)}
                             onOpenQrModal={setActiveQrTicket}
                           />
+                          </div>
                         );
                       })}
+                      </div>
                       </div>
                     )}
                   </div>
@@ -4849,7 +4886,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                       : 'Currently Parked'
                                     : isAr
                                       ? `حجز للمركبة ${focusedVehicle.plate}`
-                                      : `Book Parking · ${focusedVehicle.plate}`}
+                                      : `Pay · ${focusedVehicle.plate}`}
                                 </button>
 
                                 <button
@@ -5727,6 +5764,37 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
                 {/* My Requests (Towing, Roadside & Permits) inside Left Slide Menu */}
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLeftDrawer(false);
+                      setShowPinNearbyModal(true);
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#BE123C] to-[#E11D48] hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer transition-all shadow-xs"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-rose-100" />
+                      <span>{isAr ? 'حدد نقطة وابحث عن مواقف' : 'Drop Pin & Find Parking'}</span>
+                    </span>
+                    <ChevronRight className={`w-4 h-4 text-rose-100 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLeftDrawer(false);
+                      setParityHubTab('autopay');
+                      setShowParityHub(true);
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#065F46] to-[#0D9488] hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer transition-all shadow-xs"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Zap className="w-4 h-4 text-emerald-200" />
+                      <span>{isAr ? 'الدفع التلقائي والخدمات الذكية' : 'AutoPay, Invoices & Schedule'}</span>
+                    </span>
+                    <ChevronRight className={`w-4 h-4 text-emerald-200 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -6954,6 +7022,39 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
           setSelectedZoneId(zId);
           setSelectedBayId(bId || 'AUTO');
           setActiveTab('home');
+        }}
+      />
+
+      <PinNearbyParkingsModal
+        open={showPinNearbyModal}
+        onClose={() => setShowPinNearbyModal(false)}
+        isAr={isAr}
+        zones={data?.zones || []}
+        spaces={data?.spaces || []}
+        onSelectZoneToPay={(zoneId) => {
+          setSelectedZoneId(zoneId);
+          setSelectedBayId('AUTO');
+          setDurationMinutes(60);
+          setActiveTab('book');
+        }}
+      />
+
+      {/* Phase 1 Motorist Parity Hub (AutoPay, 5% VAT Invoices, 48h Pay-Later, Schedule, SMS/WhatsApp/QR, Discounts, UAE Pass & Family) */}
+      <MotoristParityHub
+        open={showParityHub}
+        onClose={() => setShowParityHub(false)}
+        initialTab={parityHubTab}
+        lang={isAr ? 'ar' : 'en'}
+        zones={data?.zones || []}
+        defaultPlate={selectedPlate || 'DXB H 77201'}
+        walletBalanceAed={data?.driver?.walletBalanceAed ?? 0}
+        onWalletChanged={() => {
+          fetch(`/api/driver/state?driverId=${encodeURIComponent(activeDriverId)}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((json) => {
+              if (json) setData(json);
+            })
+            .catch(() => {});
         }}
       />
 

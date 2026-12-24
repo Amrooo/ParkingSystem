@@ -76,7 +76,7 @@ interface DigitalTwinViewProps {
   state: ParkingHubState;
   lang?: Language;
   onNavigateTab?: (
-    tab: 'digital_twin' | 'inspection' | 'robots' | 'cameras_anpr' | 'integration' | 'analytics' | 'configurator'
+    tab: 'digital_twin' | 'inspection' | 'robots' | 'cameras_anpr' | 'analytics' | 'configurator'
   ) => void;
   onDispatchRobot: (payload: {
     robotId: string;
@@ -285,6 +285,7 @@ export function DigitalTwinView({
   const isAr = lang === 'ar';
   const isRtl = isRtlLanguage(lang);
   const [leftPanelTab, setLeftPanelTab] = useState<'zones' | 'robots'>('zones');
+  const [resourceKindFilter, setResourceKindFilter] = useState<'ALL' | 'inspector' | 'robot' | 'patrol'>('ALL');
   const [dispatchSpaceTarget, setDispatchSpaceTarget] = useState<ParkingSpace | null>(null);
   const [dispatchTab, setDispatchTab] = useState<'inspectors' | 'robots' | 'patrols'>('inspectors');
   const [dispatchBusyId, setDispatchBusyId] = useState<string | null>(null);
@@ -311,13 +312,16 @@ export function DigitalTwinView({
     const baseLat = primaryZone?.lat ?? 24.4945;
     const baseLng = primaryZone?.lng ?? 54.3695;
 
-    // 1. Autonomous Robots (positioned at dock point or zone center)
+    // 1. Active Autonomous Robots (strictly inside filtered zone)
     (state.robots || []).forEach((rob, idx) => {
-      const rz = state.zones.find((z) => z.id === rob.zoneId) || primaryZone;
-      const dockLayer = rz?.gpkgLayers?.find((l) => /dock|station/i.test(l.tableName));
+      if (rob.status === 'offline') return;
+      const rz = state.zones.find((z) => z.id === rob.zoneId);
+      if (!rz) return;
+      if (zoneFilter !== 'ALL' && rz.id !== zoneFilter) return;
+      const dockLayer = rz.gpkgLayers?.find((l) => /dock|station/i.test(l.tableName));
       const dockPt = dockLayer?.features?.[0]?.coords?.[0];
-      const lat = dockPt?.lat ?? (rz?.lat ?? baseLat) + 0.00012 * (idx + 1);
-      const lng = dockPt?.lng ?? (rz?.lng ?? baseLng) - 0.00015 * (idx + 1);
+      const lat = dockPt?.lat ?? (rz.lat ?? baseLat) + 0.00012 * (idx + 1);
+      const lng = dockPt?.lng ?? (rz.lng ?? baseLng) - 0.00015 * (idx + 1);
       items.push({
         kind: 'robot',
         id: rob.id,
@@ -325,15 +329,16 @@ export function DigitalTwinView({
         status: rob.status,
         lat,
         lng,
-        zoneId: rz?.id,
+        zoneId: rz.id,
         batteryPct: rob.battery1,
       });
     });
 
-    // 2. Field Inspectors (strictly maximum 2 inspectors per parking zone)
+    // 2. Active Field Inspectors (strictly max 2 per parking zone)
     const inspectorsByZoneCount = new Map<string, number>();
     for (const ins of state.fieldInspectors || []) {
-      const iz = state.zones.find((z) => z.id === ins.zoneId) || primaryZone;
+      if (ins.status === 'off_duty') continue;
+      const iz = state.zones.find((z) => z.id === ins.zoneId);
       if (!iz) continue;
       if (zoneFilter !== 'ALL' && iz.id !== zoneFilter) continue;
       const count = inspectorsByZoneCount.get(iz.id) || 0;
@@ -352,20 +357,67 @@ export function DigitalTwinView({
       });
     }
 
-    // 3. Mobile ANPR Patrol SUV
-    if (primaryZone) {
+    // 3. Active Mobile ANPR Patrol SUVs (strictly inside filtered zone)
+    (state.patrolUnits || []).forEach((pat, idx) => {
+      if (pat.status === 'offline' || pat.status === 'maintenance') return;
+      const pz = state.zones.find((z) => z.id === pat.zoneId);
+      if (!pz) return;
+      if (zoneFilter !== 'ALL' && pz.id !== zoneFilter) return;
       items.push({
         kind: 'patrol',
-        id: 'PATROL-01',
-        name: isAr ? 'دورية ANPR 01' : 'ANPR Patrol 01',
-        status: 'available',
-        lat: baseLat - 0.0002,
-        lng: baseLng - 0.00025,
-        zoneId: primaryZone.id,
+        id: pat.id,
+        name: pat.name,
+        status: pat.status,
+        lat: (pz.lat ?? baseLat) - 0.0002 * (idx + 1),
+        lng: (pz.lng ?? baseLng) - 0.00025 * (idx + 1),
+        zoneId: pz.id,
       });
-    }
+    });
     return items;
-  }, [state.robots, state.fieldInspectors, state.zones, zoneFilter, isAr]);
+  }, [state.robots, state.fieldInspectors, state.patrolUnits, state.zones, zoneFilter, isAr]);
+
+  const parkingResourcesData = useMemo(() => {
+    const activeIds = new Set(liveMapAssets.map((a) => `${a.kind}:${a.id}`));
+
+    const inspectors = (state.fieldInspectors || []).filter(
+      (ins) => ins.status !== 'off_duty' && activeIds.has(`inspector:${ins.id}`)
+    );
+    const robots = (state.robots || []).filter(
+      (rob) => rob.status !== 'offline' && activeIds.has(`robot:${rob.id}`)
+    );
+    const patrols = (state.patrolUnits || []).filter(
+      (pat) =>
+        pat.status !== 'offline' &&
+        pat.status !== 'maintenance' &&
+        activeIds.has(`patrol:${pat.id}`)
+    );
+
+    const activeTotal = inspectors.length + robots.length + patrols.length;
+
+    // Total assigned resources in this zone (for utilization ratio on KPI bar)
+    const inZone = (zId?: string) => zoneFilter === 'ALL' || Boolean(zId && zId === zoneFilter);
+    const assignedTotal =
+      (state.fieldInspectors || []).filter((i) => inZone(i.zoneId)).length +
+      (state.robots || []).filter((r) => inZone(r.zoneId)).length +
+      (state.patrolUnits || []).filter((p) => inZone(p.zoneId)).length;
+
+    const denom = Math.max(activeTotal, assignedTotal);
+    const activePct = denom > 0 ? Math.round((activeTotal / denom) * 100) : 0;
+
+    return {
+      inspectors,
+      robots,
+      patrols,
+      activeInspectors: inspectors.length,
+      activeRobots: robots.length,
+      activePatrols: patrols.length,
+      total: activeTotal,
+      active: activeTotal,
+      assignedTotal: denom,
+      standbyOrOff: Math.max(0, denom - activeTotal),
+      activePct,
+    };
+  }, [liveMapAssets, state.fieldInspectors, state.robots, state.patrolUnits, zoneFilter]);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   // Always render the real live GeoPackage / GIS Network Map (no dummy 3D Spatial Twin)
   const [mapLayer, setMapLayer] = useState<MapLayerMode>('yandex_geo');
@@ -858,7 +910,7 @@ export function DigitalTwinView({
           </div>
         </motion.div>
 
-        {/* KPI 3: Autonomous RMS Fleet (Matched to ANPR Box Style) */}
+        {/* KPI 3: Parking Resources (Inspectors, Robots & Patrols) */}
         <motion.div
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
@@ -873,26 +925,29 @@ export function DigitalTwinView({
                   {t.kpiRobots}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  1 {t.patrollingLabel} · {Math.max(0, state.robots.length - 1)} {isAr ? 'في المحطات' : 'docked'}
+                  {parkingResourcesData.inspectors.length} {isAr ? 'مفتش' : 'insp.'} ·{' '}
+                  {parkingResourcesData.robots.length} {isAr ? 'روبوت' : 'robots'} ·{' '}
+                  {parkingResourcesData.patrols.length} {isAr ? 'دورية' : 'patrols'}
                 </div>
               </div>
               <span className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-                {state.robots.filter((r) => r.status !== 'offline').length}/{state.robots.length}
+                {parkingResourcesData.active}/{parkingResourcesData.assignedTotal}
               </span>
             </div>
             <div className="mt-2.5 space-y-1">
               <div className="h-2 w-full rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-[#0054A6] to-[#0284C7] rounded-full transition-all duration-500"
-                  style={{ width: `${avgRobotBattery}%` }}
+                  style={{ width: `${parkingResourcesData.activePct}%` }}
                 />
               </div>
               <div className="flex justify-between text-[10px] font-mono text-slate-500">
                 <span>
-                  {t.fleetAvgBat}: {avgRobotBattery}%
+                  {parkingResourcesData.activePct}% {isAr ? 'متاح' : 'online'} ·{' '}
+                  {parkingResourcesData.standbyOrOff} {isAr ? 'غير متاح' : 'off'}
                 </span>
                 <span className="text-[#0054A6] dark:text-sky-400 font-bold">
-                  {isAr ? 'فتح الأسطول →' : 'Open Fleet →'}
+                  {isAr ? 'فتح الموارد →' : 'Open Resources →'}
                 </span>
               </div>
             </div>
@@ -1077,12 +1132,12 @@ export function DigitalTwinView({
                 whileTap={{ scale: 0.94 }}
                 onClick={() => setZonesPanelCollapsed(false)}
                 title={pickLang(lang, {
-                  en: 'Expand Parking & RMS panel',
-                  ar: 'توسيع لوحة المواقف والروبوتات',
-                  ur: 'پارکنگ اور آر ایم ایس پینل کھولیں',
-                  ru: 'Развернуть панель',
+                  en: 'Expand Parking & Resources panel',
+                  ar: 'توسيع لوحة المواقف والموارد',
+                  ur: 'پارکنگ اور وسائل پینل کھولیں',
+                  ru: 'Развернуть панель ресурсов',
                 })}
-                aria-label={isAr ? 'توسيع اللوحة' : 'Expand Parking & RMS panel'}
+                aria-label={isAr ? 'توسيع اللوحة' : 'Expand Parking & Resources panel'}
                 className="w-10 h-10 rounded-[14px] bg-slate-900/10 hover:bg-slate-900/15 border border-slate-300/70 text-slate-800 dark:bg-white/10 dark:hover:bg-white/15 dark:border-slate-700 dark:text-slate-100 flex items-center justify-center transition-all cursor-pointer shrink-0"
               >
                 <svg
@@ -1129,7 +1184,7 @@ export function DigitalTwinView({
                 </svg>
               </motion.button>
 
-              {/* RMS Robot Icon — Crisp Duotone Autonomous Patrol Rover */}
+              {/* Resources Icon — Crisp Duotone Fleet & Field Resources */}
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.06 }}
@@ -1138,7 +1193,12 @@ export function DigitalTwinView({
                   setLeftPanelTab('robots');
                   setZonesPanelCollapsed(false);
                 }}
-                title="RMS · Patrol Robots"
+                title={pickLang(lang, {
+                  en: 'Resources',
+                  ar: 'الموارد',
+                  ur: 'وسائل',
+                  ru: 'Ресурсы',
+                })}
                 className={`w-10 h-10 rounded-[14px] border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                   leftPanelTab === 'robots'
                     ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-700 dark:bg-emerald-400/20 dark:border-emerald-400/50 dark:text-emerald-300 ring-2 ring-emerald-500/15'
@@ -1263,7 +1323,12 @@ export function DigitalTwinView({
                     </svg>
                   </span>
                   <span className="text-[11px] font-bold whitespace-nowrap">
-                    {pickLang(lang, { en: 'RMS', ar: 'RMS', ur: 'RMS', ru: 'RMS' })}
+                    {pickLang(lang, {
+                      en: 'Resources',
+                      ar: 'الموارد',
+                      ur: 'وسائل',
+                      ru: 'Ресурсы',
+                    })}
                   </span>
                 </button>
 
@@ -1283,10 +1348,10 @@ export function DigitalTwinView({
               <AnimatePresence mode="wait">
                 {leftPanelTab === 'robots' ? (
                 /* =====================================================================
-                   RMS FLEET TAB — Real Robot Photo Cards Fading Top-Right -> Bottom-Left
+                   RESOURCES TAB — Inspectors, Robots & ANPR Patrols Inside Parking Area
                    ===================================================================== */
                 <motion.div
-                  key="rms-fleet-tab"
+                  key="resources-fleet-tab"
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
@@ -1294,178 +1359,427 @@ export function DigitalTwinView({
                   className="space-y-2.5 flex-1 min-h-0 flex flex-col"
                 >
                   <div className="flex items-center justify-between gap-2 px-1 shrink-0">
-                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
-                      {isAr ? 'الروبوتات داخل المواقف' : 'Robots Inside Parking'} ({state.robots.length})
+                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 truncate">
+                      {isAr ? 'الموارد النشطة داخل الموقف' : 'Active Resources Inside'} ({parkingResourcesData.active})
                     </span>
                     <button
                       type="button"
                       onClick={() => setLeftPanelTab('zones')}
-                      className="text-[11px] font-bold text-[#0054A6] dark:text-sky-400 hover:underline cursor-pointer"
+                      className="text-[11px] font-bold text-[#0054A6] dark:text-sky-400 hover:underline cursor-pointer shrink-0"
                     >
-                      {isAr ? '← العودة للمناطق' : '← Back to Zones'}
+                      {isAr ? '← المناطق' : '← Zones'}
                     </button>
                   </div>
 
-                  <div className="space-y-2.5 flex-1 min-h-0 overflow-y-auto pe-0.5">
-                    {state.robots.map((robot) => {
-                      const isPatrolling = robot.id === activePatrolRobotId;
-                      const isRobotSelected =
-                        selectedEntity.kind === 'robot' && selectedEntity.id === robot.id;
-                      const dockInfo =
-                        CAMERA_DOCK_POSITIONS[robot.zoneId] || CAMERA_DOCK_POSITIONS.PZ_A1;
-
+                  {/* Resource Kind Filter Pills */}
+                  <div className="grid grid-cols-4 gap-1 shrink-0">
+                    {(
+                      [
+                        ['ALL', isAr ? 'الكل' : 'All', parkingResourcesData.total],
+                        ['inspector', isAr ? 'مفتشون' : 'Insp.', parkingResourcesData.inspectors.length],
+                        ['robot', isAr ? 'روبوتات' : 'Robots', parkingResourcesData.robots.length],
+                        ['patrol', isAr ? 'دوريات' : 'Patrols', parkingResourcesData.patrols.length],
+                      ] as const
+                    ).map(([key, label, count]) => {
+                      const active = resourceKindFilter === key;
                       return (
-                        <div
-                          key={robot.id}
-                          className={`p-[1.5px] rounded-[17.5px] transition-all shadow-sm ${
-                            isRobotSelected
-                              ? 'bg-gradient-to-br from-emerald-400 via-teal-500 to-sky-400 shadow-emerald-500/15'
-                              : 'bg-gradient-to-br from-slate-300/70 via-white/90 to-emerald-300/60 dark:from-slate-700/75 dark:via-slate-800 dark:to-emerald-600/45 hover:from-emerald-400/75 hover:to-teal-400/70'
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setResourceKindFilter(key)}
+                          className={`py-1 px-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer truncate ${
+                            active
+                              ? 'bg-[#0F2942] text-white dark:bg-sky-500 shadow-2xs'
+                              : 'bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-white'
                           }`}
                         >
-                          <motion.div
-                            whileHover={{ y: -2, scale: 1.008 }}
-                            whileTap={{ scale: 0.99 }}
-                            onClick={() => {
-                              setSelectedEntity({ kind: 'robot', id: robot.id });
-                              setZoneFilter(robot.zoneId);
-                              setInspectorOpen(true);
-                            }}
-                            className="group relative overflow-hidden rounded-2xl p-2.5 bg-white dark:bg-[#0F172A] cursor-pointer"
+                          {label} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-2.5 flex-1 min-h-0 overflow-y-auto pe-0.5">
+                    {parkingResourcesData.total === 0 && (
+                      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-5 text-center text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {isAr ? 'لا توجد موارد نشطة داخل هذا الموقف حالياً' : 'No active resources currently inside this parking area.'}
+                      </div>
+                    )}
+
+                    {/* 1. FIELD INSPECTOR CARDS */}
+                    {(resourceKindFilter === 'ALL' || resourceKindFilter === 'inspector') &&
+                      parkingResourcesData.inspectors.map((ins) => {
+                        const isAvailable = ins.status === 'available';
+                        const isBusy = ins.status === 'busy';
+                        const displayName = isAr ? ins.nameAr || ins.name : ins.name;
+                        const statusLabel = isAvailable
+                          ? isAr ? 'متاح' : 'Available'
+                          : isBusy
+                            ? isAr ? 'مشغول' : 'On Task'
+                            : ins.status === 'break'
+                              ? isAr ? 'استراحة' : 'Break'
+                              : isAr ? 'خارج الخدمة' : 'Off Duty';
+
+                        return (
+                          <div
+                            key={`ins-${ins.id}`}
+                            className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-sky-300/75 via-white/90 to-[#0054A6]/45 dark:from-sky-500/45 dark:via-slate-800 dark:to-blue-600/40 shadow-sm hover:from-[#0054A6]/75 hover:to-sky-400/75 transition-all"
                           >
-                            {/* Real Robot Photo Background Reduced by 19% Opacity & Fading Smoothly Top-Right -> Bottom-Left */}
-                            <img
-                              src={resolveMediaUrl(robot.feedImage, ROBOT_PHOTO)}
-                              alt={robot.id}
-                              className="absolute inset-0 w-full h-full object-cover object-right-top opacity-[0.81] transition-transform duration-500 group-hover:scale-105"
-                            />
-                          <div
-                            className="absolute inset-0 dark:hidden"
-                            style={{
-                              background:
-                                'linear-gradient(225deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.55) 38%, rgba(255,255,255,0.92) 70%, rgba(255,255,255,0.98) 100%)',
-                            }}
-                          />
-                          <div
-                            className="hidden dark:block absolute inset-0"
-                            style={{
-                              background:
-                                'linear-gradient(225deg, rgba(15,23,42,0.12) 0%, rgba(15,23,42,0.68) 40%, rgba(15,23,42,0.94) 72%, rgba(15,23,42,0.98) 100%)',
-                            }}
-                          />
-
-                          {/* Card Content (Foreground above fading gradient) */}
-                          <div className="relative z-10 space-y-2.5">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#141619]/90 text-white font-mono text-[11px] font-extrabold shadow-2xs">
-                                  <span>{robot.id.toUpperCase()}</span>
+                            <motion.div
+                              whileHover={{ y: -1.5, scale: 1.006 }}
+                              whileTap={{ scale: 0.99 }}
+                              onClick={() => {
+                                if (ins.zoneId) setZoneFilter(ins.zoneId);
+                              }}
+                              className="rounded-2xl p-2.5 bg-white dark:bg-[#0F172A] cursor-pointer space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-10 h-10 rounded-full bg-sky-50 dark:bg-sky-900/30 border-2 border-[#0054A6]/45 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
+                                    <img
+                                      src="/assets/icons/dispatch-inspector-3d.png"
+                                      alt={displayName}
+                                      className="w-9 h-9 object-contain"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#0054A6]/10 text-[#0054A6] dark:text-sky-300 text-[9.5px] font-extrabold uppercase tracking-wide">
+                                      <span>{isAr ? 'مفتش' : 'Inspector'}</span>
+                                    </div>
+                                    <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-0.5 truncate">
+                                      {displayName}
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1.5 truncate">
-                                  {robot.model}
-                                </div>
-                              </div>
 
-                              <div className="flex flex-col items-end gap-1.5 shrink-0">
                                 <span
-                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold backdrop-blur-md border shadow-2xs whitespace-nowrap ${
-                                    isPatrolling
-                                      ? 'bg-emerald-500/90 border-emerald-300 text-white'
-                                      : 'bg-white/85 dark:bg-slate-800/90 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border whitespace-nowrap shrink-0 ${
+                                    isAvailable
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-900/30 dark:border-emerald-700/60 dark:text-emerald-300'
+                                      : isBusy
+                                        ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-900/30 dark:border-amber-700/60 dark:text-amber-300'
+                                        : 'bg-slate-100 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                                   }`}
                                 >
-                                  {isPatrolling
-                                    ? isAr
-                                      ? 'دورية تفتيش نشطة'
-                                      : 'Active Patrol'
-                                    : isAr
-                                      ? `شحن · ${dockInfo.camId}`
-                                      : `Charging · ${dockInfo.camId}`}
+                                  {statusLabel}
                                 </span>
-                                <div className="px-1.5 py-0.5 rounded-lg bg-white/85 dark:bg-slate-900/85 border border-emerald-400/45 backdrop-blur-md shadow-2xs flex items-center justify-center">
-                                  <img
-                                    src={ICON_ROBOT_PNG}
-                                    alt={`${robot.id} Robot Logo`}
-                                    className="w-8 h-6 object-contain drop-shadow-[0_2px_4px_rgba(15,41,66,0.22)]"
-                                  />
-                                </div>
                               </div>
-                            </div>
 
-                            {/* Dual Battery Charge Status */}
-                            <div className="grid grid-cols-2 gap-2.5 max-w-[85%]">
-                              <div>
-                                <div className="flex justify-between text-[10px] font-mono text-slate-600 dark:text-slate-300 mb-1">
-                                  <span>{isAr ? 'بطارية 1' : 'Bat 1'}</span>
-                                  <span className="font-bold text-slate-900 dark:text-white">
-                                    {robot.battery1}%
-                                  </span>
-                                </div>
-                                <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      robot.battery1 > 60
-                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
-                                        : 'bg-gradient-to-r from-amber-500 to-orange-500'
-                                    }`}
-                                    style={{ width: `${robot.battery1}%` }}
-                                  />
-                                </div>
+                              <div className="flex items-center justify-between text-[10.5px] text-slate-600 dark:text-slate-400 px-0.5">
+                                <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                                  {ins.zoneId || (isAr ? 'غير معين' : 'Unassigned')}
+                                </span>
+                                <span>
+                                  {isAr ? 'منجز اليوم:' : 'Done today:'}{' '}
+                                  <strong className="font-mono text-slate-900 dark:text-white">
+                                    {ins.completedToday ?? 0}
+                                  </strong>
+                                </span>
                               </div>
-                              <div>
-                                <div className="flex justify-between text-[10px] font-mono text-slate-600 dark:text-slate-300 mb-1">
-                                  <span>{isAr ? 'بطارية 2' : 'Bat 2'}</span>
-                                  <span className="font-bold text-slate-900 dark:text-white">
-                                    {robot.battery2}%
-                                  </span>
-                                </div>
-                                <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      robot.battery2 > 60
-                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
-                                        : 'bg-gradient-to-r from-amber-500 to-orange-500'
-                                    }`}
-                                    style={{ width: `${robot.battery2}%` }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
 
-                            {/* Bottom Bar: Location + Locate / Patrol Actions */}
-                            <div className="flex items-center justify-between gap-2 pt-1">
-                              <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
-                                {robot.zoneId} · {robot.gpsFix}
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white text-[10px] font-bold shadow-xs">
+                              <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (ins.zoneId) setZoneFilter(ins.zoneId);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[10px] font-bold transition-colors cursor-pointer"
+                                >
                                   <Crosshair className="w-3 h-3" />
-                                  <span>{isAr ? 'تحديد بالخريطة' : 'Show on Map'}</span>
+                                  <span>{isAr ? 'على الخريطة' : 'Locate'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMapAssetModalTarget({
+                                      kind: 'inspector',
+                                      id: ins.id,
+                                      name: displayName,
+                                      zoneId: ins.zoneId,
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#0F2942] to-[#0054A6] hover:from-[#0054A6] hover:to-[#0284C7] text-white text-[10px] font-bold shadow-xs transition-all cursor-pointer"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>{isAr ? 'إسناد مهمة' : 'Assign Task'}</span>
+                                </button>
+                              </div>
+                            </motion.div>
+                          </div>
+                        );
+                      })}
+
+                    {/* 2. AUTONOMOUS ROBOT CARDS */}
+                    {(resourceKindFilter === 'ALL' || resourceKindFilter === 'robot') &&
+                      parkingResourcesData.robots.map((robot) => {
+                        const isPatrolling = robot.id === activePatrolRobotId;
+                        const isRobotSelected =
+                          selectedEntity.kind === 'robot' && selectedEntity.id === robot.id;
+                        const dockInfo =
+                          CAMERA_DOCK_POSITIONS[robot.zoneId] || CAMERA_DOCK_POSITIONS.PZ_A1;
+
+                        return (
+                          <div
+                            key={robot.id}
+                            className={`p-[1.5px] rounded-[17.5px] transition-all shadow-sm ${
+                              isRobotSelected
+                                ? 'bg-gradient-to-br from-emerald-400 via-teal-500 to-sky-400 shadow-emerald-500/15'
+                                : 'bg-gradient-to-br from-slate-300/70 via-white/90 to-emerald-300/60 dark:from-slate-700/75 dark:via-slate-800 dark:to-emerald-600/45 hover:from-emerald-400/75 hover:to-teal-400/70'
+                            }`}
+                          >
+                            <motion.div
+                              whileHover={{ y: -1.5, scale: 1.006 }}
+                              whileTap={{ scale: 0.99 }}
+                              onClick={() => {
+                                setSelectedEntity({ kind: 'robot', id: robot.id });
+                                setZoneFilter(robot.zoneId);
+                                setInspectorOpen(true);
+                              }}
+                              className="group relative overflow-hidden rounded-2xl p-2.5 bg-white dark:bg-[#0F172A] cursor-pointer"
+                            >
+                              <img
+                                src={resolveMediaUrl(robot.feedImage, ROBOT_PHOTO)}
+                                alt={robot.id}
+                                className="absolute inset-0 w-full h-full object-cover object-right-top opacity-[0.81] transition-transform duration-500 group-hover:scale-105"
+                              />
+                              <div
+                                className="absolute inset-0 dark:hidden"
+                                style={{
+                                  background:
+                                    'linear-gradient(225deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.55) 38%, rgba(255,255,255,0.92) 70%, rgba(255,255,255,0.98) 100%)',
+                                }}
+                              />
+                              <div
+                                className="hidden dark:block absolute inset-0"
+                                style={{
+                                  background:
+                                    'linear-gradient(225deg, rgba(15,23,42,0.12) 0%, rgba(15,23,42,0.68) 40%, rgba(15,23,42,0.94) 72%, rgba(15,23,42,0.98) 100%)',
+                                }}
+                              />
+
+                              <div className="relative z-10 space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#141619]/90 text-white font-mono text-[10.5px] font-extrabold shadow-2xs">
+                                      <span>{robot.id.toUpperCase()}</span>
+                                    </div>
+                                    <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 truncate">
+                                      {robot.model}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-col items-end gap-1 shrink-0">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold backdrop-blur-md border shadow-2xs whitespace-nowrap ${
+                                        isPatrolling
+                                          ? 'bg-emerald-500/90 border-emerald-300 text-white'
+                                          : 'bg-white/85 dark:bg-slate-800/90 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                      }`}
+                                    >
+                                      {isPatrolling
+                                        ? isAr ? 'دورية نشطة' : 'Active Patrol'
+                                        : isAr ? `شحن · ${dockInfo.camId}` : `Charging · ${dockInfo.camId}`}
+                                    </span>
+                                    <div className="px-1.5 py-0.5 rounded-lg bg-white/85 dark:bg-slate-900/85 border border-emerald-400/45 backdrop-blur-md shadow-2xs flex items-center justify-center">
+                                      <img
+                                        src={ICON_ROBOT_PNG}
+                                        alt={`${robot.id} Robot`}
+                                        className="w-7 h-5 object-contain"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2.5 max-w-[85%]">
+                                  <div>
+                                    <div className="flex justify-between text-[10px] font-mono text-slate-600 dark:text-slate-300 mb-0.5">
+                                      <span>{isAr ? 'بطارية 1' : 'Bat 1'}</span>
+                                      <span className="font-bold text-slate-900 dark:text-white">
+                                        {robot.battery1}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          robot.battery1 > 60
+                                            ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
+                                            : 'bg-gradient-to-r from-amber-500 to-orange-500'
+                                        }`}
+                                        style={{ width: `${robot.battery1}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="flex justify-between text-[10px] font-mono text-slate-600 dark:text-slate-300 mb-0.5">
+                                      <span>{isAr ? 'بطارية 2' : 'Bat 2'}</span>
+                                      <span className="font-bold text-slate-900 dark:text-white">
+                                        {robot.battery2}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          robot.battery2 > 60
+                                            ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
+                                            : 'bg-gradient-to-r from-amber-500 to-orange-500'
+                                        }`}
+                                        style={{ width: `${robot.battery2}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                                  <div className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                    {robot.zoneId} · {robot.gpsFix}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white text-[10px] font-bold shadow-xs">
+                                      <Crosshair className="w-3 h-3" />
+                                      <span>{isAr ? 'الخريطة' : 'Locate'}</span>
+                                    </span>
+                                    {!isPatrolling && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onDispatchRobot({
+                                            robotId: robot.id,
+                                            taskType: 'patrol',
+                                            targetZoneId: robot.zoneId,
+                                          });
+                                          setSelectedEntity({ kind: 'robot', id: robot.id });
+                                        }}
+                                        className="px-2 py-1 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[10px] font-bold shadow-xs transition-all cursor-pointer"
+                                      >
+                                        {isAr ? 'دورية' : 'Patrol'}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </motion.div>
+                          </div>
+                        );
+                      })}
+
+                    {/* 3. MOBILE ANPR PATROL VEHICLE CARDS */}
+                    {(resourceKindFilter === 'ALL' || resourceKindFilter === 'patrol') &&
+                      parkingResourcesData.patrols.map((patrol) => {
+                        const isActive = patrol.status === 'patrolling' || patrol.status === 'dispatched';
+                        const statusLabel =
+                          patrol.status === 'patrolling'
+                            ? isAr ? 'في دورية' : 'Patrolling'
+                            : patrol.status === 'dispatched'
+                              ? isAr ? 'مُرسل لمهمة' : 'Dispatched'
+                              : patrol.status === 'standby'
+                                ? isAr ? 'جاهز' : 'Standby'
+                                : patrol.status === 'maintenance'
+                                  ? isAr ? 'صيانة' : 'Maintenance'
+                                  : isAr ? 'غير متصل' : 'Offline';
+
+                        return (
+                          <div
+                            key={`pat-${patrol.id}`}
+                            className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-slate-400/70 via-white/90 to-indigo-400/50 dark:from-slate-600 dark:via-slate-800 dark:to-indigo-500/45 shadow-sm hover:from-indigo-400/75 hover:to-slate-500/75 transition-all"
+                          >
+                            <motion.div
+                              whileHover={{ y: -1.5, scale: 1.006 }}
+                              whileTap={{ scale: 0.99 }}
+                              onClick={() => {
+                                if (patrol.zoneId) setZoneFilter(patrol.zoneId);
+                              }}
+                              className="rounded-2xl p-2.5 bg-white dark:bg-[#0F172A] cursor-pointer space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 border-2 border-slate-500/45 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
+                                    <img
+                                      src="/assets/icons/dispatch-patrol-3d.png?v=3"
+                                      alt={patrol.name}
+                                      className="w-9 h-9 object-contain"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900 dark:bg-slate-700 text-white font-mono text-[9.5px] font-extrabold">
+                                      <span>{patrol.plate}</span>
+                                    </div>
+                                    <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-0.5 truncate">
+                                      {patrol.name}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border whitespace-nowrap shrink-0 ${
+                                    isActive
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-900/30 dark:border-emerald-700/60 dark:text-emerald-300'
+                                      : patrol.status === 'standby'
+                                        ? 'bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-900/30 dark:border-sky-700/60 dark:text-sky-300'
+                                        : 'bg-slate-100 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {statusLabel}
                                 </span>
-                                {!isPatrolling && (
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[10.5px] text-slate-600 dark:text-slate-400">
+                                  <span className="truncate max-w-[65%]">
+                                    {patrol.driverName || patrol.vehicleModel}
+                                  </span>
+                                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                    {patrol.batteryOrFuelPct}%
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-slate-700 to-indigo-500"
+                                    style={{ width: `${Math.max(0, Math.min(100, patrol.batteryOrFuelPct))}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                                <span className="text-[10.5px] font-mono font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                  {patrol.zoneId} · {patrol.scansToday} {isAr ? 'مسح' : 'scans'}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      onDispatchRobot({
-                                        robotId: robot.id,
-                                        taskType: 'patrol',
-                                        targetZoneId: robot.zoneId,
-                                      });
-                                      setSelectedEntity({ kind: 'robot', id: robot.id });
+                                      if (patrol.zoneId) setZoneFilter(patrol.zoneId);
                                     }}
-                                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[10px] font-bold shadow-xs transition-all hover:-translate-y-0.5 cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[10px] font-bold transition-colors cursor-pointer"
                                   >
-                                    {isAr ? 'بدء الدورية' : 'Patrol'}
+                                    <Crosshair className="w-3 h-3" />
+                                    <span>{isAr ? 'الخريطة' : 'Locate'}</span>
                                   </button>
-                                )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setMapAssetModalTarget({
+                                        kind: 'patrol',
+                                        id: patrol.id,
+                                        name: patrol.name,
+                                        zoneId: patrol.zoneId,
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-gradient-to-r from-slate-800 to-indigo-700 hover:from-slate-700 hover:to-indigo-600 text-white text-[10px] font-bold shadow-xs transition-all cursor-pointer"
+                                  >
+                                    <Send className="w-3 h-3" />
+                                    <span>{isAr ? 'إسناد' : 'Assign'}</span>
+                                  </button>
+                                </div>
                               </div>
-                            </div>
+                            </motion.div>
                           </div>
-                          </motion.div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
                   </div>
                 </motion.div>
               ) : (
