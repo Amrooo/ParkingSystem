@@ -159,6 +159,7 @@ export function AssetsManagementDashboardView({
   const isAr = lang === 'ar';
   const [subTab, setSubTab] = useState<AssetsSubTab>(initialSubTab);
   const [selectedInspectorProfile, setSelectedInspectorProfile] = useState<any | null>(null);
+  const [hrProfileTab, setHrProfileTab] = useState<'personal' | 'employment' | 'missions'>('personal');
   const [localAddedInspectors, setLocalAddedInspectors] = useState<any[]>([]);
   const [showAddInspectorModal, setShowAddInspectorModal] = useState(false);
   const [newInsName, setNewInsName] = useState('');
@@ -168,6 +169,110 @@ export function AssetsManagementDashboardView({
   const [newInsZone, setNewInsZone] = useState(state.zones[0]?.id || 'PZ_A1');
   const [newInsStatus, setNewInsStatus] = useState<'available' | 'busy' | 'break' | 'off_duty'>('available');
   const [newInsPhoto, setNewInsPhoto] = useState<string>('');
+  const [newInsDob, setNewInsDob] = useState('1994-05-15');
+  const [newInsJoinDate, setNewInsJoinDate] = useState(new Date().toISOString().slice(0, 10));
+  const [newInsNationality, setNewInsNationality] = useState('United Arab Emirates');
+  const [newInsJobTitle, setNewInsJobTitle] = useState('Senior Parking Inspector');
+  const [newInsDepartment, setNewInsDepartment] = useState('Field Enforcement Operations');
+  const [newInsEmiratesId, setNewInsEmiratesId] = useState('');
+  const [newInsContractType, setNewInsContractType] = useState<'Full-Time' | 'Contract'>('Full-Time');
+  const [newInsAnnualLeaveTotal, setNewInsAnnualLeaveTotal] = useState('30');
+  const [newInsAnnualLeaveUsed, setNewInsAnnualLeaveUsed] = useState('0');
+  const [newInsEmergencyName, setNewInsEmergencyName] = useState('');
+  const [newInsEmergencyPhone, setNewInsEmergencyPhone] = useState('');
+  const [newInsCity, setNewInsCity] = useState('Abu Dhabi');
+
+  // Deterministic HR profile enrichment so every inspector shows a complete, distinct HR record
+  const buildInspectorHr = (ins: any) => {
+    const seedStr = String(ins.id || ins.name || 'INS');
+    let hash = 0;
+    for (let i = 0; i < seedStr.length; i++) hash = (hash * 31 + seedStr.charCodeAt(i)) >>> 0;
+    const natPool = [
+      { en: 'United Arab Emirates', ar: 'الإمارات العربية المتحدة' },
+      { en: 'Egypt', ar: 'مصر' },
+      { en: 'Jordan', ar: 'الأردن' },
+      { en: 'India', ar: 'الهند' },
+      { en: 'Pakistan', ar: 'باكستان' },
+      { en: 'Philippines', ar: 'الفلبين' },
+      { en: 'Morocco', ar: 'المغرب' },
+    ];
+    const titlePool = [
+      { en: 'Senior Parking Inspector', ar: 'مفتش مواقف أول' },
+      { en: 'Field Compliance Officer', ar: 'ضابط التزام ميداني' },
+      { en: 'Smart Patrol Inspector', ar: 'مفتش دورية ذكية' },
+      { en: 'Zone Enforcement Specialist', ar: 'أخصائي رقابة مناطق' },
+    ];
+    const cityPool = [
+      { en: 'Abu Dhabi', ar: 'أبوظبي' },
+      { en: 'Al Ain', ar: 'العين' },
+      { en: 'Dubai', ar: 'دبي' },
+      { en: 'Sharjah', ar: 'الشارقة' },
+    ];
+    const natPick = natPool[hash % natPool.length];
+    const titlePick = titlePool[(hash >>> 3) % titlePool.length];
+    const cityPick = cityPool[(hash >>> 5) % cityPool.length];
+    const dobYear = 1984 + (hash % 15);
+    const dobMonth = String(1 + ((hash >>> 2) % 12)).padStart(2, '0');
+    const dobDay = String(1 + ((hash >>> 4) % 27)).padStart(2, '0');
+    const joinYear = 2020 + (hash % 6);
+    const joinMonth = String(1 + ((hash >>> 6) % 12)).padStart(2, '0');
+    const joinDay = String(1 + ((hash >>> 7) % 27)).padStart(2, '0');
+
+    const dateOfBirth = ins.dateOfBirth || `${dobYear}-${dobMonth}-${dobDay}`;
+    const dateOfJoin = ins.dateOfJoin || `${joinYear}-${joinMonth}-${joinDay}`;
+    const dobMs = new Date(dateOfBirth).getTime();
+    const joinMs = new Date(dateOfJoin).getTime();
+    const nowMs = Date.now();
+    const age = Number.isFinite(dobMs) ? Math.max(20, Math.floor((nowMs - dobMs) / (365.25 * 86400_000))) : 30;
+    const tenureMonthsTotal = Number.isFinite(joinMs) ? Math.max(0, Math.floor((nowMs - joinMs) / (30.4375 * 86400_000))) : 12;
+    const tenureYears = Math.floor(tenureMonthsTotal / 12);
+    const tenureMonths = tenureMonthsTotal % 12;
+    const annualLeaveTotal = Number(ins.annualLeaveTotal ?? 30);
+    const annualLeaveUsed = Number(ins.annualLeaveUsed ?? (hash % 14));
+    const annualLeaveBalance = Math.max(0, annualLeaveTotal - annualLeaveUsed);
+    const sickLeaveUsed = Number(ins.sickLeaveUsed ?? (hash % 4));
+    const empSuffix = String(1000 + (hash % 8999));
+    const eidRaw = String(ins.emiratesId || '').trim();
+    const emiratesIdMasked = eidRaw
+      ? eidRaw.length > 6
+        ? `${eidRaw.slice(0, 8)}-*****-${eidRaw.slice(-1)}`
+        : eidRaw
+      : `784-${dobYear}-*****-${hash % 9}`;
+
+    return {
+      employeeId: ins.employeeId || `EMP-${empSuffix}`,
+      jobTitle: ins.jobTitle || titlePick.en,
+      jobTitleAr: ins.jobTitleAr || titlePick.ar,
+      department: ins.department || 'Field Enforcement Operations',
+      departmentAr: ins.departmentAr || 'عمليات الرقابة والتفتيش الميداني',
+      dateOfBirth,
+      age,
+      dateOfJoin,
+      tenureLabel: tenureYears > 0 ? `${tenureYears}y ${tenureMonths}m` : `${tenureMonths}m`,
+      tenureLabelAr: tenureYears > 0 ? `${tenureYears} سنة و${tenureMonths} شهر` : `${tenureMonths} شهر`,
+      nationality: ins.nationality || natPick.en,
+      nationalityAr: ins.nationalityAr || (ins.nationality ? ins.nationality : natPick.ar),
+      emiratesIdMasked,
+      gender: ins.gender || 'Male',
+      genderAr: ins.genderAr || 'ذكر',
+      contractType: ins.contractType || 'Full-Time',
+      contractTypeAr: ins.contractType === 'Contract' ? 'عقد مؤقت' : 'دوام كامل',
+      grade: ins.grade || `G${5 + (hash % 4)}`,
+      reportingManager: ins.reportingManager || 'Eng. Tariq Al Mansoori',
+      reportingManagerAr: ins.reportingManagerAr || 'م. طارق المنصوري',
+      homeCity: ins.homeCity || cityPick.en,
+      homeCityAr: ins.homeCityAr || (ins.homeCity ? ins.homeCity : cityPick.ar),
+      phone: ins.phone || `+971 50 ${String(100 + (hash % 899))} ${String(1000 + ((hash >>> 3) % 8999))}`,
+      emergencyName: ins.emergencyContactName || (isAr ? 'أحمد المنصوري (قريب)' : 'Ahmed Al Mansoori (Next of Kin)'),
+      emergencyPhone: ins.emergencyContactPhone || `+971 55 ${String(200 + (hash % 799))} ${String(1000 + ((hash >>> 4) % 8999))}`,
+      annualLeaveTotal,
+      annualLeaveUsed,
+      annualLeaveBalance,
+      sickLeaveUsed,
+      nextLeaveDate: ins.nextLeaveDate || (ins.status === 'off_duty' ? (isAr ? 'في إجازة حالياً' : 'Currently on Leave') : '2027-02-10'),
+      licenseNo: ins.licenseNo || `AUH-DL-${String(100000 + (hash % 899999))}`,
+    };
+  };
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -879,7 +984,10 @@ export function AssetsManagementDashboardView({
                 <button
                   key={ins.id}
                   type="button"
-                  onClick={() => setSelectedInspectorProfile({ ...ins, insTasks, openCount, hoursToday })}
+                  onClick={() => {
+                    setHrProfileTab('personal');
+                    setSelectedInspectorProfile({ ...ins, hr: buildInspectorHr(ins), insTasks, openCount, hoursToday });
+                  }}
                   className="text-start bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/90 dark:border-slate-800 hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -907,6 +1015,15 @@ export function AssetsManagementDashboardView({
                     </span>
                   </div>
 
+                {(() => {
+                  const hrMeta = buildInspectorHr(ins);
+                  return (
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                    <span className="truncate font-semibold">{isAr ? hrMeta.nationalityAr : hrMeta.nationality}</span>
+                    <span className="font-mono shrink-0">{isAr ? `إجازة: ${hrMeta.annualLeaveBalance}ي` : `Leave: ${hrMeta.annualLeaveBalance}d`}</span>
+                  </div>
+                  );
+                })()}
                   <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
                     <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800">
                       <div className="font-mono font-black text-slate-900 dark:text-white">{hoursToday}h</div>
@@ -948,6 +1065,18 @@ export function AssetsManagementDashboardView({
                     status: newInsStatus,
                     completedToday: 0,
                     photoUrl: newInsPhoto || '',
+                    dateOfBirth: newInsDob,
+                    dateOfJoin: newInsJoinDate,
+                    nationality: newInsNationality.trim() || 'United Arab Emirates',
+                    jobTitle: newInsJobTitle.trim() || 'Senior Parking Inspector',
+                    department: newInsDepartment.trim() || 'Field Enforcement Operations',
+                    emiratesId: newInsEmiratesId.trim(),
+                    contractType: newInsContractType,
+                    annualLeaveTotal: Number(newInsAnnualLeaveTotal) || 30,
+                    annualLeaveUsed: Number(newInsAnnualLeaveUsed) || 0,
+                    emergencyContactName: newInsEmergencyName.trim(),
+                    emergencyContactPhone: newInsEmergencyPhone.trim(),
+                    homeCity: newInsCity.trim() || 'Abu Dhabi',
                   };
                   setLocalAddedInspectors((prev) => [newRec, ...prev]);
                   setNewInsName('');
@@ -955,18 +1084,24 @@ export function AssetsManagementDashboardView({
                   setNewInsEmail('');
                   setNewInsPhone('');
                   setNewInsPhoto('');
+                  setNewInsEmiratesId('');
+                  setNewInsEmergencyName('');
+                  setNewInsEmergencyPhone('');
                   setShowAddInspectorModal(false);
                   onToast?.('ok', isAr ? `تم إضافة المفتش ${newRec.name}` : `Inspector ${newRec.name} added successfully`);
                 }}
-                className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+                className="w-full max-w-2xl rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
               >
-                <div className="bg-gradient-to-r from-[#0F2942] to-[#0054A6] px-5 py-4 text-white flex items-center justify-between">
-                  <div className="text-sm font-black">{isAr ? 'إضافة مفتش ميداني جديد' : 'Register New Field Inspector'}</div>
+                <div className="bg-gradient-to-r from-[#0F2942] to-[#0054A6] px-5 py-4 text-white flex items-center justify-between shrink-0">
+                  <div>
+                    <div className="text-sm font-black">{isAr ? 'تسجيل مفتش ميداني جديد (ملف موارد بشرية)' : 'Register New Field Inspector (HR Profile)'}</div>
+                    <div className="text-[11px] text-sky-100">{isAr ? 'البيانات الشخصية، الوظيفة، الجنسية ورصيد الإجازات السنوية' : 'Personal details, employment info, nationality & annual leave balance'}</div>
+                  </div>
                   <button type="button" onClick={() => setShowAddInspectorModal(false)} className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center cursor-pointer">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="p-5 space-y-3 text-xs">
+                <div className="p-5 space-y-3 text-xs overflow-y-auto">
                   <div className="flex items-center gap-3">
                     <div className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 overflow-hidden border border-slate-200 flex items-center justify-center shrink-0">
                       <img src={newInsPhoto || '/assets/icons/dispatch-inspector-3d.png'} alt="preview" className="w-full h-full object-cover" />
@@ -987,45 +1122,94 @@ export function AssetsManagementDashboardView({
                       />
                     </label>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input required value={newInsName} onChange={(e) => setNewInsName(e.target.value)} placeholder={isAr ? 'الاسم بالإنجليزية' : 'Full Name (EN)'} className="h-9 px-3 rounded-xl border font-bold" />
-                    <input value={newInsNameAr} onChange={(e) => setNewInsNameAr(e.target.value)} placeholder={isAr ? 'الاسم بالعربية' : 'Full Name (AR)'} className="h-9 px-3 rounded-xl border font-bold" />
+
+                  <div className="text-[10.5px] font-extrabold text-[#0054A6] uppercase tracking-wide pt-1">
+                    {isAr ? 'البيانات الشخصية' : 'Personal Information'}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input value={newInsEmail} onChange={(e) => setNewInsEmail(e.target.value)} placeholder="Email (name@saaed.ae)" className="h-9 px-3 rounded-xl border" />
-                    <input value={newInsPhone} onChange={(e) => setNewInsPhone(e.target.value)} placeholder="+971 50..." className="h-9 px-3 rounded-xl border" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input required value={newInsName} onChange={(e) => setNewInsName(e.target.value)} placeholder={isAr ? 'الاسم بالإنجليزية *' : 'Full Name (EN) *'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold" />
+                    <input value={newInsNameAr} onChange={(e) => setNewInsNameAr(e.target.value)} placeholder={isAr ? 'الاسم بالعربية' : 'Full Name (AR)'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold" />
+                    <input value={newInsEmail} onChange={(e) => setNewInsEmail(e.target.value)} placeholder={isAr ? 'البريد الإلكتروني (name@saaed.ae)' : 'Email (name@saaed.ae)'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+                    <input value={newInsPhone} onChange={(e) => setNewInsPhone(e.target.value)} placeholder="+971 50..." className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+                    <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-500">
+                      <span>{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</span>
+                      <input type="date" value={newInsDob} onChange={(e) => setNewInsDob(e.target.value)} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white" />
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-500">
+                      <span>{isAr ? 'الجنسية' : 'Nationality'}</span>
+                      <input value={newInsNationality} onChange={(e) => setNewInsNationality(e.target.value)} placeholder="United Arab Emirates" className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white" />
+                    </label>
+                    <input value={newInsEmiratesId} onChange={(e) => setNewInsEmiratesId(e.target.value)} placeholder={isAr ? 'رقم الهوية الإماراتية (784-...)' : 'Emirates ID (784-...)'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <input value={newInsCity} onChange={(e) => setNewInsCity(e.target.value)} placeholder={isAr ? 'المدينة / الإمارة' : 'City / Emirate'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <select value={newInsZone} onChange={(e) => setNewInsZone(e.target.value)} className="h-9 px-2.5 rounded-xl border font-bold">
+
+                  <div className="text-[10.5px] font-extrabold text-[#0054A6] uppercase tracking-wide pt-1">
+                    {isAr ? 'معلومات العمل والإجازات السنوية' : 'Employment & Annual Leave'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input value={newInsJobTitle} onChange={(e) => setNewInsJobTitle(e.target.value)} placeholder={isAr ? 'المسمى الوظيفي' : 'Job Title'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+                    <input value={newInsDepartment} onChange={(e) => setNewInsDepartment(e.target.value)} placeholder={isAr ? 'القسم / الإدارة' : 'Department'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+                    <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-500">
+                      <span>{isAr ? 'تاريخ الالتحاق' : 'Date of Join'}</span>
+                      <input type="date" value={newInsJoinDate} onChange={(e) => setNewInsJoinDate(e.target.value)} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white" />
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-500">
+                      <span>{isAr ? 'نوع العقد' : 'Contract Type'}</span>
+                      <select value={newInsContractType} onChange={(e) => setNewInsContractType(e.target.value as any)} className="h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white">
+                        <option value="Full-Time">{isAr ? 'دوام كامل' : 'Full-Time'}</option>
+                        <option value="Contract">{isAr ? 'عقد مؤقت' : 'Contract'}</option>
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-500">
+                      <span>{isAr ? 'رصيد الإجازة السنوية (يوم)' : 'Annual Leave Entitlement (days)'}</span>
+                      <input type="number" min={0} max={90} value={newInsAnnualLeaveTotal} onChange={(e) => setNewInsAnnualLeaveTotal(e.target.value)} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono text-slate-900 dark:text-white" />
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-500">
+                      <span>{isAr ? 'الإجازة المستخدمة (يوم)' : 'Annual Leave Used (days)'}</span>
+                      <input type="number" min={0} max={90} value={newInsAnnualLeaveUsed} onChange={(e) => setNewInsAnnualLeaveUsed(e.target.value)} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono text-slate-900 dark:text-white" />
+                    </label>
+                    <select value={newInsZone} onChange={(e) => setNewInsZone(e.target.value)} className="h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold">
                       {state.zones.map((z) => <option key={z.id} value={z.id}>{z.code} — {z.name}</option>)}
                     </select>
-                    <select value={newInsStatus} onChange={(e) => setNewInsStatus(e.target.value as any)} className="h-9 px-2.5 rounded-xl border font-bold">
+                    <select value={newInsStatus} onChange={(e) => setNewInsStatus(e.target.value as any)} className="h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold">
                       <option value="available">{isAr ? 'متاح / نشط' : 'Active / Available'}</option>
                       <option value="busy">{isAr ? 'في مهمة' : 'On Mission'}</option>
                       <option value="break">{isAr ? 'استراحة' : 'Break'}</option>
                       <option value="off_duty">{isAr ? 'إجازة / خارج الخدمة' : 'On Leave / Off Duty'}</option>
                     </select>
                   </div>
-                  <div className="flex justify-end gap-2 pt-2">
+
+                  <div className="text-[10.5px] font-extrabold text-[#0054A6] uppercase tracking-wide pt-1">
+                    {isAr ? 'بيانات الطوارئ' : 'Emergency Contact'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input value={newInsEmergencyName} onChange={(e) => setNewInsEmergencyName(e.target.value)} placeholder={isAr ? 'اسم شخص للتواصل عند الطوارئ' : 'Emergency Contact Name'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+                    <input value={newInsEmergencyPhone} onChange={(e) => setNewInsEmergencyPhone(e.target.value)} placeholder={isAr ? 'هاتف الطوارئ (+971...)' : 'Emergency Phone (+971...)'} className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <button type="button" onClick={() => setShowAddInspectorModal(false)} className="h-9 px-3 font-bold text-slate-500 cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
-                    <button type="submit" className="h-9 px-5 rounded-xl bg-[#0054A6] text-white font-extrabold cursor-pointer">{isAr ? 'حفظ وإضافة' : 'Save Inspector'}</button>
+                    <button type="submit" className="h-9 px-5 rounded-xl bg-[#0054A6] text-white font-extrabold cursor-pointer">{isAr ? 'حفظ الملف الوظيفي' : 'Save HR Profile'}</button>
                   </div>
                 </div>
               </form>
             </div>
           )}
 
-          {/* Rich Inspector Profile Popup Modal */}
-          {selectedInspectorProfile && (
+          {/* Rich Inspector HR Profile Popup Modal */}
+          {selectedInspectorProfile && (() => {
+            const hr = selectedInspectorProfile.hr || buildInspectorHr(selectedInspectorProfile);
+            const leavePct = hr.annualLeaveTotal > 0 ? Math.min(100, Math.round((hr.annualLeaveUsed / hr.annualLeaveTotal) * 100)) : 0;
+            return (
             <div
               className="fixed inset-0 z-[1300] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
               onClick={() => setSelectedInspectorProfile(null)}
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+                className="w-full max-w-2xl rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
               >
-                <div className="bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] p-5 text-white flex items-center justify-between gap-3">
+                <div className="bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] p-5 text-white flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div className="w-16 h-16 rounded-2xl bg-white/95 p-0.5 shrink-0 shadow-md overflow-hidden flex items-center justify-center">
                       <img
@@ -1035,12 +1219,22 @@ export function AssetsManagementDashboardView({
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-base font-black truncate">
-                        {isAr ? selectedInspectorProfile.nameAr || selectedInspectorProfile.name : selectedInspectorProfile.name}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-base font-black truncate">
+                          {isAr ? selectedInspectorProfile.nameAr || selectedInspectorProfile.name : selectedInspectorProfile.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-mono font-bold">
+                          {hr.employeeId}
+                        </span>
                       </div>
-                      <div className="text-xs text-sky-100 font-mono truncate">{selectedInspectorProfile.email || selectedInspectorProfile.id}</div>
-                      <div className="text-[10.5px] font-bold text-emerald-200 mt-0.5 uppercase">
-                        {String(selectedInspectorProfile.status || 'available').replace('_', ' ')}
+                      <div className="text-xs text-sky-100 font-semibold truncate">
+                        {isAr ? hr.jobTitleAr : hr.jobTitle} · {isAr ? hr.departmentAr : hr.department}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 mt-1 text-[10.5px]">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-100 font-bold uppercase">
+                          {String(selectedInspectorProfile.status || 'available').replace('_', ' ')}
+                        </span>
+                        <span className="text-sky-100 font-mono">{selectedInspectorProfile.email || selectedInspectorProfile.id}</span>
                       </div>
                     </div>
                   </div>
@@ -1053,63 +1247,191 @@ export function AssetsManagementDashboardView({
                   </button>
                 </div>
 
-                <div className="p-5 space-y-4 overflow-y-auto">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
-                      <div className="font-mono text-base font-black text-[#0054A6]">{selectedInspectorProfile.hoursToday}h</div>
-                      <div className="text-[10px] text-slate-500">{isAr ? 'ساعات اليوم' : 'Hours Today'}</div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
-                      <div className="font-mono text-base font-black text-slate-900 dark:text-white">3 × 8h</div>
-                      <div className="text-[10px] text-slate-500">{isAr ? 'الورديات/يوم' : 'Shifts / Day'}</div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
-                      <div className="font-mono text-base font-black text-emerald-600">{selectedInspectorProfile.completedToday ?? 0}</div>
-                      <div className="text-[10px] text-slate-500">{isAr ? 'مهام منجزة' : 'Completed'}</div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
-                      <div className="font-mono text-base font-black text-amber-600">2d / wk</div>
-                      <div className="text-[10px] text-slate-500">{isAr ? 'إجازة أسبوعية' : 'Days Off'}</div>
-                    </div>
+                {/* Top HR KPI Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-4 pb-2 text-center text-xs shrink-0">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
+                    <div className="font-mono text-base font-black text-[#0054A6]">{selectedInspectorProfile.hoursToday}h</div>
+                    <div className="text-[10px] text-slate-500">{isAr ? 'ساعات اليوم' : 'Hours Today'}</div>
                   </div>
-
-                  <div className="p-3.5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-xs space-y-1">
-                    <div className="font-extrabold text-[#0F2942] dark:text-sky-200">
-                      {isAr ? 'مناطق المواقف المخصصة' : 'Assigned Parking Areas & Zone'}
-                    </div>
-                    <div className="font-mono font-bold text-[#0054A6]">
-                      Area: {selectedInspectorProfile.areaId || 'PA-01'} · Zone: {selectedInspectorProfile.zoneId || 'Unassigned'}
-                    </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
+                    <div className="font-mono text-base font-black text-emerald-600">{hr.annualLeaveBalance}/{hr.annualLeaveTotal}d</div>
+                    <div className="text-[10px] text-slate-500">{isAr ? 'رصيد الإجازة السنوية' : 'Annual Leave Left'}</div>
                   </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
+                    <div className="font-mono text-base font-black text-slate-900 dark:text-white">{isAr ? hr.tenureLabelAr : hr.tenureLabel}</div>
+                    <div className="text-[10px] text-slate-500">{isAr ? 'مدة الخدمة' : 'Tenure'}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30">
+                    <div className="font-mono text-base font-black text-amber-600">{selectedInspectorProfile.completedToday ?? 0}</div>
+                    <div className="text-[10px] text-slate-500">{isAr ? 'مهام منجزة' : 'Completed'}</div>
+                  </div>
+                </div>
 
-                  <div className="space-y-2">
-                    <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                      {isAr ? 'المهام والبعثات المسندة' : 'Assigned Tasks & Missions'} ({selectedInspectorProfile.insTasks?.length || 0})
-                    </div>
-                    {(selectedInspectorProfile.insTasks || []).length === 0 ? (
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-500">
-                        {isAr ? 'لا توجد مهام مسندة حالياً' : 'No active missions assigned right now.'}
+                {/* HR Profile Sub-Tabs */}
+                <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-1.5 shrink-0 overflow-x-auto">
+                  {([
+                    { id: 'personal', en: 'Personal & Contact', ar: 'البيانات الشخصية' },
+                    { id: 'employment', en: 'Work & Leave Record', ar: 'العمل والإجازات' },
+                    { id: 'missions', en: `Missions (${selectedInspectorProfile.insTasks?.length || 0})`, ar: `المهام (${selectedInspectorProfile.insTasks?.length || 0})` },
+                  ] as const).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setHrProfileTab(t.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors ${
+                        hrProfileTab === t.id
+                          ? 'bg-[#0054A6] text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {isAr ? t.ar : t.en}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="p-4 space-y-3 overflow-y-auto text-xs">
+                  {hrProfileTab === 'personal' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'الاسم الكامل (EN / AR)' : 'Full Name (EN / AR)'}</div>
+                        <div className="font-bold text-slate-900 dark:text-white mt-0.5">{selectedInspectorProfile.name}</div>
+                        {selectedInspectorProfile.nameAr && <div className="text-[11px] text-slate-600 dark:text-slate-300">{selectedInspectorProfile.nameAr}</div>}
                       </div>
-                    ) : (
-                      <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                        {(selectedInspectorProfile.insTasks || []).map((t: any) => (
-                          <div key={t.id} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
-                            <div className="min-w-0">
-                              <div className="font-mono font-bold text-[#0054A6] truncate">{t.id}</div>
-                              <div className="text-[11px] font-semibold truncate">{isAr ? t.titleAr || t.title : t.title}</div>
-                            </div>
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold uppercase shrink-0">
-                              {t.stage || t.status}
-                            </span>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'الجنسية' : 'Nationality'}</div>
+                        <div className="font-bold text-slate-900 dark:text-white mt-0.5">{isAr ? hr.nationalityAr : hr.nationality}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'تاريخ الميلاد والعمر' : 'Date of Birth & Age'}</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{hr.dateOfBirth} ({hr.age} {isAr ? 'سنة' : 'yrs'})</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'الهوية الإماراتية' : 'Emirates ID'}</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{hr.emiratesIdMasked}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'رقم الهاتف' : 'Mobile Phone'}</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{hr.phone}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'البريد الإلكتروني' : 'Work Email'}</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5 truncate">{selectedInspectorProfile.email || `${selectedInspectorProfile.id.toLowerCase()}@saaed.ae`}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'المدينة / السكن' : 'City / Residence'}</div>
+                        <div className="font-bold text-slate-900 dark:text-white mt-0.5">{isAr ? hr.homeCityAr : hr.homeCity}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                        <div className="text-[10px] font-bold text-slate-400">{isAr ? 'رخصة القيادة' : 'Driving License'}</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{hr.licenseNo}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-rose-50/60 dark:bg-rose-950/25 border border-rose-200/70 dark:border-rose-900/50 sm:col-span-2">
+                        <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400">{isAr ? 'جهة الاتصال للطوارئ' : 'Emergency Contact'}</div>
+                        <div className="font-bold text-slate-900 dark:text-white mt-0.5 flex flex-wrap items-center justify-between gap-2">
+                          <span>{hr.emergencyName}</span>
+                          <span className="font-mono text-[#0054A6]">{hr.emergencyPhone}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {hrProfileTab === 'employment' && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                          <div className="text-[10px] font-bold text-slate-400">{isAr ? 'الرقم الوظيفي والدرجة' : 'Employee ID & Grade'}</div>
+                          <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{hr.employeeId} · {hr.grade}</div>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                          <div className="text-[10px] font-bold text-slate-400">{isAr ? 'تاريخ الالتحاق' : 'Date of Join'}</div>
+                          <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">{hr.dateOfJoin} ({isAr ? hr.tenureLabelAr : hr.tenureLabel})</div>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                          <div className="text-[10px] font-bold text-slate-400">{isAr ? 'نوع العقد' : 'Contract Type'}</div>
+                          <div className="font-bold text-slate-900 dark:text-white mt-0.5">{isAr ? hr.contractTypeAr : hr.contractType}</div>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                          <div className="text-[10px] font-bold text-slate-400">{isAr ? 'المدير المباشر' : 'Reporting Manager'}</div>
+                          <div className="font-bold text-slate-900 dark:text-white mt-0.5">{isAr ? hr.reportingManagerAr : hr.reportingManager}</div>
+                        </div>
+                        <div className="p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60">
+                          <div className="text-[10px] font-bold text-[#0054A6]">{isAr ? 'منطقة المواقف المخصصة' : 'Assigned Parking Area / Zone'}</div>
+                          <div className="font-mono font-bold text-[#0F2942] dark:text-sky-200 mt-0.5">
+                            {selectedInspectorProfile.areaId || 'PA-01'} · {selectedInspectorProfile.zoneId || 'Unassigned'}
                           </div>
-                        ))}
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+                          <div className="text-[10px] font-bold text-slate-400">{isAr ? 'نظام الورديات والإجازة الأسبوعية' : 'Shift Schedule & Days Off'}</div>
+                          <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">3 × 8h / day · 2d off / wk</div>
+                        </div>
                       </div>
-                    )}
-                  </div>
+
+                      {/* Annual Leave Progress Card */}
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-800/50 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-emerald-900 dark:text-emerald-200">
+                            {isAr ? 'ملخص الإجازات السنوية والمرضية' : 'Annual & Sick Leave Balance'}
+                          </span>
+                          <span className="font-mono font-black text-emerald-700 dark:text-emerald-300">
+                            {hr.annualLeaveBalance} {isAr ? 'يوم متبقي' : 'days remaining'}
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-white dark:bg-slate-800 overflow-hidden border border-emerald-200/70 dark:border-slate-700">
+                          <div className="h-full bg-gradient-to-r from-[#0054A6] to-emerald-500 rounded-full" style={{ width: `${leavePct}%` }} />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center text-[10.5px]">
+                          <div>
+                            <div className="font-mono font-black text-slate-900 dark:text-white">{hr.annualLeaveTotal}d</div>
+                            <div className="text-slate-500">{isAr ? 'الاستحقاق السنوي' : 'Entitlement'}</div>
+                          </div>
+                          <div>
+                            <div className="font-mono font-black text-amber-600">{hr.annualLeaveUsed}d</div>
+                            <div className="text-slate-500">{isAr ? 'المستخدمة' : 'Used'}</div>
+                          </div>
+                          <div>
+                            <div className="font-mono font-black text-rose-600">{hr.sickLeaveUsed}d</div>
+                            <div className="text-slate-500">{isAr ? 'إجازات مرضية' : 'Sick Leave'}</div>
+                          </div>
+                        </div>
+                        <div className="text-[10.5px] text-slate-600 dark:text-slate-300 pt-1 border-t border-emerald-200/60 dark:border-emerald-900/50">
+                          {isAr ? 'أقرب إجازة مجدولة:' : 'Next Scheduled Leave:'}{' '}
+                          <span className="font-mono font-bold">{hr.nextLeaveDate}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {hrProfileTab === 'missions' && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                        {isAr ? 'المهام والبعثات المسندة' : 'Assigned Tasks & Missions'} ({selectedInspectorProfile.insTasks?.length || 0})
+                      </div>
+                      {(selectedInspectorProfile.insTasks || []).length === 0 ? (
+                        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-500 text-center">
+                          {isAr ? 'لا توجد مهام مسندة حالياً' : 'No active missions assigned right now.'}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                          {(selectedInspectorProfile.insTasks || []).map((t: any) => (
+                            <div key={t.id} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <div className="font-mono font-bold text-[#0054A6] truncate">{t.id}</div>
+                                <div className="text-[11px] font-semibold truncate">{isAr ? t.titleAr || t.title : t.title}</div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold uppercase shrink-0">
+                                {t.stage || t.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
 

@@ -3595,62 +3595,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   {/* Top Compact Google Maps Zone Preview Banner */}
                   <YandexMiniZoneMap zone={selectedZone} isAr={isAr} />
 
-                  {/* Zone & Time Slot Summary (Top Booking Header removed — Now/Advance moved into Time & Price) */}
+                  {/* Smart Parking Search & Zones (directly below top map) */}
                   <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 p-4 sm:p-5 space-y-3 shadow-xs">
-                    {/* Reference-Matched Soft Zone & Time Slot Summary Box */}
-                    {(() => {
-                      const startOffsetMs = bookingMode === 'advance' ? advanceDelayMin * 60_000 : 0;
-                      const startDt = new Date(nowMs + startOffsetMs);
-                      const endDt = new Date(nowMs + startOffsetMs + durationMinutes * 60_000);
-                      const fmtTime = (d: Date) =>
-                        d.toLocaleTimeString(isAr ? 'ar-AE' : 'en-US', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        });
-                      return (
-                        <div className="rounded-2xl bg-[#F6F8F7] dark:bg-slate-800/60 p-4 flex items-center justify-between gap-3">
-                          <div className="space-y-3 min-w-0 flex-1">
-                            <div>
-                              <div className="text-[11px] text-slate-400 font-medium">
-                                {selectedZone?.areaName ? `${selectedZone.areaName} · ` : ''}{isAr ? 'المنطقة المختارة' : 'Zone'}
-                              </div>
-                              <div className="text-base font-bold text-slate-900 dark:text-white truncate">
-                                {selectedZone?.code} · {selectedZone?.name}
-                              </div>
-                            </div>
-
-                            <div className="flex items-end justify-between gap-2">
-                              <div>
-                                <div className="text-[11px] text-slate-400 font-medium">
-                                  {bookingMode === 'advance'
-                                    ? isAr ? 'فترة الحجز المسبق' : 'Reserved Window'
-                                    : isAr ? 'الفترة الزمنية' : 'Time Slot'}
-                                </div>
-                                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
-                                  {fmtTime(startDt)} – {fmtTime(endDt)}
-                                </div>
-                              </div>
-                              <div className="text-sm font-bold font-mono tabular-nums text-[#0054A6]">
-                                AED {bookingFare.total.toFixed(2)}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="relative w-20 h-20 rounded-2xl overflow-hidden bg-[#E5EDE8] dark:bg-slate-700 shrink-0 border border-white dark:border-slate-600 shadow-2xs">
-                            <img
-                              src={ZONE_THUMBNAILS[selectedZone?.id || 'PZ_A1'] || ZONE_THUMBNAILS.PZ_A1}
-                              alt={selectedZone?.name || 'Parking Zone'}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                            <div className="absolute bottom-1 end-1 w-6 h-6 rounded-full bg-[#0054A6] text-white flex items-center justify-center shadow-md border border-white">
-                              <MapPin className="w-3 h-3" />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
                     {/* Smart Business Awareness Banners (Active Ticket / Permit / Night-Free) */}
                     {activePlateSession && (
                       <div className="rounded-2xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800/70 p-3 flex items-center justify-between gap-3">
@@ -3799,7 +3745,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         </button>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1.5 -mx-1 px-1 no-scrollbar">
                         {bookFilteredZones.map((zone) => {
                           const active = selectedZoneId === zone.id;
                           const zFav = favoriteZones.includes(zone.id);
@@ -3823,7 +3769,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                                   setSelectedBayId('AUTO');
                                 }
                               }}
-                              className={`p-3 rounded-2xl border text-start transition-colors cursor-pointer ${
+                              className={`w-[215px] sm:w-[235px] shrink-0 snap-start p-3 rounded-2xl border text-start transition-colors cursor-pointer ${
                                 active
                                   ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30'
                                   : 'border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -5253,39 +5199,42 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
         </div>
       </main>
 
-      {/* Compact Sticky Bottom Start Booking Bar (Always accessible on Booking tab) */}
+      {/* Floating Sticky Pay & Book Bar (Always accessible on Pay tab) */}
       <AnimatePresence>
         {activeTab === 'book' && (
           <motion.div
             initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
-            className="fixed bottom-[88px] lg:bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 px-4 py-2 shadow-lg"
+            className="fixed bottom-[98px] lg:bottom-4 inset-x-3 lg:inset-x-0 z-30 flex justify-center pointer-events-none"
           >
-            <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+            <div className="pointer-events-auto w-full max-w-4xl rounded-3xl bg-white/95 dark:bg-[#0D1628]/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/80 shadow-[0_12px_32px_rgba(11,34,57,0.18)] px-4 py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                   {selectedZone?.code} · {durationMinutes < 60 ? `${durationMinutes}m` : `${durationMinutes / 60}h`} ·{' '}
-                  {customPlateMode ? customPlateInput || 'Visitor' : selectedPlate}
+                  {customPlateMode ? customPlateInput || (isAr ? 'زائر' : 'Visitor') : selectedPlate}
                   {bookingMode === 'advance' ? (isAr ? ' · مسبق' : ' · Advance') : ''}
                 </div>
-                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {bookingFare.total.toFixed(2)} AED
+                <div className="flex items-baseline gap-1 mt-0.5 font-mono tabular-nums">
+                  <span className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
+                    {bookingFare.total.toFixed(2)}
+                  </span>
+                  <span className="text-xs font-extrabold text-[#0054A6] dark:text-sky-400">
+                    {isAr ? 'درهم' : 'AED'}
+                  </span>
                 </div>
               </div>
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleBookParking}
-                className="min-h-[44px] px-5 sm:px-7 rounded-2xl bg-[#0054A6] hover:bg-[#004488] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+                className="min-h-[48px] px-6 sm:px-8 rounded-2xl bg-gradient-to-r from-[#0054A6] to-sky-600 hover:brightness-110 text-white font-extrabold text-sm sm:text-[15px] flex items-center justify-center gap-2 shadow-md shadow-[#0054A6]/25 cursor-pointer disabled:opacity-50 whitespace-nowrap transition-all active:scale-[0.98]"
               >
-                <Clock className="w-4 h-4 shrink-0" />
+                <CreditCard className="w-4 h-4 shrink-0" />
                 <span>
                   {busy
                     ? isAr ? 'جارٍ التأكيد...' : 'Confirming...'
-                    : bookingMode === 'advance'
-                      ? isAr ? 'تأكيد الحجز المسبق' : 'Reserve Bay'
-                      : isAr ? 'بدء الحجز' : 'Start Booking'}
+                    : isAr ? 'دفع وحجز' : 'Pay & Book'}
                 </span>
               </button>
             </div>
