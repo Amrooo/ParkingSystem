@@ -1067,7 +1067,12 @@ export function InspectorSlotDetailPopup({
                           onClick={() => {
                             onMarkScanned(space, 'occupied');
                             setShowScanOccupancyChoice(false);
-                            onClose();
+                            onInspectSlot(space);
+                            if (renderInspectWorkbench) {
+                              setInspectMode(true);
+                            } else {
+                              onClose();
+                            }
                           }}
                           className="min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                         >
