@@ -53,6 +53,18 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
   const [cfgShiftH, setCfgShiftH] = useState(8);
   const [cfgMaxInsp, setCfgMaxInsp] = useState(28);
   const [cfgMaxPat, setCfgMaxPat] = useState(120);
+  const [enabledAssets, setEnabledAssets] = useState<Array<'inspector' | 'patrol' | 'robot'>>(['inspector', 'patrol', 'robot']);
+  const [coverageScope, setCoverageScope] = useState<'all' | 'specific'>('all');
+  const [targetZoneIds, setTargetZoneIds] = useState<string[]>([]);
+
+  const toggleAssetType = (asset: 'inspector' | 'patrol' | 'robot') => {
+    setEnabledAssets((prev) => {
+      if (prev.includes(asset)) {
+        return prev.length > 1 ? prev.filter((a) => a !== asset) : prev;
+      }
+      return [...prev, asset];
+    });
+  };
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -404,6 +416,89 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10.5px] font-bold text-slate-500 me-1">
+                    {isAr ? 'الأصول المشاركة بالدورية:' : 'Active Patrol Assets:'}
+                  </span>
+                  {([
+                    { id: 'inspector', icon: '👤', en: 'Inspector', ar: 'مفتش' },
+                    { id: 'patrol', icon: '🚓', en: 'Patrol Vehicle', ar: 'دورية' },
+                    { id: 'robot', icon: '🤖', en: 'Robot', ar: 'روبوت' },
+                  ] as const).map((a) => {
+                    const active = enabledAssets.includes(a.id);
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => toggleAssetType(a.id)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#0054A6] text-white border-[#0054A6]'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {a.icon} {isAr ? a.ar : a.en}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10.5px] font-bold text-slate-500 me-1">
+                    {isAr ? 'نطاق التغطية:' : 'Coverage Scope:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCoverageScope('all')}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${
+                      coverageScope === 'all' ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {isAr ? 'كل مناطق المواقف' : 'All Parking Areas'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCoverageScope('specific');
+                      if (targetZoneIds.length === 0 && (data?.zones || []).length > 0) {
+                        setTargetZoneIds([data.zones[0].zoneId || data.zones[0].id]);
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${
+                      coverageScope === 'specific' ? 'bg-amber-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {isAr ? 'مناطق محددة' : 'Specific Zones'}
+                  </button>
+                </div>
+              </div>
+
+              {coverageScope === 'specific' && (data?.zones || []).length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/40">
+                  {(data.zones as any[]).map((z) => {
+                    const zid = z.zoneId || z.id;
+                    const selected = targetZoneIds.includes(zid);
+                    return (
+                      <button
+                        key={zid}
+                        type="button"
+                        onClick={() =>
+                          setTargetZoneIds((prev) =>
+                            prev.includes(zid) ? (prev.length > 1 ? prev.filter((id) => id !== zid) : prev) : [...prev, zid]
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer ${
+                          selected ? 'bg-amber-600 text-white' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-amber-200/80'
+                        }`}
+                      >
+                        {z.zoneCode || zid} · {z.zoneName || z.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -417,12 +512,19 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                         sweepIntervalMinutes: sweepIntervalMin,
                         surveyMinutesPerBay: surveyMinPerBay,
                         autoAlertTasks: true,
+                        assetTypes: enabledAssets,
+                        coverageScope,
+                        targetZoneIds: coverageScope === 'specific' ? targetZoneIds : undefined,
                       }),
                     });
                     const j = await r.json();
                     if (j.ok) {
                       await authFetch('/api/hub/coverage/routes/optimize', { method: 'POST' });
-                      notify(isAr ? `تم إنشاء واعتماد ${j.count} وردية وإرسال التنبيهات تلقائياً!` : `Generated ${j.count} shifts, optimized routes & dispatched alerted tasks!`);
+                      notify(
+                        isAr
+                          ? `تم إنشاء ${j.count} وردية وتوزيع المهام وتنبيهات المسح على (${enabledAssets.join(' · ')})!`
+                          : `Generated ${j.count} shifts, optimized routes & dispatched slot-scan reminders to (${enabledAssets.join(', ')})!`
+                      );
                       loadOverview();
                     }
                   }}
@@ -544,13 +646,22 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                                     >
                                       {/* Top row: Insp & Patrol ratio badges + Approved dot */}
                                       <div className="flex items-center justify-between gap-1.5">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black font-mono ${cell.shortageInspectors > 0 ? 'bg-rose-600 text-white' : 'bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300'}`}>
-                                            👤 {cell.assignedInspectors}/{cell.requiredInspectors}
-                                          </span>
-                                          <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black font-mono ${cell.shortagePatrols > 0 ? 'bg-rose-600 text-white' : 'bg-slate-900/10 text-slate-800 dark:bg-slate-700 dark:text-slate-100'}`}>
-                                            🚓 {cell.assignedPatrols}/{cell.requiredPatrols}
-                                          </span>
+                                        <div className="flex items-center gap-1 flex-wrap">
+                                          {(cell.requiredInspectors > 0 || cell.assignedInspectors > 0) && (
+                                            <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black font-mono ${cell.shortageInspectors > 0 ? 'bg-rose-600 text-white' : 'bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300'}`}>
+                                              👤 {cell.assignedInspectors}/{cell.requiredInspectors}
+                                            </span>
+                                          )}
+                                          {(cell.requiredPatrols > 0 || cell.assignedPatrols > 0) && (
+                                            <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black font-mono ${cell.shortagePatrols > 0 ? 'bg-rose-600 text-white' : 'bg-slate-900/10 text-slate-800 dark:bg-slate-700 dark:text-slate-100'}`}>
+                                              🚓 {cell.assignedPatrols}/{cell.requiredPatrols}
+                                            </span>
+                                          )}
+                                          {((cell.requiredRobots || 0) > 0 || (cell.assignedRobots || 0) > 0) && (
+                                            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-black font-mono bg-emerald-600/12 text-emerald-700 dark:text-emerald-300">
+                                              🤖 {cell.assignedRobots || 0}/{cell.requiredRobots || 0}
+                                            </span>
+                                          )}
                                         </div>
                                         <span className={`text-[9.5px] font-extrabold uppercase px-1.5 py-0.5 rounded ${cell.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                                           {cell.status === 'approved' ? '✓ OK' : 'Draft'}

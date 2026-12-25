@@ -67,6 +67,13 @@ export interface ScheduleShiftEntry {
   assignedInspectors: number;
   requiredPatrols: number;
   assignedPatrols: number;
+  requiredRobots?: number;
+  assignedRobots?: number;
+  assignedRobotNames?: string[];
+  enabledAssets?: Array<'inspector' | 'patrol' | 'robot'>;
+  coverageScope?: 'all' | 'specific';
+  sweepsPerShift?: number;
+  targetSlotsCount?: number;
   shortageInspectors: number;
   shortagePatrols: number;
   riskLevel: 'ok' | 'warning' | 'critical';
@@ -115,6 +122,10 @@ export interface CorrectiveTask {
   distanceKm: number;
   etaMinutes: number;
   status: 'open' | 'dispatched' | 'verified';
+  reminderMessage?: string;
+  targetSlots?: string[];
+  coverageScope?: 'all' | 'specific';
+  sweepIntervalMinutes?: number;
   createdAt: string;
   verifiedAt?: string;
 }
@@ -519,16 +530,36 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
     surveyMinutesPerBay?: number;
     sweepIntervalMinutes?: number;
     autoAlertTasks?: boolean;
+    assetTypes?: Array<'inspector' | 'patrol' | 'robot'>;
+    coverageScope?: 'all' | 'specific';
+    targetZoneIds?: string[];
   }) => {
     const days = horizon === 'daily' ? 1 : horizon === 'weekly' ? 7 : 14;
     const daysOffPerWeek = Math.max(0, Math.min(3, Number(opts?.daysOffPerWeek ?? 2)));
     const surveyMinPerBay = Math.max(0.5, Number(opts?.surveyMinutesPerBay ?? 1.5));
     const sweepIntervalMin = Math.max(10, Number(opts?.sweepIntervalMinutes ?? 15));
     const autoAlertTasks = Boolean(opts?.autoAlertTasks);
+    const enabledAssets: Array<'inspector' | 'patrol' | 'robot'> =
+      Array.isArray(opts?.assetTypes) && opts!.assetTypes!.length > 0
+        ? (opts!.assetTypes!.filter((a) => a === 'inspector' || a === 'patrol' || a === 'robot') as Array<'inspector' | 'patrol' | 'robot'>)
+        : ['inspector', 'patrol', 'robot'];
+    const useInspector = enabledAssets.includes('inspector');
+    const usePatrol = enabledAssets.includes('patrol');
+    const useRobot = enabledAssets.includes('robot');
+    const coverageScope: 'all' | 'specific' =
+      opts?.coverageScope === 'specific' && Array.isArray(opts?.targetZoneIds) && opts!.targetZoneIds!.length > 0
+        ? 'specific'
+        : 'all';
+    const targetZones =
+      coverageScope === 'specific'
+        ? deps.zones.filter((z) => opts!.targetZoneIds!.includes(z.id))
+        : deps.zones;
+    const zonesToPlan = targetZones.length > 0 ? targetZones : deps.zones;
 
     const shifts: ScheduleShiftEntry['shift'][] = ['Morning (06–14)', 'Peak (14–22)', 'Night (22–06)'];
     const allInsp = deps.fieldInspectors.filter((i) => i.status !== 'off_duty');
     const allPat = deps.patrolUnits.filter((p) => p.status !== 'offline' && p.status !== 'maintenance');
+    const allRob = deps.robots.filter((r) => r.status !== 'charging' && r.status !== 'offline');
 
     // Deterministic staggered 2 days off per week per inspector & patrol so coverage stays balanced
     const isOffDay = (resourceIdx: number, dayOfWeek: number): boolean => {
@@ -542,6 +573,8 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
     const createdAlerts: CorrectiveTask[] = [];
     const baseInspPool = allInsp.length > 0 ? allInsp : deps.fieldInspectors;
     const basePatPool = allPat.length > 0 ? allPat : deps.patrolUnits;
+    const baseRobPool = allRob.length > 0 ? allRob : deps.robots;
+    const sweepsPerShift = Math.max(1, Math.round((8 * 60) / sweepIntervalMin));
 
     for (let d = 0; d < days; d++) {
       const dt = new Date(Date.now() + d * 24 * 60 * 60_000);
@@ -553,8 +586,10 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
       const availInspToday = baseInspPool.filter((_, idx) => !isOffDay(idx, dow));
       const availPatToday = basePatPool.filter((_, idx) => !isOffDay(idx + 3, dow));
 
-      deps.zones.forEach((z) => {
-        const bayCount = Math.max(1, deps.spaces.filter((s) => s.zoneId === z.id).length);
+      zonesToPlan.forEach((z) => {
+        const zoneSpaces = deps.spaces.filter((s) => s.zoneId === z.id);
+        const bayCount = Math.max(1, zoneSpaces.length);
+        const slotCodes = zoneSpaces.map((s) => s.code || s.id).slice(0, 30);
         const sweepsPerHour = 60 / sweepIntervalMin;
         const surveyMinutesPerShift =
           z.parkingMode === 'closed'
@@ -565,25 +600,38 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
           const isPeak = sh === 'Peak (14–22)';
           const demandMult = (isPeak ? 1.35 : sh === 'Morning (06–14)' ? 1.0 : 0.65) * (isWeekend ? 0.85 : 1.0);
           const demandScore = Math.round(surveyMinutesPerShift * demandMult);
-          const requiredInspectors = Math.max(1, Math.ceil((bayCount * demandMult) / store.config.maxBaysPerInspectorPerCycle));
-          const requiredPatrols = z.parkingMode === 'closed' ? 0 : Math.max(1, Math.ceil((bayCount * demandMult) / store.config.maxBaysPerPatrolPerCycle));
+          const requiredInspectors = useInspector ? Math.max(1, Math.ceil((bayCount * demandMult) / store.config.maxBaysPerInspectorPerCycle)) : 0;
+          const requiredPatrols = usePatrol && z.parkingMode !== 'closed' ? Math.max(1, Math.ceil((bayCount * demandMult) / store.config.maxBaysPerPatrolPerCycle)) : 0;
+          const requiredRobots = useRobot && z.parkingMode !== 'closed' ? Math.max(1, Math.ceil(bayCount / 20)) : 0;
 
           // Rank available inspectors by Haversine distance to zone + shift balance
-          const rankedInsp = [...availInspToday].sort((a, b) => {
-            const da = a.zoneId === z.id ? 0 : haversineKm(a.lat || z.lat || 24.49, a.lng || z.lng || 54.37, z.lat || 24.49, z.lng || 54.37);
-            const db = b.zoneId === z.id ? 0 : haversineKm(b.lat || z.lat || 24.49, b.lng || z.lng || 54.37, z.lat || 24.49, z.lng || 54.37);
-            return da - db;
-          });
+          const rankedInsp = useInspector
+            ? [...availInspToday].sort((a, b) => {
+                const da = a.zoneId === z.id ? 0 : haversineKm(a.lat || z.lat || 24.49, a.lng || z.lng || 54.37, z.lat || 24.49, z.lng || 54.37);
+                const db = b.zoneId === z.id ? 0 : haversineKm(b.lat || z.lat || 24.49, b.lng || z.lng || 54.37, z.lat || 24.49, z.lng || 54.37);
+                return da - db;
+              })
+            : [];
           // Rotate slice by shift index so same person isn't stuck on all 3 shifts
-          const shiftInsp = rankedInsp.filter((_, idx) => (idx + shIdx) % 3 === 0 || rankedInsp.length <= 2).slice(0, requiredInspectors);
+          const shiftInsp = useInspector
+            ? rankedInsp.filter((_, idx) => (idx + shIdx) % 3 === 0 || rankedInsp.length <= 2).slice(0, requiredInspectors)
+            : [];
           const assignedInspectors = shiftInsp.length;
 
-          const rankedPat = [...availPatToday].sort((a, b) => (a.zoneId === z.id ? -1 : b.zoneId === z.id ? 1 : 0));
-          const shiftPat = rankedPat.slice(0, requiredPatrols);
+          const rankedPat = usePatrol
+            ? [...availPatToday].sort((a, b) => (a.zoneId === z.id ? -1 : b.zoneId === z.id ? 1 : 0))
+            : [];
+          const shiftPat = usePatrol ? rankedPat.slice(0, requiredPatrols) : [];
           const assignedPatrols = shiftPat.length;
 
-          const shortageInspectors = Math.max(0, requiredInspectors - assignedInspectors);
-          const shortagePatrols = Math.max(0, requiredPatrols - assignedPatrols);
+          const rankedRob = useRobot
+            ? [...baseRobPool].sort((a, b) => (a.zoneId === z.id ? -1 : b.zoneId === z.id ? 1 : 0))
+            : [];
+          const shiftRob = useRobot ? rankedRob.slice(0, requiredRobots) : [];
+          const assignedRobots = shiftRob.length;
+
+          const shortageInspectors = useInspector ? Math.max(0, requiredInspectors - assignedInspectors) : 0;
+          const shortagePatrols = usePatrol ? Math.max(0, requiredPatrols - assignedPatrols) : 0;
 
           generated.push({
             id: `SCH-${ymd}-${z.id}-${sh.slice(0, 1)}`,
@@ -595,6 +643,13 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
             assignedInspectors,
             requiredPatrols,
             assignedPatrols,
+            requiredRobots,
+            assignedRobots,
+            assignedRobotNames: shiftRob.map((r) => r.name || r.id),
+            enabledAssets,
+            coverageScope,
+            sweepsPerShift,
+            targetSlotsCount: bayCount,
             shortageInspectors,
             shortagePatrols,
             riskLevel: shortageInspectors > 0 || shortagePatrols > 0 ? (isPeak ? 'critical' : 'warning') : 'ok',
@@ -603,9 +658,10 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
             demandScore,
           });
 
-          // Auto-alert scheduled tasks for Day 0 (today) when requested
+          // Auto-alert scheduled slot-scanning reminder tasks for Day 0 (today) across Inspector / Patrol / Robot
           if (autoAlertTasks && d === 0) {
-            if (shiftInsp[0]) {
+            const slotPreview = slotCodes.length > 0 ? slotCodes.slice(0, 6).join(', ') + (slotCodes.length > 6 ? ` (+${slotCodes.length - 6})` : '') : `${bayCount} bays`;
+            if (useInspector && shiftInsp[0]) {
               const dist = shiftInsp[0].zoneId === z.id ? 0.2 : Number(haversineKm(shiftInsp[0].lat || z.lat || 24.49, shiftInsp[0].lng || z.lng || 54.37, z.lat || 24.49, z.lng || 54.37).toFixed(2));
               createdAlerts.push({
                 id: `AUTO-I-${z.id}-${shIdx}-${Date.now().toString().slice(-4)}`,
@@ -618,10 +674,14 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
                 distanceKm: dist,
                 etaMinutes: Math.max(2, Math.round(dist * 4)),
                 status: 'dispatched',
+                reminderMessage: `Reminder: Start slot-by-slot scan in ${z.code || z.id} (${bayCount} slots · every ${sweepIntervalMin}m): ${slotPreview}`,
+                targetSlots: slotCodes,
+                coverageScope,
+                sweepIntervalMinutes: sweepIntervalMin,
                 createdAt: new Date().toISOString(),
               });
             }
-            if (shiftPat[0] && requiredPatrols > 0) {
+            if (usePatrol && shiftPat[0] && requiredPatrols > 0) {
               createdAlerts.push({
                 id: `AUTO-P-${z.id}-${shIdx}-${Date.now().toString().slice(-4)}`,
                 zoneId: z.id,
@@ -633,6 +693,29 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
                 distanceKm: shiftPat[0].zoneId === z.id ? 0.3 : 1.5,
                 etaMinutes: 5,
                 status: 'dispatched',
+                reminderMessage: `ANPR Patrol sweep assigned for ${z.code || z.id} (${sweepsPerShift} sweeps/shift · every ${sweepIntervalMin}m).`,
+                targetSlots: slotCodes,
+                coverageScope,
+                sweepIntervalMinutes: sweepIntervalMin,
+                createdAt: new Date().toISOString(),
+              });
+            }
+            if (useRobot && shiftRob[0] && requiredRobots > 0) {
+              createdAlerts.push({
+                id: `AUTO-R-${z.id}-${shIdx}-${Date.now().toString().slice(-4)}`,
+                zoneId: z.id,
+                reason: 'missed_bay',
+                priority: isPeak ? 'high' : 'medium',
+                assignedResourceId: shiftRob[0].id,
+                assignedResourceName: `${shiftRob[0].name || shiftRob[0].id} · ${sh}`,
+                assignedResourceKind: 'robot',
+                distanceKm: shiftRob[0].zoneId === z.id ? 0.1 : 0.8,
+                etaMinutes: 3,
+                status: 'dispatched',
+                reminderMessage: `Autonomous robot patrol queued for ${z.code || z.id} (${bayCount} slots · every ${sweepIntervalMin}m).`,
+                targetSlots: slotCodes,
+                coverageScope,
+                sweepIntervalMinutes: sweepIntervalMin,
                 createdAt: new Date().toISOString(),
               });
             }
@@ -643,7 +726,7 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
 
     store.schedules = generated;
     if (createdAlerts.length > 0) {
-      store.correctiveTasks = [...createdAlerts, ...store.correctiveTasks].slice(0, 80);
+      store.correctiveTasks = [...createdAlerts, ...store.correctiveTasks].slice(0, 120);
     }
     saveStore(store);
     return generated;
@@ -652,8 +735,10 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
   // --- GENERATE OPTIMIZED INSPECTION ROUTES (NEAREST-NEIGHBOR + PRIORITY) ---
   const generateRoutes = () => {
     const activePatrols = deps.patrolUnits.filter((p) => p.status !== 'offline' && p.status !== 'maintenance');
-    const resources: Array<{ id: string; kind: 'patrol' | 'inspector'; name: string }> = [
+    const activeRobots = deps.robots.filter((r) => r.status !== 'charging' && r.status !== 'offline');
+    const resources: Array<{ id: string; kind: 'patrol' | 'inspector' | 'robot'; name: string }> = [
       ...activePatrols.map((p) => ({ id: p.id, kind: 'patrol' as const, name: p.name })),
+      ...activeRobots.slice(0, 3).map((r) => ({ id: r.id, kind: 'robot' as const, name: r.name || r.id })),
       ...deps.fieldInspectors.filter((i) => i.status !== 'off_duty').slice(0, 2).map((i) => ({ id: i.id, kind: 'inspector' as const, name: i.name })),
     ];
     if (resources.length === 0) {
@@ -744,6 +829,9 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
       surveyMinutesPerBay: req.body?.surveyMinutesPerBay,
       sweepIntervalMinutes: req.body?.sweepIntervalMinutes,
       autoAlertTasks: req.body?.autoAlertTasks,
+      assetTypes: req.body?.assetTypes,
+      coverageScope: req.body?.coverageScope,
+      targetZoneIds: req.body?.targetZoneIds,
     });
     res.json({
       ok: true,
@@ -751,7 +839,7 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
       count: schedules.length,
       autoAlerted: Boolean(req.body?.autoAlertTasks),
       schedules: schedules.slice(0, 84),
-      correctiveTasks: store.correctiveTasks.slice(0, 40),
+      correctiveTasks: store.correctiveTasks.slice(0, 60),
     });
   });
 
