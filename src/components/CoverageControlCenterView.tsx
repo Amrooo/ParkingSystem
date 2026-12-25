@@ -60,6 +60,7 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
   const [editInspector, setEditInspector] = useState<string>('');
   const [editPatrol, setEditPatrol] = useState<string>('');
   const [editRobot, setEditRobot] = useState<string>('');
+  const [approvePopup, setApprovePopup] = useState<{ title: string; message: string; count: number } | null>(null);
 
   const toggleAssetType = (asset: 'inspector' | 'patrol' | 'robot') => {
     setEnabledAssets((prev) => {
@@ -513,11 +514,18 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                 <button
                   type="button"
                   onClick={async () => {
-                    await authFetch('/api/hub/coverage/schedules/approve-all', { method: 'POST' });
-                    notify(isAr ? 'تم اعتماد جميع الورديات' : 'All draft shifts approved');
+                    const r = await authFetch('/api/hub/coverage/schedules/approve-all', { method: 'POST' });
+                    const j = await r.json().catch(() => ({ ok: true }));
                     loadOverview();
+                    setApprovePopup({
+                      title: isAr ? 'تم اعتماد وجدولة جميع المهام بنجاح' : 'All Patrol Tasks Assigned & Scheduled',
+                      message: isAr
+                        ? 'تم إسناد المهام المجدولة إلى جميع الأصول النشطة (المفتشين، الدوريات الذكية والروبوتات) وإرسال تنبيهات بدء المسح بنجاح.'
+                        : 'All shifts and patrol tasks have been approved, assigned to active assets (Inspectors, Patrol Vehicles & Robots), and scheduled with live alerts.',
+                      count: j.count || (data?.schedules || []).length,
+                    });
                   }}
-                  className="h-9 px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                  className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                 >
                   {isAr ? 'اعتماد الكل' : 'Approve All'}
                 </button>
@@ -681,120 +689,187 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                     </table>
                   </div>
 
-                  {/* Selected Shift Cell Inline Editor & Override Panel */}
+                  {/* Selected Shift Cell Centered Modal Popup (Always Visible, Never Below Fold) */}
                   {selectedShiftCell && (
-                    <div className="p-4 rounded-2xl bg-[#0F2942] text-white space-y-3 shadow-lg">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-black">
-                            {selectedShiftCell.date} · {selectedShiftCell.shift} — {selectedShiftCell.sectorName}
+                    <div
+                      className="fixed inset-0 z-[1300] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+                      onClick={() => setSelectedShiftCell(null)}
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-xl rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700"
+                      >
+                        <div className="bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] px-5 py-4 text-white flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-[10.5px] font-bold uppercase tracking-wider text-sky-200">
+                              {isAr ? 'تعديل تعيين الوردية' : 'Modify Shift Assignment'}
+                            </div>
+                            <div className="text-sm font-black mt-0.5">
+                              {selectedShiftCell.date} · {selectedShiftCell.shift}
+                            </div>
+                            <div className="text-xs text-sky-100 mt-0.5">
+                              {selectedShiftCell.sectorName} · Load {selectedShiftCell.demandScore}m
+                            </div>
                           </div>
-                          <div className="text-[11px] text-sky-200">
-                            {isAr ? 'يمكنك تعديل المفتش أو الدورية أو الروبوت المقترح واعتماد التغيير مباشرة:' : 'Modify the auto-suggested inspector, patrol, or robot and save:'}{' '}
-                            · Load {selectedShiftCell.demandScore} min
+                          <button
+                            type="button"
+                            onClick={() => setSelectedShiftCell(null)}
+                            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 font-bold"
+                          >
+                            ✕
+                          </button>
+                        </div>
+
+                        <div className="p-5 space-y-4 text-xs">
+                          <div className="grid grid-cols-1 gap-3">
+                            <label className="flex flex-col gap-1 font-bold text-slate-600 dark:text-slate-300">
+                              <span>👤 {isAr ? 'المفتش المكلف' : 'Assigned Inspector'}</span>
+                              <select
+                                value={editInspector}
+                                onChange={(e) => setEditInspector(e.target.value)}
+                                className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs"
+                              >
+                                <option value="">{isAr ? '— غير معين —' : '— Unassigned —'}</option>
+                                {(data?.resources?.inspectors || []).map((ins: any) => (
+                                  <option key={ins.id} value={ins.name}>
+                                    {ins.name} ({ins.zoneId || 'Any'})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="flex flex-col gap-1 font-bold text-slate-600 dark:text-slate-300">
+                              <span>🚓 {isAr ? 'الدورية الذكية' : 'Assigned Patrol Vehicle'}</span>
+                              <select
+                                value={editPatrol}
+                                onChange={(e) => setEditPatrol(e.target.value)}
+                                className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs"
+                              >
+                                <option value="">{isAr ? '— بدون دورية —' : '— None —'}</option>
+                                {(data?.resources?.patrols || []).map((pat: any) => (
+                                  <option key={pat.id} value={pat.name || pat.id}>
+                                    {pat.name || pat.id} ({pat.zoneId || 'Any'})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="flex flex-col gap-1 font-bold text-slate-600 dark:text-slate-300">
+                              <span>🤖 {isAr ? 'الروبوت الميداني' : 'Assigned Robot'}</span>
+                              <select
+                                value={editRobot}
+                                onChange={(e) => setEditRobot(e.target.value)}
+                                className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs"
+                              >
+                                <option value="">{isAr ? '— بدون روبوت —' : '— None —'}</option>
+                                {(data?.resources?.robots || []).map((rob: any) => (
+                                  <option key={rob.id} value={rob.name || rob.id}>
+                                    {rob.name || rob.id} ({rob.zoneId || 'Any'})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedShiftCell(null)}
+                              className="h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold cursor-pointer"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const r = await authFetch('/api/hub/coverage/assign-optimal', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ zoneId: selectedShiftCell.sectorZoneId, reason: 'overdue_cycle' }),
+                                });
+                                const j = await r.json();
+                                if (j.ok) {
+                                  setSelectedShiftCell(null);
+                                  setApprovePopup({
+                                    title: isAr ? 'تم إرسال تنبيه المهمة' : 'Live Task Alert Dispatched',
+                                    message: isAr
+                                      ? `تم إرسال تنبيه مباشر إلى ${j.task.assignedResourceName} لبدء مسح المواقف.`
+                                      : `Alerted task dispatched live to ${j.task.assignedResourceName} to begin slot scanning.`,
+                                    count: 1,
+                                  });
+                                  loadOverview();
+                                }
+                              }}
+                              className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'إرسال تنبيه فوري' : 'Send Live Alert'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const r = await authFetch(`/api/hub/coverage/schedules/${encodeURIComponent(selectedShiftCell.id)}`, {
+                                  method: 'PATCH',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    assignedInspectorNames: editInspector ? [editInspector] : [],
+                                    assignedPatrolNames: editPatrol ? [editPatrol] : [],
+                                    assignedRobotNames: editRobot ? [editRobot] : [],
+                                    status: 'approved',
+                                  }),
+                                });
+                                const j = await r.json();
+                                if (j.ok) {
+                                  setSelectedShiftCell(null);
+                                  setApprovePopup({
+                                    title: isAr ? 'تم تحديث واعتماد الوردية' : 'Shift Assignment Saved & Scheduled',
+                                    message: isAr
+                                      ? `تم تحديث وتكليف (${[editInspector, editPatrol, editRobot].filter(Boolean).join(' · ') || 'الأصول'}) وإرسال إشعار المهمة بنجاح.`
+                                      : `Updated assignment for (${[editInspector, editPatrol, editRobot].filter(Boolean).join(' · ') || 'selected assets'}) and pushed the scheduled task live.`,
+                                    count: 1,
+                                  });
+                                  loadOverview();
+                                }
+                              }}
+                              className="h-10 px-5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'حفظ واعتماد' : 'Save & Approve'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Confirmation Popup Modal after Approving / Scheduling All Assets */}
+                  {approvePopup && (
+                    <div
+                      className="fixed inset-0 z-[1350] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+                      onClick={() => setApprovePopup(null)}
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 shadow-2xl p-6 text-center space-y-4 border border-emerald-200/80 dark:border-emerald-800/60"
+                      >
+                        <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
+                          <CheckCircle2 className="w-8 h-8" />
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="text-base font-black text-[#0F2942] dark:text-white">
+                            {approvePopup.title}
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            {approvePopup.message}
+                          </p>
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-mono text-[11px] font-extrabold mt-1">
+                            ✓ {approvePopup.count} {isAr ? 'وردية / مهمة مجدولة' : 'shift(s) / task(s) scheduled'}
                           </div>
                         </div>
                         <button
                           type="button"
-                          onClick={() => setSelectedShiftCell(null)}
-                          className="text-[11px] font-bold text-sky-200 hover:text-white cursor-pointer"
+                          onClick={() => setApprovePopup(null)}
+                          className="w-full h-10 rounded-xl bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white text-xs font-extrabold cursor-pointer"
                         >
-                          {isAr ? 'إغلاق' : 'Close'}
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                        <label className="flex flex-col gap-1 font-bold text-[10.5px] text-sky-200">
-                          <span>👤 {isAr ? 'المفتش المكلف' : 'Assigned Inspector'}</span>
-                          <select
-                            value={editInspector}
-                            onChange={(e) => setEditInspector(e.target.value)}
-                            className="h-9 px-2.5 rounded-xl bg-white text-slate-900 font-bold text-xs"
-                          >
-                            <option value="">{isAr ? '— غير معين —' : '— Unassigned —'}</option>
-                            {(data?.resources?.inspectors || []).map((ins: any) => (
-                              <option key={ins.id} value={ins.name}>
-                                {ins.name} ({ins.zoneId || 'Any'})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="flex flex-col gap-1 font-bold text-[10.5px] text-sky-200">
-                          <span>🚓 {isAr ? 'الدورية الذكية' : 'Assigned Patrol'}</span>
-                          <select
-                            value={editPatrol}
-                            onChange={(e) => setEditPatrol(e.target.value)}
-                            className="h-9 px-2.5 rounded-xl bg-white text-slate-900 font-bold text-xs"
-                          >
-                            <option value="">{isAr ? '— بدون دورية —' : '— None —'}</option>
-                            {(data?.resources?.patrols || []).map((pat: any) => (
-                              <option key={pat.id} value={pat.name || pat.id}>
-                                {pat.name || pat.id} ({pat.zoneId || 'Any'})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="flex flex-col gap-1 font-bold text-[10.5px] text-sky-200">
-                          <span>🤖 {isAr ? 'الروبوت الميداني' : 'Assigned Robot'}</span>
-                          <select
-                            value={editRobot}
-                            onChange={(e) => setEditRobot(e.target.value)}
-                            className="h-9 px-2.5 rounded-xl bg-white text-slate-900 font-bold text-xs"
-                          >
-                            <option value="">{isAr ? '— بدون روبوت —' : '— None —'}</option>
-                            {(data?.resources?.robots || []).map((rob: any) => (
-                              <option key={rob.id} value={rob.name || rob.id}>
-                                {rob.name || rob.id} ({rob.zoneId || 'Any'})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const r = await authFetch(`/api/hub/coverage/schedules/${encodeURIComponent(selectedShiftCell.id)}`, {
-                              method: 'PATCH',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({
-                                assignedInspectorNames: editInspector ? [editInspector] : [],
-                                assignedPatrolNames: editPatrol ? [editPatrol] : [],
-                                assignedRobotNames: editRobot ? [editRobot] : [],
-                                status: 'approved',
-                              }),
-                            });
-                            const j = await r.json();
-                            if (j.ok) {
-                              setSelectedShiftCell(j.schedule);
-                              notify(isAr ? 'تم تحديث واعتماد الوردية بنجاح!' : 'Shift assignment updated & approved!');
-                              loadOverview();
-                            }
-                          }}
-                          className="h-9 px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'حفظ التعديل واعتماد الوردية' : 'Save & Approve Shift'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const r = await authFetch('/api/hub/coverage/assign-optimal', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ zoneId: selectedShiftCell.sectorZoneId, reason: 'overdue_cycle' }),
-                            });
-                            const j = await r.json();
-                            if (j.ok) {
-                              notify(isAr ? `تم إرسال تنبيه مهمة إلى ${j.task.assignedResourceName}` : `Alerted task dispatched to ${j.task.assignedResourceName}`);
-                              loadOverview();
-                            }
-                          }}
-                          className="h-9 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'إرسال تنبيه فوري للمكلف' : 'Send Live Alert / Dispatch Relief'}</span>
+                          {isAr ? 'حسناً' : 'Done'}
                         </button>
                       </div>
                     </div>

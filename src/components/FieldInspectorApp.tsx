@@ -354,6 +354,27 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [selectedLogCase, setSelectedLogCase] = useState<InspectionCase | null>(null);
   const [incomingTaskPopup, setIncomingTaskPopup] = useState<OpsIncident | null>(null);
   const [taskChoiceTarget, setTaskChoiceTarget] = useState<OpsIncident | null>(null);
+  const [patrolWizardTask, setPatrolWizardTask] = useState<OpsIncident | null>(null);
+  const [patrolWizardIdx, setPatrolWizardIdx] = useState<number>(0);
+  const [patrolScannedByTask, setPatrolScannedByTask] = useState<Record<string, string[]>>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem('saaed_patrol_scanned_v1') : null;
+      return raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const markPatrolSlotScanned = useCallback((taskId: string, slotCode: string) => {
+    setPatrolScannedByTask((prev) => {
+      const existing = prev[taskId] || [];
+      if (existing.includes(slotCode)) return prev;
+      const next = { ...prev, [taskId]: [...existing, slotCode] };
+      try {
+        window.localStorage.setItem('saaed_patrol_scanned_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
   const seenDispatchedTaskIdsRef = React.useRef<Set<string>>(new Set());
 
   // Unified "Clear Observation" modal state (Grace Period & Active Observations)
@@ -2549,7 +2570,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                   if (isVehicleTask) {
                                     handleJumpToInspectTask(task);
                                   } else if (isPatrolTask) {
-                                    setTab('check');
+                                    setPatrolWizardTask(task);
+                                    setPatrolWizardIdx(0);
                                   } else {
                                     setClosingTask(task);
                                     setCloseOutcome('resolved');
@@ -5523,6 +5545,171 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           </div>,
           document.body
         )}
+      {/* ===================== SLOT-BY-SLOT PATROL SURVEY WIZARD ===================== */}
+      {patrolWizardTask && (() => {
+        const zoneSlots = spaces
+          .filter((s) => s.zoneId === patrolWizardTask.zoneId)
+          .map((s) => ({ id: s.id, code: s.code || s.id, type: s.type || 'Standard', status: s.status || 'free' }));
+        const slotsList =
+          zoneSlots.length > 0
+            ? zoneSlots
+            : [{ id: patrolWizardTask.spaceId || patrolWizardTask.zoneId, code: patrolWizardTask.spaceId || 'BAY-01', type: 'Standard', status: 'free' }];
+        const scannedCodes = patrolScannedByTask[patrolWizardTask.id] || [];
+        const uniqueScanned = slotsList.filter((s) => scannedCodes.includes(s.code)).length;
+        const pct = Math.min(100, Math.round((uniqueScanned / Math.max(1, slotsList.length)) * 100));
+        const safeIdx = Math.min(Math.max(0, patrolWizardIdx), slotsList.length - 1);
+        const currentSlot = slotsList[safeIdx];
+        const isCurrentDone = scannedCodes.includes(currentSlot.code);
+
+        return (
+          <div
+            className="fixed inset-0 z-[1340] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPatrolWizardTask(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-700"
+            >
+              <div className="bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] px-5 py-4 text-white flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-200">
+                    {pickLang(lang, { en: 'Patrol Survey Wizard', ar: 'معالج مسح الدورية موقفاً بموقف' })}
+                  </div>
+                  <div className="text-sm font-black truncate mt-0.5">
+                    {patrolWizardTask.zoneName || patrolWizardTask.zoneId}
+                  </div>
+                  <div className="text-[11px] font-mono text-sky-100 mt-0.5">
+                    {uniqueScanned} / {slotsList.length} {pickLang(lang, { en: 'slots scanned', ar: 'موقف ممسوح' })} · {pct}%
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPatrolWizardTask(null)}
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0 font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                {/* Progress Bar */}
+                <div className="space-y-1">
+                  <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#0054A6] to-emerald-500 transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[10.5px] font-bold text-slate-500">
+                    <span>{pickLang(lang, { en: `Step ${safeIdx + 1} of ${slotsList.length}`, ar: `موقف ${safeIdx + 1} من ${slotsList.length}` })}</span>
+                    <span className="text-emerald-600 font-mono">{pct}%</span>
+                  </div>
+                </div>
+
+                {/* Current Slot Card */}
+                <div className={`p-4 rounded-2xl border text-center space-y-1.5 ${isCurrentDone ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700' : 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800'}`}>
+                  <div className="text-[10.5px] font-extrabold uppercase text-slate-500">
+                    {currentSlot.type} · {currentSlot.status}
+                  </div>
+                  <div className="text-3xl font-black font-mono text-[#0F2942] dark:text-white tracking-tight">
+                    {currentSlot.code}
+                  </div>
+                  <div className={`text-[11px] font-extrabold ${isCurrentDone ? 'text-emerald-600' : 'text-[#0054A6]'}`}>
+                    {isCurrentDone
+                      ? pickLang(lang, { en: '✓ Surveyed (no duplicate count)', ar: '✓ تم مسح هذا الموقف' })
+                      : pickLang(lang, { en: 'Ready to scan or mark clear', ar: 'جاهز للفحص أو التأكيد' })}
+                  </div>
+                </div>
+
+                {/* Clickable Slot Pills Strip */}
+                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                  {slotsList.map((sl, idx) => {
+                    const done = scannedCodes.includes(sl.code);
+                    const isCur = idx === safeIdx;
+                    return (
+                      <button
+                        key={sl.id}
+                        type="button"
+                        onClick={() => setPatrolWizardIdx(idx)}
+                        className={`px-2 py-1 rounded-lg font-mono text-[10px] font-extrabold cursor-pointer transition-colors ${
+                          isCur
+                            ? 'bg-[#0054A6] text-white ring-2 ring-[#0054A6]/30'
+                            : done
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {done ? '✓ ' : ''}{sl.code}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Primary Actions */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markPatrolSlotScanned(patrolWizardTask.id, currentSlot.code);
+                      if (safeIdx < slotsList.length - 1) setPatrolWizardIdx(safeIdx + 1);
+                    }}
+                    className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {pickLang(lang, { en: '✓ Mark Empty / Clear', ar: '✓ تأكيد الموقف فارغ / ملتزم' })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markPatrolSlotScanned(patrolWizardTask.id, currentSlot.code);
+                      setCheckZoneId(patrolWizardTask.zoneId);
+                      setCheckSpaceId(currentSlot.code);
+                      setPatrolWizardTask(null);
+                      setTab('check');
+                    }}
+                    className="h-11 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {pickLang(lang, { en: 'Scan Vehicle Plate', ar: 'فحص لوحة المركبة' })}
+                  </button>
+                </div>
+
+                {/* Prev / Next Navigation */}
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    disabled={safeIdx <= 0}
+                    onClick={() => setPatrolWizardIdx((i) => Math.max(0, i - 1))}
+                    className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    {pickLang(lang, { en: 'Prev', ar: 'السابق' })}
+                  </button>
+                  {pct >= 100 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPatrolWizardTask(null);
+                        showToast('ok', pickLang(lang, { en: `Patrol 100% complete (${slotsList.length}/${slotsList.length} slots)!`, ar: `تم إكمال مسح الدورية 100% (${slotsList.length}/${slotsList.length})!` }));
+                      }}
+                      className="h-9 px-4 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {pickLang(lang, { en: 'Finish Patrol (100%)', ar: 'إنهاء الدورية (100%)' })}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={safeIdx >= slotsList.length - 1}
+                      onClick={() => setPatrolWizardIdx((i) => Math.min(slotsList.length - 1, i + 1))}
+                      className="h-9 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                    >
+                      {pickLang(lang, { en: 'Next Slot', ar: 'الموقف التالي' })}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       <InspectorAssetsModal
         open={assetsModalOpen}
         onClose={() => setAssetsModalOpen(false)}
