@@ -44,6 +44,8 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
   const [daysOffPerWeek, setDaysOffPerWeek] = useState(2);
   const [sweepIntervalMin, setSweepIntervalMin] = useState(15);
   const [surveyMinPerBay, setSurveyMinPerBay] = useState(1.5);
+  const [selectedRosterDate, setSelectedRosterDate] = useState<string>('');
+  const [selectedShiftCell, setSelectedShiftCell] = useState<any | null>(null);
 
   // Editable config state
   const [cfgCycle, setCfgCycle] = useState(60);
@@ -443,34 +445,185 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {(data?.schedules || []).slice(0, 18).map((sh: any) => (
-                <div key={sh.id} className={`p-3.5 rounded-2xl border bg-white dark:bg-slate-900 space-y-2 ${sh.riskLevel === 'critical' ? 'border-rose-300' : sh.riskLevel === 'warning' ? 'border-amber-300' : 'border-slate-200 dark:border-slate-800'}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-[10.5px] font-mono text-slate-400">{sh.date} · {sh.shift}</div>
-                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">{sh.sectorName}</div>
+            {/* Smart Visual Zone × 3-Shift Roster Matrix */}
+            {(() => {
+              const allSchedules: any[] = data?.schedules || [];
+              const uniqueDates = Array.from(new Set(allSchedules.map((s) => s.date))).sort();
+              const activeDate = selectedRosterDate && uniqueDates.includes(selectedRosterDate) ? selectedRosterDate : (uniqueDates[0] || '');
+              const dayRows = allSchedules.filter((s) => s.date === activeDate);
+              const sectorIds = Array.from(new Set(dayRows.map((s) => s.sectorZoneId)));
+              const shiftCols: Array<{ key: string; label: string; time: string; icon: string; tone: string }> = [
+                { key: 'Morning (06–14)', label: isAr ? 'الصباحية' : 'Morning', time: '06:00–14:00', icon: '☀️', tone: 'bg-sky-50/70 dark:bg-sky-950/20 text-sky-900 dark:text-sky-200' },
+                { key: 'Peak (14–22)', label: isAr ? 'الذروة' : 'Peak', time: '14:00–22:00', icon: '🔥', tone: 'bg-amber-50/80 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200' },
+                { key: 'Night (22–06)', label: isAr ? 'الليلية' : 'Night', time: '22:00–06:00', icon: '🌙', tone: 'bg-indigo-50/70 dark:bg-indigo-950/25 text-indigo-900 dark:text-indigo-200' },
+              ];
+              const okCount = dayRows.filter((s) => s.riskLevel === 'ok').length;
+              const shortCount = dayRows.length - okCount;
+              const approvedCount = dayRows.filter((s) => s.status === 'approved').length;
+
+              return (
+                <div className="space-y-3">
+                  {/* Date Picker Pill Bar + Instant Day Summary */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      {uniqueDates.map((d) => {
+                        const dt = new Date(d + 'T00:00:00');
+                        const label = dt.toLocaleDateString(isAr ? 'ar-AE' : 'en-AE', { weekday: 'short', day: 'numeric', month: 'short' });
+                        const isAct = d === activeDate;
+                        const hasShort = allSchedules.some((s) => s.date === d && s.riskLevel !== 'ok');
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => { setSelectedRosterDate(d); setSelectedShiftCell(null); }}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer border transition-all ${
+                              isAct
+                                ? 'bg-[#0F2942] text-white border-[#0F2942] shadow-sm'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-[#0054A6]/50'
+                            }`}
+                          >
+                            <span>{label}</span>
+                            <span className={`w-2 h-2 rounded-full ${hasShort ? 'bg-rose-500' : 'bg-emerald-500'}`} />
+                          </button>
+                        );
+                      })}
                     </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${sh.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {sh.status}
-                    </span>
+                    <div className="flex items-center gap-2 text-[11px] font-bold">
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">✓ {okCount} {isAr ? 'مغطاة' : 'Covered'}</span>
+                      {shortCount > 0 && <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700">⚠ {shortCount} {isAr ? 'نقص' : 'Shortage'}</span>}
+                      <span className="px-2.5 py-1 rounded-full bg-sky-100 text-[#0054A6]">{approvedCount}/{dayRows.length} {isAr ? 'معتمد' : 'Approved'}</span>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
-                    <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-800">
-                      Insp: <strong>{sh.assignedInspectors}/{sh.requiredInspectors}</strong>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-800">
-                      Patrol: <strong>{sh.assignedPatrols}/{sh.requiredPatrols}</strong>
-                    </div>
+
+                  {/* Interactive Matrix Table: Parking Area Rows × 3 Shift Columns */}
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shadow-sm">
+                    <table className="w-full min-w-[740px] border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800">
+                          <th className="text-start p-3.5 text-xs font-black text-[#0F2942] dark:text-white w-[230px]">
+                            {isAr ? 'منطقة المواقف' : 'Parking Area'}
+                          </th>
+                          {shiftCols.map((col) => (
+                            <th key={col.key} className={`p-3 text-center text-xs font-extrabold ${col.tone}`}>
+                              <div>{col.icon} {col.label}</div>
+                              <div className="text-[10px] font-mono opacity-75">{col.time}</div>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {sectorIds.map((secId) => {
+                          const first = dayRows.find((s) => s.sectorZoneId === secId);
+                          const [zoneCode, ...restName] = String(first?.sectorName || secId).split(' — ');
+                          return (
+                            <tr key={secId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors">
+                              <td className="p-3.5 align-middle">
+                                <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#0F2942] text-white font-mono text-[10px] font-black">
+                                  {zoneCode}
+                                </div>
+                                <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 leading-snug">
+                                  {restName.join(' — ') || secId}
+                                </div>
+                              </td>
+                              {shiftCols.map((col) => {
+                                const cell = dayRows.find((s) => s.sectorZoneId === secId && s.shift === col.key);
+                                if (!cell) return <td key={col.key} className="p-2.5 text-center text-xs text-slate-300">—</td>;
+                                const isShort = cell.shortageInspectors > 0 || cell.shortagePatrols > 0;
+                                const isSel = selectedShiftCell?.id === cell.id;
+                                const loadPct = Math.min(100, Math.round((cell.demandScore / 80) * 100));
+                                return (
+                                  <td key={col.key} className="p-2 align-top">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedShiftCell(cell)}
+                                      className={`w-full text-start p-2.5 rounded-xl border-s-4 transition-all cursor-pointer space-y-2 ${
+                                        isShort
+                                          ? 'border-s-rose-500 bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80'
+                                          : 'border-s-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/15 border border-slate-200/70 dark:border-slate-700/70 hover:border-[#0054A6]/50'
+                                      } ${isSel ? 'ring-2 ring-[#0054A6]' : ''}`}
+                                    >
+                                      {/* Top row: Insp & Patrol ratio badges + Approved dot */}
+                                      <div className="flex items-center justify-between gap-1.5">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black font-mono ${cell.shortageInspectors > 0 ? 'bg-rose-600 text-white' : 'bg-[#0054A6]/12 text-[#0054A6] dark:text-sky-300'}`}>
+                                            👤 {cell.assignedInspectors}/{cell.requiredInspectors}
+                                          </span>
+                                          <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black font-mono ${cell.shortagePatrols > 0 ? 'bg-rose-600 text-white' : 'bg-slate-900/10 text-slate-800 dark:bg-slate-700 dark:text-slate-100'}`}>
+                                            🚓 {cell.assignedPatrols}/{cell.requiredPatrols}
+                                          </span>
+                                        </div>
+                                        <span className={`text-[9.5px] font-extrabold uppercase px-1.5 py-0.5 rounded ${cell.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                                          {cell.status === 'approved' ? '✓ OK' : 'Draft'}
+                                        </span>
+                                      </div>
+
+                                      {/* Assigned Inspector Names */}
+                                      <div className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                        {cell.assignedInspectorNames?.length
+                                          ? cell.assignedInspectorNames.join(', ')
+                                          : (isAr ? 'بانتظار تعيين مفتش' : 'Unassigned')}
+                                      </div>
+
+                                      {/* Mini Demand Load Bar */}
+                                      <div className="space-y-0.5">
+                                        <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden">
+                                          <div
+                                            className={`h-full rounded-full ${isShort ? 'bg-rose-500' : col.key.startsWith('Peak') ? 'bg-amber-500' : 'bg-[#0054A6]'}`}
+                                            style={{ width: `${Math.max(15, loadPct)}%` }}
+                                          />
+                                        </div>
+                                        <div className="flex justify-between text-[9.5px] font-mono text-slate-400">
+                                          <span>{isAr ? `الجهد: ${cell.demandScore} د` : `Load: ${cell.demandScore}m`}</span>
+                                          {isShort && <span className="text-rose-600 font-bold">⚠ Gap</span>}
+                                        </div>
+                                      </div>
+                                    </button>
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                  {(sh.shortageInspectors > 0 || sh.shortagePatrols > 0) && (
-                    <div className="text-[10.5px] font-bold text-rose-600">
-                      Shortage: {sh.shortageInspectors} insp. / {sh.shortagePatrols} patrol
+
+                  {/* Selected Shift Cell Detail & 1-Click Dispatch Action */}
+                  {selectedShiftCell && (
+                    <div className="p-3.5 rounded-2xl bg-[#0F2942] text-white flex flex-wrap items-center justify-between gap-3 shadow-lg">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-black">
+                          {selectedShiftCell.date} · {selectedShiftCell.shift} — {selectedShiftCell.sectorName}
+                        </div>
+                        <div className="text-[11px] text-sky-200">
+                          {isAr ? 'المفتشون المعينون:' : 'Assigned:'}{' '}
+                          {selectedShiftCell.assignedInspectorNames?.join(', ') || 'None'} · Load {selectedShiftCell.demandScore} min
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const r = await authFetch('/api/hub/coverage/assign-optimal', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ zoneId: selectedShiftCell.sectorZoneId, reason: 'overdue_cycle' }),
+                          });
+                          const j = await r.json();
+                          if (j.ok) {
+                            notify(isAr ? `تم إرسال تنبيه مهمة إلى ${j.task.assignedResourceName}` : `Alerted task dispatched to ${j.task.assignedResourceName}`);
+                            loadOverview();
+                          }
+                        }}
+                        className="h-9 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'إرسال تنبيه فوري للمكلف' : 'Send Live Alert / Dispatch Relief'}</span>
+                      </button>
                     </div>
                   )}
                 </div>
-              ))}
-            </div>
+              );
+            })()}
           </motion.div>
         )}
 

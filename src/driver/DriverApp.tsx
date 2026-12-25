@@ -2375,14 +2375,14 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 className="pointer-events-none absolute inset-0 bg-no-repeat"
                 style={{
                   backgroundImage:
-                    'url(/assets/aistudio/Screenshot_2026-12-21_at_11.39.58_PM_2bd9290b.png)',
+                    'url(/assets/uploads/Screenshot_2026-12-21_at_11.39.58_PM_2bd9290b.png)',
                   backgroundSize: '100% 600%',
                   backgroundPosition: 'top center',
                 }}
               />
               {/* Properly proportioned UAE PASS / الهوية الرقمية lockup (~24px mark height inside 48px button) */}
               <img
-                src="/assets/aistudio/Screenshot_2026-12-21_at_11.39.58_PM_2bd9290b.png"
+                src="/assets/uploads/Screenshot_2026-12-21_at_11.39.58_PM_2bd9290b.png"
                 alt={isAr ? 'الهوية الرقمية UAE PASS' : 'UAE PASS Digital Identity'}
                 draggable={false}
                 className="pointer-events-none select-none absolute left-1/2 top-1/2 h-[56px] w-auto max-w-none"
@@ -3592,89 +3592,11 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.9fr] gap-4 items-start"
               >
                 <div className="space-y-4">
-                  {/* Top Compact Yandex Maps Zone Preview Banner */}
+                  {/* Top Compact Google Maps Zone Preview Banner */}
                   <YandexMiniZoneMap zone={selectedZone} isAr={isAr} />
 
-                  {/* Booking Mode & Live Zone/Time Slot Summary Card */}
-                  <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 p-4 sm:p-5 space-y-4 shadow-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h2 className="text-lg font-bold text-slate-900 dark:text-white leading-snug">
-                          {isAr ? 'حجز موقف المركبة' : 'Booking Your Car Parking'}
-                        </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          {bookingMode === 'advance'
-                            ? isAr
-                              ? 'حجز مسبق محمي للمناطق المزدحمة'
-                              : 'Protected advance bay hold before arrival'
-                            : isAr
-                              ? 'تفعيل فوري لتذكرة الموقف'
-                              : 'Instant digital parking activation'}
-                        </p>
-                      </div>
-                      <div className="inline-flex rounded-xl bg-[#F4F6F5] dark:bg-slate-800 p-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setBookingMode('now')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${bookingMode === 'now'
-                            ? 'bg-[#0054A6] text-white shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-300'
-                            }`}
-                        >
-                          {isAr ? 'الآن' : 'Now'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setBookingMode('advance')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1 transition-colors ${bookingMode === 'advance'
-                            ? 'bg-[#0054A6] text-white shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-300'
-                            }`}
-                        >
-                          <CalendarClock className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'مسبق' : 'Advance'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Advance Booking Arrival Window Picker */}
-                    {bookingMode === 'advance' && (
-                      <div className="rounded-2xl bg-[#E8F2FC]/60 dark:bg-emerald-950/25 border border-[#0054A6]/30 p-3 space-y-2">
-                        <div className="flex items-center justify-between text-xs font-semibold text-[#004488] dark:text-emerald-300">
-                          <span className="inline-flex items-center gap-1.5">
-                            <CalendarClock className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'موعد الوصول المتوقع' : 'Scheduled Arrival Window'}</span>
-                          </span>
-                          <span className="font-mono text-[11px]">
-                            {new Date(nowMs + advanceDelayMin * 60_000).toLocaleTimeString(isAr ? 'ar-AE' : 'en-US', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {[30, 60, 120, 240].map((delay) => {
-                            const active = advanceDelayMin === delay;
-                            return (
-                              <button
-                                key={delay}
-                                type="button"
-                                onClick={() => setAdvanceDelayMin(delay)}
-                                className={`min-h-[36px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${active
-                                  ? 'bg-[#0054A6] text-white shadow-2xs'
-                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700'
-                                  }`}
-                              >
-                                {delay < 60
-                                  ? isAr ? `بعد ${delay}د` : `In ${delay}m`
-                                  : isAr ? `بعد ${delay / 60}س` : `In ${delay / 60}h`}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
+                  {/* Zone & Time Slot Summary (Top Booking Header removed — Now/Advance moved into Time & Price) */}
+                  <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 p-4 sm:p-5 space-y-3 shadow-xs">
                     {/* Reference-Matched Soft Zone & Time Slot Summary Box */}
                     {(() => {
                       const startOffsetMs = bookingMode === 'advance' ? advanceDelayMin * 60_000 : 0;
@@ -3997,7 +3919,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F3F6FA] dark:bg-slate-800 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#0054A6]"
                       />
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 no-scrollbar">
                         {data.vehicles.map((veh) => {
                           const active = selectedPlate === veh.plate;
                           return (
@@ -4005,8 +3927,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                               key={veh.id}
                               type="button"
                               onClick={() => setSelectedPlate(veh.plate)}
-                              className={`p-3 rounded-2xl border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${active
-                                ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30'
+                              className={`w-[215px] shrink-0 snap-center p-3 rounded-2xl border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${active
+                                ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-sky-950/30'
                                 : 'border-slate-200/80 dark:border-slate-800'
                                 }`}
                             >
@@ -4027,29 +3949,92 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
 
                 {/* Right Column: Concept Time & Price Selector + Payment + Breakdown */}
                 <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 p-4 sm:p-5 space-y-4 shadow-xs">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                       {isAr ? 'المدة والسعر' : 'Time & Price'}
                     </h3>
-                    <div className="inline-flex rounded-xl bg-[#F4F6F5] dark:bg-slate-800 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setTariffMode('peak')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tariffMode === 'peak' ? 'bg-white dark:bg-slate-900 shadow-2xs' : 'text-slate-500'
-                          }`}
-                      >
-                        {isAr ? 'ذروة' : 'Peak'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTariffMode('off_peak')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tariffMode === 'off_peak' ? 'bg-white dark:bg-slate-900 shadow-2xs' : 'text-slate-500'
-                          }`}
-                      >
-                        {isAr ? 'عادي' : 'Off-Peak'}
-                      </button>
+                    <div className="flex items-center gap-1.5">
+                      {/* Now / Advance Toggle moved neatly inside Time & Price */}
+                      <div className="inline-flex rounded-xl bg-[#F4F6F5] dark:bg-slate-800 p-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setBookingMode('now')}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${bookingMode === 'now'
+                            ? 'bg-[#0054A6] text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                        >
+                          {isAr ? 'الآن' : 'Now'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBookingMode('advance')}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition-colors ${bookingMode === 'advance'
+                            ? 'bg-[#0054A6] text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                        >
+                          <CalendarClock className="w-3 h-3" />
+                          <span>{isAr ? 'مسبق' : 'Advance'}</span>
+                        </button>
+                      </div>
+                      <div className="inline-flex rounded-xl bg-[#F4F6F5] dark:bg-slate-800 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setTariffMode('peak')}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tariffMode === 'peak' ? 'bg-white dark:bg-slate-900 shadow-2xs' : 'text-slate-500'
+                            }`}
+                        >
+                          {isAr ? 'ذروة' : 'Peak'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTariffMode('off_peak')}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tariffMode === 'off_peak' ? 'bg-white dark:bg-slate-900 shadow-2xs' : 'text-slate-500'
+                            }`}
+                        >
+                          {isAr ? 'عادي' : 'Off-Peak'}
+                        </button>
+                      </div>
                     </div>
                   </div>
+
+                  {bookingMode === 'advance' && (
+                    <div className="rounded-2xl bg-[#E8F2FC]/65 dark:bg-sky-950/30 border border-[#0054A6]/25 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[#004488] dark:text-sky-300">
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'موعد الوصول المتوقع' : 'Arrival Window'}</span>
+                        </span>
+                        <span className="font-mono">
+                          {new Date(nowMs + advanceDelayMin * 60_000).toLocaleTimeString(isAr ? 'ar-AE' : 'en-US', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[30, 60, 120, 240].map((delay) => {
+                          const active = advanceDelayMin === delay;
+                          return (
+                            <button
+                              key={delay}
+                              type="button"
+                              onClick={() => setAdvanceDelayMin(delay)}
+                              className={`min-h-[32px] rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${active
+                                ? 'bg-[#0054A6] text-white shadow-2xs'
+                                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700'
+                                }`}
+                            >
+                              {delay < 60
+                                ? isAr ? `بعد ${delay}د` : `In ${delay}m`
+                                : isAr ? `بعد ${delay / 60}س` : `In ${delay / 60}h`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Adaptive Time & Price Cards (always fills row width cleanly) */}
                   <div className="flex items-stretch gap-1.5">
@@ -4099,8 +4084,8 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                             key={pm}
                             type="button"
                             onClick={() => setPaymentMethod(pm)}
-                            className={`w-full min-h-[44px] px-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${active
-                              ? 'border-[#0054A6] bg-[#E8F2FC]/60 dark:bg-emerald-950/30 text-[#004488] dark:text-emerald-300'
+                            className={`w-full min-h-[52px] py-2.5 px-4 rounded-2xl border text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${active
+                              ? 'border-[#0054A6] bg-[#E8F2FC]/70 dark:bg-sky-950/35 text-[#004488] dark:text-sky-300 shadow-2xs'
                               : 'border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                               }`}
                           >
@@ -5311,7 +5296,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
       {/* Native Floating Glass Bottom Navigation with Vibrant 3D Icons (Fixed) */}
       <nav
         aria-label="Customer App Navigation"
-        className="lg:hidden fixed bottom-3 inset-x-3 z-40 h-[72px] rounded-[24px] bg-white/95 dark:bg-[#0D1628]/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/70 shadow-[0_12px_36px_rgba(11,34,57,0.16)] grid grid-cols-5 items-center px-1.5"
+        className="lg:hidden fixed bottom-3 inset-x-3 z-40 h-[80px] rounded-[26px] bg-white/95 dark:bg-[#0D1628]/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/70 shadow-[0_12px_36px_rgba(11,34,57,0.16)] grid grid-cols-5 items-center px-1.5"
       >
         {navTabs.map((tab) => {
           const Icon = tab.icon;

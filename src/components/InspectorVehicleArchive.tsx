@@ -216,11 +216,20 @@ export function InspectorInquiryResultModal({
 
   const isCompliant = Boolean(checkResult.compliant);
   const isZeroGrace = Boolean(checkResult.zeroGrace);
+  const graceMins = Math.max(
+    1,
+    Number(
+      checkResult.graceMinutes ||
+        (typeof checkResult.summary === 'string'
+          ? (checkResult.summary.match(/(\d+)\s*m\s*grace/i)?.[1] ?? 10)
+          : 10)
+    ) || 10
+  );
   const effectiveFollowUp = activeReinspectFollowUp || activeFollowUp;
   const followUpCd = effectiveFollowUp ? formatCountdown(effectiveFollowUp.dueAt, nowMs) : null;
   const isGraceRunning = Boolean(followUpCd && followUpCd.remainingSec > 0);
   const isGraceExpired = Boolean(followUpCd && followUpCd.remainingSec <= 0);
-  const isPostGraceViolation = !isCompliant && !isZeroGrace && (isGraceExpired || Boolean(activeReinspectFollowUp));
+  const isPostGraceViolation = !isCompliant && !isZeroGrace && Boolean(activeReinspectFollowUp || isGraceExpired);
   const resolvedRefId = caseReferenceId || effectiveFollowUp?.caseId || effectiveFollowUp?.id || '';
   const needsReinspectConfirmation = Boolean(isPostGraceViolation && reinspectPresence !== 'present');
   const canSubmitDirectViolation =
@@ -271,8 +280,14 @@ export function InspectorInquiryResultModal({
                         : isPostGraceViolation
                           ? pickLang(lang, { en: 'Grace Expired — Re-Inspect Vehicle', ar: 'انتهت المهلة — إعادة تفتيش المركبة' })
                           : isGraceRunning
-                            ? pickLang(lang, { en: 'Unpaid — Grace Period Auto-Started', ar: 'غير مدفوع — تم بدء مهلة السماح تلقائياً' })
-                            : pickLang(lang, { en: 'Unpaid — Grace Period Active', ar: 'غير مدفوع — مهلة السماح نشطة' })}
+                            ? pickLang(lang, {
+                                en: `Grace Running · ${followUpCd?.label || ''} Left`,
+                                ar: `المهلة جارية · متبقي ${followUpCd?.label || ''}`,
+                              })
+                            : pickLang(lang, {
+                                en: `Unpaid — ${graceMins}m Grace Required`,
+                                ar: `غير مدفوع — يتطلب مهلة ${graceMins} دقائق`,
+                              })}
                   </h2>
                   {resolvedRefId && (
                     <span className="px-2 py-0.5 rounded-md bg-white/20 border border-white/25 font-mono text-[10px] font-bold text-white">
@@ -607,15 +622,29 @@ export function InspectorInquiryResultModal({
                   </button>
                 </div>
               ) : !isZeroGrace && !effectiveFollowUp ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={onStartGrace}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>{pickLang(lang, { en: 'Start 5-Min Grace Timer', ar: 'بدء مهلة 5 دقائق' })}</span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onStartGrace}
+                    className="sm:col-span-2 min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                  >
+                    <Clock className="w-4 h-4" />
+                    <span>
+                      {pickLang(lang, {
+                        en: `Start ${graceMins}-Min Grace Timer`,
+                        ar: `بدء مهلة ${graceMins} دقائق`,
+                      })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="min-h-[48px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-50"
+                  >
+                    {pickLang(lang, { en: 'Cancel', ar: 'إلغاء' })}
+                  </button>
+                </div>
               ) : !isZeroGrace && isGraceRunning && effectiveFollowUp ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button

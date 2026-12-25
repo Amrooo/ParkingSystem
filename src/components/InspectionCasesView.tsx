@@ -70,7 +70,7 @@ const STAGE_LABELS_EN: Record<InspectionCase['stage'], string> = {
   initial_capture: '0m Initial Capture',
   system_recheck_5m: '5m System Recheck',
   robot_reinspect_10m: '10m Robot Re-Inspect',
-  awaiting_review: 'Awaiting Operator Review',
+  awaiting_review: '',
   returned: 'Returned for Evidence',
   disputed: 'Driver Appeal',
   confirmed: 'Confirmed Violation',
@@ -82,7 +82,7 @@ const STAGE_LABELS_AR: Record<InspectionCase['stage'], string> = {
   initial_capture: '0 د · الرصد الأولي',
   system_recheck_5m: '5 د · إعادة فحص النظام',
   robot_reinspect_10m: '10 د · إعادة فحص الروبوت',
-  awaiting_review: 'بانتظار مراجعة المشغل',
+  awaiting_review: '',
   returned: 'مُعاد لاستكمال الأدلة',
   disputed: 'اعتراض سائق',
   confirmed: 'مخالفة مؤكدة',
@@ -184,10 +184,10 @@ function EvidencePhotoCard({
           : 'bg-gradient-to-br from-sky-400/70 via-slate-200/90 to-teal-400/65 dark:from-sky-500/45 dark:via-slate-700 dark:to-teal-500/45'
       }`}
     >
-      <div className="h-full flex flex-col rounded-2xl overflow-hidden bg-white dark:bg-slate-900">
-        <div className="px-3.5 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex items-center justify-between gap-2 text-xs">
+      <div className="h-full flex flex-col rounded-xl overflow-hidden bg-white dark:bg-slate-900">
+        <div className="px-2.5 py-1.5 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex items-center justify-between gap-2 text-[11px]">
           <span className="font-bold text-slate-900 dark:text-slate-100 truncate">{title}</span>
-          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
             {sourceLabel}
           </span>
         </div>
@@ -197,19 +197,19 @@ function EvidencePhotoCard({
           <ResilientImage
             src={imageUrl}
             alt={title}
-            className="w-full h-52 object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            className="w-full h-28 object-cover transition-transform duration-500 group-hover:scale-[1.03]"
           />
 
           {/* Top Left Privacy Pill */}
-          <div className="absolute top-2 start-2 flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950/80 backdrop-blur-md border border-white/15 text-[10px] font-mono font-bold text-amber-300">
-              <ShieldCheck className="w-3 h-3" />
+          <div className="absolute top-1.5 start-1.5 flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-md border border-white/15 text-[9.5px] font-mono font-bold text-amber-300">
+              <ShieldCheck className="w-2.5 h-2.5" />
               <span>{isAr ? 'الخصوصية مفعلة' : 'Privacy Blur Verified'}</span>
             </span>
           </div>
 
           {/* Top Right Fullscreen Lightbox */}
-          <div className="absolute top-2 end-2 flex items-center gap-1">
+          <div className="absolute top-1.5 end-1.5 flex items-center gap-1">
             <button
               type="button"
               onClick={() =>
@@ -225,9 +225,9 @@ function EvidencePhotoCard({
                 })
               }
               title={isAr ? 'تكبير صورة الدليل' : 'Enlarge Evidence Photo'}
-              className="w-7 h-7 rounded-lg bg-slate-950/75 hover:bg-[#0054A6] text-white border border-white/20 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer"
+              className="w-6 h-6 rounded-md bg-slate-950/75 hover:bg-[#0054A6] text-white border border-white/20 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer"
             >
-              <Maximize2 className="w-3.5 h-3.5" />
+              <Maximize2 className="w-3 h-3" />
             </button>
           </div>
 
@@ -246,7 +246,7 @@ function EvidencePhotoCard({
                 isViolation,
               })
             }
-            className="absolute inset-x-0 bottom-0 px-3 py-1.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-between text-[10px] font-mono text-white/95 cursor-pointer"
+            className="absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-between text-[9.5px] font-mono text-white/95 cursor-pointer"
           >
             <span>{timestamp.slice(0, 19).replace('T', ' ')} UTC</span>
             <span className="text-sky-300 font-bold">
@@ -255,28 +255,28 @@ function EvidencePhotoCard({
           </button>
         </div>
 
-        <div className="flex-1 flex flex-col justify-between p-3 text-xs space-y-2">
-          <div className="space-y-1.5">
+        <div className="flex-1 flex flex-col justify-between p-2 text-[11px] space-y-1">
+          <div className="space-y-1">
             <div className="flex items-center justify-between gap-2 font-mono text-slate-700 dark:text-slate-300">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <UaeLicensePlate plate={plate} size="sm" />
                 {isViolation && (
-                  <span className="px-1.5 py-0.5 rounded bg-rose-500/12 border border-rose-500/30 text-[#E11D48] dark:text-rose-400 text-[10px] font-extrabold">
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/12 border border-rose-500/30 text-[#E11D48] dark:text-rose-400 text-[9.5px] font-extrabold">
                     {isAr ? 'دليل مخالفة' : 'EVIDENCE'}
                   </span>
                 )}
               </div>
-              <span className="tabular-nums font-bold">
+              <span className="tabular-nums font-bold text-[10.5px]">
                 ANPR: {(confidence * 100).toFixed(1)}%
               </span>
             </div>
             {vehicleModel && (
-              <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <div className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 truncate">
                 {vehicleModel}
               </div>
             )}
           </div>
-          <p className="text-slate-500 dark:text-slate-400 leading-relaxed">{note}</p>
+          <p className="text-slate-500 dark:text-slate-400 leading-snug line-clamp-2 text-[10.5px]">{note}</p>
         </div>
       </div>
     </div>
@@ -1156,20 +1156,22 @@ export function InspectionCasesView({
             )
           )}
 
-          <span
-            className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border ${
-              selectedIsViolation
-                ? 'bg-white dark:bg-slate-900 border-rose-300 dark:border-rose-800 text-[#E11D48] dark:text-rose-300'
-                : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            {selectedIsViolation ? (
-              <ShieldAlert className="w-4 h-4 text-[#E11D48]" />
-            ) : (
-              <Clock className="w-4 h-4 text-amber-500" />
-            )}
-            <span>{stageLabels[selectedCase.stage]}</span>
-          </span>
+          {selectedCase.stage !== 'awaiting_review' && (
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border ${
+                selectedIsViolation
+                  ? 'bg-white dark:bg-slate-900 border-rose-300 dark:border-rose-800 text-[#E11D48] dark:text-rose-300'
+                  : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {selectedIsViolation ? (
+                <ShieldAlert className="w-4 h-4 text-[#E11D48]" />
+              ) : (
+                <Clock className="w-4 h-4 text-amber-500" />
+              )}
+              <span>{stageLabels[selectedCase.stage]}</span>
+            </span>
+          )}
         </div>
       </div>
 
@@ -1337,7 +1339,7 @@ export function InspectionCasesView({
         </div>
 
         {/* Real Capture Evidence Photo(s) — Never inject dummy stock photos */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-4xl items-stretch">
           {initialPhotoUrl ? (
             <EvidencePhotoCard
               title={
@@ -1359,13 +1361,13 @@ export function InspectionCasesView({
               onExpand={setLightboxPhoto}
             />
           ) : (
-            <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-slate-300/70 via-slate-200/80 to-slate-300/70 dark:from-slate-700 dark:via-slate-800 dark:to-slate-700">
-              <div className="h-full min-h-[260px] rounded-2xl flex flex-col items-center justify-center p-6 text-center bg-slate-50/90 dark:bg-slate-900/80">
-                <CameraOff className="w-8 h-8 text-slate-400 mb-2" />
-                <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            <div className="p-[1.5px] rounded-[13.5px] bg-gradient-to-br from-slate-300/70 via-slate-200/80 to-slate-300/70 dark:from-slate-700 dark:via-slate-800 dark:to-slate-700">
+              <div className="h-full min-h-[130px] rounded-xl flex flex-col items-center justify-center p-3 text-center bg-slate-50/90 dark:bg-slate-900/80">
+                <CameraOff className="w-6 h-6 text-slate-400 mb-1.5" />
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                   {isAr ? 'لا توجد صورة مرفقة لهذه الحالة' : 'No Capture Photo Attached'}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
+                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-xs line-clamp-2">
                   {selectedCase.initialObservation.note}
                 </p>
               </div>
@@ -1393,13 +1395,13 @@ export function InspectionCasesView({
               onExpand={setLightboxPhoto}
             />
           ) : (
-            <div className="p-[1.5px] rounded-[17.5px] bg-gradient-to-br from-emerald-400/60 via-slate-200/85 to-sky-400/55 dark:from-emerald-500/40 dark:via-slate-700 dark:to-sky-500/40">
-              <div className="h-full min-h-[260px] rounded-2xl flex flex-col items-center justify-center p-6 text-center bg-slate-50/90 dark:bg-slate-900/80">
-                <PatrolRobotSvgIcon className="w-9 h-9 mb-2" />
-                <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            <div className="p-[1.5px] rounded-[13.5px] bg-gradient-to-br from-emerald-400/60 via-slate-200/85 to-sky-400/55 dark:from-emerald-500/40 dark:via-slate-700 dark:to-sky-500/40">
+              <div className="h-full min-h-[130px] rounded-xl flex flex-col items-center justify-center p-3 text-center bg-slate-50/90 dark:bg-slate-900/80">
+                <PatrolRobotSvgIcon className="w-7 h-7 mb-1.5" />
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                   {t.inspNoRepeatTitle}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
+                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-xs line-clamp-2">
                   {t.inspNoRepeatDesc} ({selectedCase.spaceId})
                 </p>
                 {!['confirmed', 'rejected'].includes(selectedCase.stage) && (
@@ -1407,10 +1409,10 @@ export function InspectionCasesView({
                     type="button"
                     onClick={handleDispatchReinspect}
                     disabled={submitting}
-                    className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-[#0054A6] to-teal-600 hover:brightness-110 text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
+                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded-lg bg-gradient-to-r from-[#0054A6] to-teal-600 hover:brightness-110 text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
                   >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <Bot className="w-3.5 h-3.5" />
+                    <UserCheck className="w-3 h-3" />
+                    <Bot className="w-3 h-3" />
                     <span>
                       {isAr ? 'توجيه مفتش أو روبوت' : 'Dispatch Inspector / Robot'}
                     </span>
@@ -2123,24 +2125,26 @@ export function InspectionCasesView({
                           <span className="px-1.5 py-0.5 rounded bg-[#0054A6]/10 text-[#0054A6] dark:text-sky-300 font-mono text-[10px] font-extrabold tabular-nums truncate">
                             {item.id}
                           </span>
-                          <span
-                            className={`inline-flex items-center gap-1 font-bold text-[10px] shrink-0 ${
-                              violationAlert
-                                ? 'text-[#E11D48] dark:text-rose-400'
-                                : item.stage === 'rejected'
-                                  ? 'text-slate-500 dark:text-slate-400'
-                                  : item.stage === 'confirmed'
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-amber-600 dark:text-amber-400'
-                            }`}
-                          >
-                            {isCaseInActiveGrace(item)
-                              ? pickLang(lang, {
-                                  en: `Grace · ${Math.ceil((item.graceRemainingSec || 0) / 60)}m`,
-                                  ar: `مهلة · ${Math.ceil((item.graceRemainingSec || 0) / 60)} د`,
-                                })
-                              : stageLabels[item.stage]}
-                          </span>
+                          {(isCaseInActiveGrace(item) || item.stage !== 'awaiting_review') && (
+                            <span
+                              className={`inline-flex items-center gap-1 font-bold text-[10px] shrink-0 ${
+                                violationAlert
+                                  ? 'text-[#E11D48] dark:text-rose-400'
+                                  : item.stage === 'rejected'
+                                    ? 'text-slate-500 dark:text-slate-400'
+                                    : item.stage === 'confirmed'
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {isCaseInActiveGrace(item)
+                                ? pickLang(lang, {
+                                    en: `Grace · ${Math.ceil((item.graceRemainingSec || 0) / 60)}m`,
+                                    ar: `مهلة · ${Math.ceil((item.graceRemainingSec || 0) / 60)} د`,
+                                  })
+                                : stageLabels[item.stage]}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex items-center justify-between gap-1.5">

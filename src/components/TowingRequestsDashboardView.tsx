@@ -77,10 +77,12 @@ const SIX_STAGES: Array<{ key: TowingStage; en: string; ar: string }> = [
 export function TowingRequestsDashboardView({
   lang,
   operatorName,
+  zones = [],
   onToast,
 }: {
   lang: Language;
   operatorName: string;
+  zones?: Array<{ id: string; code?: string; name: string; lat?: number; lng?: number }>;
   onToast?: (tone: 'ok' | 'err', msg: string) => void;
 }) {
   const isAr = lang === 'ar';
@@ -94,6 +96,7 @@ export function TowingRequestsDashboardView({
   const [opsPlate, setOpsPlate] = useState('');
   const [opsService, setOpsService] = useState<'towing' | 'battery' | 'tire' | 'fuel' | 'lockout'>('towing');
   const [opsAddress, setOpsAddress] = useState('Abu Dhabi Corniche — Zone PZ_A1');
+  const [opsDropoff, setOpsDropoff] = useState('');
   const [opsNotes, setOpsNotes] = useState('');
   const [selectedTruckId, setSelectedTruckId] = useState('TOW-01');
   const [busy, setBusy] = useState(false);
@@ -160,6 +163,7 @@ export function TowingRequestsDashboardView({
           pickupLat: 24.4945,
           pickupLng: 54.3695,
           pickupAddress: opsAddress.trim() || 'Operations Pinned Zone',
+          dropoffAddress: opsDropoff.trim() || undefined,
           notes: opsNotes.trim() || undefined,
         }),
       });
@@ -306,21 +310,39 @@ export function TowingRequestsDashboardView({
               <option value="fuel">{isAr ? 'تزويد وقود' : 'Emergency Fuel'}</option>
               <option value="lockout">{isAr ? 'فتح المركبة' : 'Lockout Unlock'}</option>
             </select>
-            <input
-              type="text"
+            <select
               value={opsAddress}
               onChange={(e) => setOpsAddress(e.target.value)}
-              placeholder={isAr ? 'موقع الاستلام' : 'Pickup Location / Zone'}
-              className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-            />
-            <input
-              type="text"
-              value={opsNotes}
-              onChange={(e) => setOpsNotes(e.target.value)}
-              placeholder={isAr ? 'ملاحظات...' : 'Operational notes...'}
-              className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-            />
+              className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+            >
+              <option value="">{isAr ? 'من: اختر منطقة الاستلام' : 'From: Pickup Parking Area'}</option>
+              {zones.map((z) => {
+                const label = `${z.code || z.id} — ${z.name}`;
+                return <option key={`from-${z.id}`} value={label}>{label}</option>;
+              })}
+              <option value="Abu Dhabi Corniche — Zone PZ_A1">Abu Dhabi Corniche — Zone PZ_A1</option>
+            </select>
+            <select
+              value={opsDropoff}
+              onChange={(e) => setOpsDropoff(e.target.value)}
+              className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+            >
+              <option value="">{isAr ? 'إلى: وجهة السحب / منطقة مواقف' : 'To: Drop-off Area / Impound Yard'}</option>
+              {zones.map((z) => {
+                const label = `${z.code || z.id} — ${z.name}`;
+                return <option key={`to-${z.id}`} value={label}>{label}</option>;
+              })}
+              <option value="SAAED Recovery Impound Yard — Musaffah">SAAED Recovery Impound Yard — Musaffah</option>
+              <option value="Nearest Authorized Service Center">Nearest Authorized Service Center</option>
+            </select>
           </div>
+          <input
+            type="text"
+            value={opsNotes}
+            onChange={(e) => setOpsNotes(e.target.value)}
+            placeholder={isAr ? 'ملاحظات تشغيلية...' : 'Operational notes...'}
+            className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+          />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowCreate(false)} className="px-3 py-1.5 text-xs font-bold text-slate-500 cursor-pointer">
               {isAr ? 'إلغاء' : 'Cancel'}

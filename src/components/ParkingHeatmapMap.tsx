@@ -142,10 +142,10 @@ export const ParkingHeatmapMap: React.FC<ParkingHeatmapMapProps> = ({
     const url =
       baseStyle === 'satellite'
         ? 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'
-        : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+        : 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
     tileLayerRef.current = L.tileLayer(url, {
       maxZoom: 21,
-      attribution: baseStyle === 'satellite' ? '© Google Satellite' : '© OpenStreetMap · CARTO',
+      attribution: baseStyle === 'satellite' ? '© Google Satellite' : '© Google Maps',
     }).addTo(map);
     tileLayerRef.current.bringToBack();
   }, [baseStyle]);

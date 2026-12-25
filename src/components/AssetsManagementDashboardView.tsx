@@ -136,7 +136,7 @@ interface TowingFleetUnit {
   activeRequestId?: string | null;
 }
 
-export type AssetsSubTab = 'robots' | 'patrols' | 'towing' | 'drones' | 'registry' | 'reports' | 'handovers';
+export type AssetsSubTab = 'robots' | 'patrols' | 'towing' | 'drones' | 'inspectors' | 'registry' | 'reports' | 'handovers';
 
 export function AssetsManagementDashboardView({
   state,
@@ -158,6 +158,16 @@ export function AssetsManagementDashboardView({
 }) {
   const isAr = lang === 'ar';
   const [subTab, setSubTab] = useState<AssetsSubTab>(initialSubTab);
+  const [selectedInspectorProfile, setSelectedInspectorProfile] = useState<any | null>(null);
+  const [localAddedInspectors, setLocalAddedInspectors] = useState<any[]>([]);
+  const [showAddInspectorModal, setShowAddInspectorModal] = useState(false);
+  const [newInsName, setNewInsName] = useState('');
+  const [newInsNameAr, setNewInsNameAr] = useState('');
+  const [newInsEmail, setNewInsEmail] = useState('');
+  const [newInsPhone, setNewInsPhone] = useState('');
+  const [newInsZone, setNewInsZone] = useState(state.zones[0]?.id || 'PZ_A1');
+  const [newInsStatus, setNewInsStatus] = useState<'available' | 'busy' | 'break' | 'off_duty'>('available');
+  const [newInsPhoto, setNewInsPhoto] = useState<string>('');
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -767,6 +777,18 @@ export function AssetsManagementDashboardView({
               activeCls: 'from-amber-500 to-orange-600',
             },
             {
+              id: 'inspectors' as const,
+              icon3d: (
+                <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center shrink-0">
+                  <Icon3DInspectorFace className="w-5 h-5" />
+                </span>
+              ),
+              en: 'Inspectors',
+              ar: 'المفتشون',
+              count: (state.fieldInspectors || []).length,
+              activeCls: 'from-[#0F2942] to-[#0054A6]',
+            },
+            {
               id: 'handovers' as const,
               icon3d: (
                 <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center shrink-0 text-emerald-700">
@@ -807,6 +829,290 @@ export function AssetsManagementDashboardView({
       </div>
 
       {/* ===================== TAB 1: ROBOTS (RMS) ===================== */}
+      {subTab === 'inspectors' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/80 dark:border-slate-800">
+            <div>
+              <div className="text-sm font-black text-[#0F2942] dark:text-white">
+                {isAr ? 'إدارة المفتشين والملفات الوظيفية' : 'Field Inspectors Directory & Profiles'}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {isAr ? 'اضغط على أي مفتش لعرض سجله الكامل أو أضف مفتشاً جديداً' : 'Click any inspector to view full work records, or register a new inspector'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddInspectorModal(true)}
+              className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#0F2942] to-[#0054A6] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isAr ? 'إضافة مفتش جديد' : 'Add Inspector'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            {[...(state.fieldInspectors || []), ...localAddedInspectors].map((ins) => {
+              const insTasks = (state.opsIncidents || []).filter(
+                (t) => t.assignedInspectorId === ins.id || t.assignedInspectorName === ins.name
+              );
+              const openCount = insTasks.filter((t) => t.status !== 'closed').length;
+              const hoursToday = Math.min(8, Math.max(1.5, Number(((ins.completedToday || 0) * 0.65 + 2).toFixed(1))));
+              const isActive = ins.status === 'available' || ins.status === 'busy';
+              const displayName = isAr ? ins.nameAr || ins.name : ins.name;
+              const statusLabel =
+                ins.status === 'available'
+                  ? isAr ? 'متاح / نشط' : 'Active / Available'
+                  : ins.status === 'busy'
+                    ? isAr ? 'في مهمة' : 'On Mission'
+                    : ins.status === 'break'
+                      ? isAr ? 'استراحة' : 'Break'
+                      : isAr ? 'إجازة / خارج الخدمة' : 'On Leave / Off Duty';
+              const statusCls =
+                ins.status === 'available'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : ins.status === 'busy'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : ins.status === 'break'
+                      ? 'bg-sky-50 text-[#0054A6] border-sky-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200';
+              return (
+                <button
+                  key={ins.id}
+                  type="button"
+                  onClick={() => setSelectedInspectorProfile({ ...ins, insTasks, openCount, hoursToday })}
+                  className="text-start bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/90 dark:border-slate-800 hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-full bg-sky-50 dark:bg-sky-900/30 border-2 border-[#0054A6]/40 overflow-hidden shrink-0 flex items-center justify-center">
+                        <img
+                          src={ins.photoUrl || '/assets/icons/dispatch-inspector-3d.png'}
+                          alt={displayName}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-black text-[#0F2942] dark:text-white truncate">{displayName}</div>
+                        <div className="text-[10.5px] font-mono text-slate-400 truncate">{ins.id} · {ins.zoneId || 'Unassigned'}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${statusCls}`}>
+                      {statusLabel}
+                    </span>
+                    <span className={`text-[10px] font-bold ${isActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                      {isActive ? '● On Shift' : '○ Off'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                    <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800">
+                      <div className="font-mono font-black text-slate-900 dark:text-white">{hoursToday}h</div>
+                      <div className="text-slate-400">{isAr ? 'اليوم' : 'Worked'}</div>
+                    </div>
+                    <div className="p-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/30">
+                      <div className="font-mono font-black text-[#0054A6]">{openCount}</div>
+                      <div className="text-slate-400">{isAr ? 'مهام نشطة' : 'Active'}</div>
+                    </div>
+                    <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30">
+                      <div className="font-mono font-black text-emerald-700">{ins.completedToday ?? 0}</div>
+                      <div className="text-slate-400">{isAr ? 'منجز' : 'Done'}</div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Add New Inspector Modal */}
+          {showAddInspectorModal && (
+            <div
+              className="fixed inset-0 z-[1320] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => setShowAddInspectorModal(false)}
+            >
+              <form
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newInsName.trim()) return;
+                  const newRec = {
+                    id: `INS-${Date.now().toString().slice(-4)}`,
+                    name: newInsName.trim(),
+                    nameAr: newInsNameAr.trim() || newInsName.trim(),
+                    email: newInsEmail.trim() || `${newInsName.trim().toLowerCase().replace(/\s+/g, '.')}@saaed.ae`,
+                    phone: newInsPhone.trim() || '+971 50 000 0000',
+                    zoneId: newInsZone,
+                    areaId: 'PA-01',
+                    status: newInsStatus,
+                    completedToday: 0,
+                    photoUrl: newInsPhoto || '',
+                  };
+                  setLocalAddedInspectors((prev) => [newRec, ...prev]);
+                  setNewInsName('');
+                  setNewInsNameAr('');
+                  setNewInsEmail('');
+                  setNewInsPhone('');
+                  setNewInsPhoto('');
+                  setShowAddInspectorModal(false);
+                  onToast?.('ok', isAr ? `تم إضافة المفتش ${newRec.name}` : `Inspector ${newRec.name} added successfully`);
+                }}
+                className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+              >
+                <div className="bg-gradient-to-r from-[#0F2942] to-[#0054A6] px-5 py-4 text-white flex items-center justify-between">
+                  <div className="text-sm font-black">{isAr ? 'إضافة مفتش ميداني جديد' : 'Register New Field Inspector'}</div>
+                  <button type="button" onClick={() => setShowAddInspectorModal(false)} className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="p-5 space-y-3 text-xs">
+                  <div className="flex items-center gap-3">
+                    <div className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 overflow-hidden border border-slate-200 flex items-center justify-center shrink-0">
+                      <img src={newInsPhoto || '/assets/icons/dispatch-inspector-3d.png'} alt="preview" className="w-full h-full object-cover" />
+                    </div>
+                    <label className="px-3 py-2 rounded-xl bg-sky-50 text-[#0054A6] border border-sky-200 font-bold cursor-pointer">
+                      {isAr ? 'رفع صورة المفتش' : 'Upload Inspector Photo'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => setNewInsPhoto(String(reader.result || ''));
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input required value={newInsName} onChange={(e) => setNewInsName(e.target.value)} placeholder={isAr ? 'الاسم بالإنجليزية' : 'Full Name (EN)'} className="h-9 px-3 rounded-xl border font-bold" />
+                    <input value={newInsNameAr} onChange={(e) => setNewInsNameAr(e.target.value)} placeholder={isAr ? 'الاسم بالعربية' : 'Full Name (AR)'} className="h-9 px-3 rounded-xl border font-bold" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input value={newInsEmail} onChange={(e) => setNewInsEmail(e.target.value)} placeholder="Email (name@saaed.ae)" className="h-9 px-3 rounded-xl border" />
+                    <input value={newInsPhone} onChange={(e) => setNewInsPhone(e.target.value)} placeholder="+971 50..." className="h-9 px-3 rounded-xl border" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select value={newInsZone} onChange={(e) => setNewInsZone(e.target.value)} className="h-9 px-2.5 rounded-xl border font-bold">
+                      {state.zones.map((z) => <option key={z.id} value={z.id}>{z.code} — {z.name}</option>)}
+                    </select>
+                    <select value={newInsStatus} onChange={(e) => setNewInsStatus(e.target.value as any)} className="h-9 px-2.5 rounded-xl border font-bold">
+                      <option value="available">{isAr ? 'متاح / نشط' : 'Active / Available'}</option>
+                      <option value="busy">{isAr ? 'في مهمة' : 'On Mission'}</option>
+                      <option value="break">{isAr ? 'استراحة' : 'Break'}</option>
+                      <option value="off_duty">{isAr ? 'إجازة / خارج الخدمة' : 'On Leave / Off Duty'}</option>
+                    </select>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button type="button" onClick={() => setShowAddInspectorModal(false)} className="h-9 px-3 font-bold text-slate-500 cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+                    <button type="submit" className="h-9 px-5 rounded-xl bg-[#0054A6] text-white font-extrabold cursor-pointer">{isAr ? 'حفظ وإضافة' : 'Save Inspector'}</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Rich Inspector Profile Popup Modal */}
+          {selectedInspectorProfile && (
+            <div
+              className="fixed inset-0 z-[1300] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => setSelectedInspectorProfile(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+              >
+                <div className="bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] p-5 text-white flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-16 h-16 rounded-2xl bg-white/95 p-0.5 shrink-0 shadow-md overflow-hidden flex items-center justify-center">
+                      <img
+                        src={selectedInspectorProfile.photoUrl || '/assets/icons/dispatch-inspector-3d.png'}
+                        alt={selectedInspectorProfile.name}
+                        className="w-full h-full object-cover rounded-[14px]"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-black truncate">
+                        {isAr ? selectedInspectorProfile.nameAr || selectedInspectorProfile.name : selectedInspectorProfile.name}
+                      </div>
+                      <div className="text-xs text-sky-100 font-mono truncate">{selectedInspectorProfile.email || selectedInspectorProfile.id}</div>
+                      <div className="text-[10.5px] font-bold text-emerald-200 mt-0.5 uppercase">
+                        {String(selectedInspectorProfile.status || 'available').replace('_', ' ')}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedInspectorProfile(null)}
+                    className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 space-y-4 overflow-y-auto">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
+                      <div className="font-mono text-base font-black text-[#0054A6]">{selectedInspectorProfile.hoursToday}h</div>
+                      <div className="text-[10px] text-slate-500">{isAr ? 'ساعات اليوم' : 'Hours Today'}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
+                      <div className="font-mono text-base font-black text-slate-900 dark:text-white">3 × 8h</div>
+                      <div className="text-[10px] text-slate-500">{isAr ? 'الورديات/يوم' : 'Shifts / Day'}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
+                      <div className="font-mono text-base font-black text-emerald-600">{selectedInspectorProfile.completedToday ?? 0}</div>
+                      <div className="text-[10px] text-slate-500">{isAr ? 'مهام منجزة' : 'Completed'}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
+                      <div className="font-mono text-base font-black text-amber-600">2d / wk</div>
+                      <div className="text-[10px] text-slate-500">{isAr ? 'إجازة أسبوعية' : 'Days Off'}</div>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-xs space-y-1">
+                    <div className="font-extrabold text-[#0F2942] dark:text-sky-200">
+                      {isAr ? 'مناطق المواقف المخصصة' : 'Assigned Parking Areas & Zone'}
+                    </div>
+                    <div className="font-mono font-bold text-[#0054A6]">
+                      Area: {selectedInspectorProfile.areaId || 'PA-01'} · Zone: {selectedInspectorProfile.zoneId || 'Unassigned'}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                      {isAr ? 'المهام والبعثات المسندة' : 'Assigned Tasks & Missions'} ({selectedInspectorProfile.insTasks?.length || 0})
+                    </div>
+                    {(selectedInspectorProfile.insTasks || []).length === 0 ? (
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-500">
+                        {isAr ? 'لا توجد مهام مسندة حالياً' : 'No active missions assigned right now.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                        {(selectedInspectorProfile.insTasks || []).map((t: any) => (
+                          <div key={t.id} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                            <div className="min-w-0">
+                              <div className="font-mono font-bold text-[#0054A6] truncate">{t.id}</div>
+                              <div className="text-[11px] font-semibold truncate">{isAr ? t.titleAr || t.title : t.title}</div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold uppercase shrink-0">
+                              {t.stage || t.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {subTab === 'handovers' && (
         <OperationsSuiteView
           lang={lang}

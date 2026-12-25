@@ -79,8 +79,8 @@ function GisAreaLeafletPreviewMap({
       map.removeLayer(tileRef.current);
     }
     const url = satellite
-      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+      ? 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'
+      : 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
     tileRef.current = L.tileLayer(url, { maxZoom: 21 }).addTo(map);
   }, [satellite, area.id]);
 
@@ -541,15 +541,6 @@ export function EntityGisAreasView({
                     ? isAr ? 'جاري تحليل .gpkg...' : 'Parsing .gpkg...'
                     : isAr ? 'رفع ملف GPKG للمراجعة' : 'Import .gpkg File'}
                 </span>
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(busyId)}
-                onClick={() => handleSimulateEntityPush('ajman_corniche')}
-                className="px-3 py-2 rounded-xl bg-[#0054A6] hover:bg-[#004282] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'محاكاة إرسال Guide Digital' : 'Simulate Guide Digital LiDAR'}</span>
               </button>
               <button
                 type="button"

@@ -298,7 +298,7 @@ export function TasksStatusDashboardView({
           {pickLang(lang, { en: 'No field tasks match this filter.', ar: 'لا توجد مهام ميدانية مطابقة.' })}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {filtered.map((task) => {
             const isClosed = task.status === 'closed' || task.stage === 'closed';
             const currentStage = isClosed ? 'closed' : task.stage || 'dispatched';
@@ -327,7 +327,7 @@ export function TasksStatusDashboardView({
             return (
               <div
                 key={task.id}
-                className={`group bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 border-t-4 ${topBarCls} shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all p-4 flex flex-col gap-3`}
+                className={`group bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 border-t-4 ${topBarCls} shadow-xs hover:shadow-md transition-all p-3 flex flex-col gap-2`}
               >
                 {/* Header */}
                 <div className="flex items-start justify-between gap-2">

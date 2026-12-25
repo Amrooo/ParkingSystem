@@ -25,6 +25,8 @@ export const EnterprisePlatformView: React.FC<{ lang?: Language }> = ({ lang = '
   const [policy, setPolicy] = useState<any>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [newRawKey, setNewRawKey] = useState<string | null>(null);
+  const [editingAdapter, setEditingAdapter] = useState<any | null>(null);
+  const [adapterFields, setAdapterFields] = useState<Record<string, string>>({});
 
   // Forms
   const [tName, setTName] = useState('');
@@ -104,7 +106,7 @@ export const EnterprisePlatformView: React.FC<{ lang?: Language }> = ({ lang = '
       {/* Sub Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { id: 'tenants', label: isAr ? 'المستأجرون (White-Label)' : 'White-Label Tenants', icon: Building2 },
+          { id: 'tenants', label: isAr ? 'الجهات والشركاء' : 'Partner Entities', icon: Building2 },
           { id: 'adapters', label: isAr ? 'محولات التكامل (12)' : 'Integration Adapters (12)', icon: Plug },
           { id: 'api', label: isAr ? 'مفاتيح API و Webhooks' : 'API Keys & Webhooks', icon: KeyRound },
           { id: 'pdpl', label: isAr ? 'حماية البيانات (PDPL)' : 'UAE PDPL Privacy', icon: ShieldCheck },
@@ -163,7 +165,7 @@ export const EnterprisePlatformView: React.FC<{ lang?: Language }> = ({ lang = '
             </select>
             <button type="submit" className="h-9 rounded-xl bg-[#0054A6] text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer">
               <Plus className="w-3.5 h-3.5" />
-              <span>{isAr ? 'إضافة' : 'Add Tenant'}</span>
+              <span>{isAr ? 'تسجيل جهة' : 'Register Entity'}</span>
             </button>
           </form>
 
@@ -192,36 +194,121 @@ export const EnterprisePlatformView: React.FC<{ lang?: Language }> = ({ lang = '
         </div>
       )}
 
-      {/* ADAPTERS */}
+      {/* ADAPTERS (Clickable cards open Integration Setup Modal) */}
       {subTab === 'adapters' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {adapters.map((a) => (
-            <div key={a.id} className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs font-extrabold text-slate-900 dark:text-white">{a.name}</div>
-                  <div className="text-[10px] uppercase font-mono text-slate-400">{a.category}</div>
-                </div>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${a.mode === 'configured' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                  {a.mode === 'configured' ? 'LIVE' : 'MOCK READY'}
-                </span>
-              </div>
-              <div className="text-[10px] font-mono text-slate-500">Env keys: {a.envKeyNames.join(', ')}</div>
-              <button
-                type="button"
-                onClick={async () => {
-                  const r = await authFetch(`/api/hub/enterprise/adapters/${a.id}/test`, { method: 'POST' });
-                  const j = await r.json();
-                  notify(j.message || 'Tested');
-                  loadAll();
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {adapters.map((a) => (
+              <div
+                key={a.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  setEditingAdapter(a);
+                  const init: Record<string, string> = {};
+                  (a.envKeyNames || []).forEach((k: string) => {
+                    init[k] = '';
+                  });
+                  setAdapterFields(init);
                 }}
-                className="w-full h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-bold cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setEditingAdapter(a);
+                    const init: Record<string, string> = {};
+                    (a.envKeyNames || []).forEach((k: string) => {
+                      init[k] = '';
+                    });
+                    setAdapterFields(init);
+                  }
+                }}
+                className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0054A6] hover:shadow-md transition-all cursor-pointer space-y-2"
               >
-                {isAr ? 'اختبار المحول' : 'Ping Adapter Interface'}
-              </button>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900 dark:text-white">{a.name}</div>
+                    <div className="text-[10px] uppercase font-mono text-slate-400">{a.category}</div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${a.mode === 'configured' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {a.mode === 'configured' ? 'CONNECTED' : 'CONFIGURE'}
+                  </span>
+                </div>
+                <div className="text-[10px] font-mono text-slate-500 truncate">Fields: {a.envKeyNames.join(', ')}</div>
+                <div className="pt-1 flex items-center justify-between text-[11px] font-bold text-[#0054A6]">
+                  <span>{isAr ? 'اضغط لإدخال بيانات الربط →' : 'Click to Configure & Integrate →'}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {editingAdapter && (
+            <div
+              className="fixed inset-0 z-[1300] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => setEditingAdapter(null)}
+            >
+              <form
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const r = await authFetch(`/api/hub/enterprise/adapters/${editingAdapter.id}/configure`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fields: adapterFields }),
+                  });
+                  const j = await r.json();
+                  if (j.ok) {
+                    notify(j.message || 'Integration saved');
+                    setEditingAdapter(null);
+                    loadAll();
+                  } else {
+                    notify(j.error || 'Please fill required fields');
+                  }
+                }}
+                className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+              >
+                <div className="bg-gradient-to-r from-[#0F2942] to-[#0054A6] px-5 py-4 text-white">
+                  <div className="text-[10px] uppercase font-mono text-sky-200">{editingAdapter.category}</div>
+                  <div className="text-base font-black">{editingAdapter.name}</div>
+                </div>
+                <div className="p-5 space-y-3">
+                  {(editingAdapter.envKeyNames || []).map((keyName: string) => (
+                    <label key={keyName} className="block space-y-1">
+                      <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">{keyName}</span>
+                      <input
+                        type={/SECRET|KEY|TOKEN|PASS/i.test(keyName) ? 'password' : 'text'}
+                        value={adapterFields[keyName] || ''}
+                        onChange={(e) => setAdapterFields((prev) => ({ ...prev, [keyName]: e.target.value }))}
+                        placeholder={/URL|ENDPOINT/i.test(keyName) ? 'https://api.partner.ae/v1' : `Enter ${keyName}`}
+                        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                      />
+                    </label>
+                  ))}
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const r = await authFetch(`/api/hub/enterprise/adapters/${editingAdapter.id}/test`, { method: 'POST' });
+                        const j = await r.json();
+                        notify(j.message || 'Tested');
+                      }}
+                      className="h-9 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-bold cursor-pointer"
+                    >
+                      {isAr ? 'اختبار الاتصال' : 'Ping Test'}
+                    </button>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => setEditingAdapter(null)} className="h-9 px-3 text-xs font-bold text-slate-500 cursor-pointer">
+                        {isAr ? 'إلغاء' : 'Cancel'}
+                      </button>
+                      <button type="submit" className="h-9 px-4 rounded-xl bg-[#0054A6] text-white text-xs font-extrabold cursor-pointer">
+                        {isAr ? 'حفظ وربط' : 'Save & Integrate'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </form>
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {/* API KEYS & WEBHOOKS */}

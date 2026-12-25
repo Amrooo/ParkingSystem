@@ -265,8 +265,8 @@ export function SealedParkingAgent({
         kind: 'welcome',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: isAr
-          ? 'أهلاً بك في SaaedAI. أعمل محلياً بالكامل داخل النظام (0 توكن إنترنت) — أكتشف موقعك GPS لأقترح أقرب المواقف الشاغرة، وأعرض لك حالة تذاكر المواقف وطلبات السحب فوراً.'
-          : 'Welcome to SaaedAI! I run 100% locally inside the system (0 internet tokens) — I detect your GPS location to suggest the nearest available parking and give you instant status on your parking tickets and towing requests.',
+          ? 'مرحباً بك في SaaedAI — مساعدك المتخصص في جميع استفسارات المواقف. أكتشف موقعك GPS لأقترح أقرب المواقف وحالة تذاكرك.'
+          : 'Hi! I’m SaaedAI, specialized in all your parking questions. I detect your GPS to show nearest parkings, tickets & fast pay.',
         candidates: initialCandidates,
       },
     ]);
@@ -466,10 +466,10 @@ export function SealedParkingAgent({
     if (isBlockedExternal) {
       pushUserAndAgent(
         q,
-        'blocked',
+        'text',
         isAr
-          ? 'تم حظر الطلب بواسطة جدار الحماية المغلق: هذا المساعد يعمل محلياً دون اتصال بالإنترنت ومخصص حصرياً لخدمات مواقف سعيد، كشف الموقع، الخريطة، والحجز والدفع الآمن.'
-          : 'Blocked by Sealed Security Guardrail: External internet search and off-domain topics are disabled. I operate strictly inside SAAED ParkPay UAE for GPS parking detection, map lookup, bay reservation, and checkout.'
+          ? 'أنا متخصص في خدمات مواقف ساعد فقط: أقرب المواقف عبر GPS، حالة التذاكر، طلبات السحب، والدفع السريع.'
+          : 'I specialize in SAAED parking services: nearest parkings by GPS, ticket status, towing updates, and fast pay.'
       );
       return;
     }
@@ -778,7 +778,7 @@ export function SealedParkingAgent({
               <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#4A9F72] to-emerald-700 text-white flex items-center justify-center shadow-xs shrink-0">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0054A6] text-white flex items-center justify-center shadow-xs shrink-0">
                     <Bot className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
@@ -786,12 +786,12 @@ export function SealedParkingAgent({
                       <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                         {isAr ? 'ساعد الذكي (SaaedAI)' : 'SaaedAI'}
                       </h2>
-                      <Lock className="w-3.5 h-3.5 text-[#4A9F72] shrink-0" />
+                      <Sparkles className="w-3.5 h-3.5 text-[#0054A6] shrink-0" />
                     </div>
-                    <div className="text-[11px] text-[#3B8B61] dark:text-emerald-400 font-medium truncate">
+                    <div className="text-[11px] text-[#0054A6] dark:text-sky-400 font-medium truncate">
                       {isAr
-                        ? '0 توكن إنترنت · موقعك وبيانات النظام فقط'
-                        : '0 Internet Tokens · Local GPS & System Data'}
+                        ? 'متخصص في المواقف · تحديد الموقع تلقائياً'
+                        : 'Specialized in Parking · GPS Powered'}
                     </div>
                   </div>
                 </div>

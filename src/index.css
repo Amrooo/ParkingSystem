@@ -152,3 +152,31 @@
 .leaflet-attribution-flag {
   display: none !important;
 }
+
+/* Global Arabic RTL typography & automatic directional arrow mirroring */
+[dir="rtl"] {
+  letter-spacing: 0 !important;
+  text-rendering: optimizeLegibility;
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] h4 {
+  letter-spacing: 0 !important;
+  line-height: 1.45;
+}
+
+[dir="rtl"] svg.lucide-chevron-right,
+[dir="rtl"] svg.lucide-chevron-left,
+[dir="rtl"] svg.lucide-arrow-right,
+[dir="rtl"] svg.lucide-arrow-left,
+[dir="rtl"] svg.lucide-move-right,
+[dir="rtl"] svg.lucide-move-left {
+  transform: scaleX(-1);
+}
+
+/* Keep plate numbers, IDs & coordinates strictly left-to-right even in RTL */
+[dir="rtl"] .font-mono {
+  unicode-bidi: isolate;
+}

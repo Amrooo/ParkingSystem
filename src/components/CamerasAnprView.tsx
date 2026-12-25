@@ -1563,8 +1563,8 @@ export function CamerasAnprView({
                     disabled={scanningVision}
                     onClick={() =>
                       void runVisionRecognition({
-                        imageUrl: '/assets/aistudio/image_6c5b4eef.png',
-                        previewDisplayUrl: '/assets/aistudio/image_6c5b4eef.png',
+                        imageUrl: '/assets/uploads/image_6c5b4eef.png',
+                        previewDisplayUrl: '/assets/uploads/image_6c5b4eef.png',
                       })
                     }
                     className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0054A6] text-[11px] font-bold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"

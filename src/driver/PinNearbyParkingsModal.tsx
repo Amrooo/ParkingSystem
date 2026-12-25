@@ -107,9 +107,9 @@ export const PinNearbyParkingsModal: React.FC<PinNearbyParkingsModalProps> = ({
       zoom: 14,
       zoomControl: true,
     });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap',
+    L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=en', {
+      maxZoom: 21,
+      attribution: '© Google Maps',
     }).addTo(map);
 
     // Zone markers

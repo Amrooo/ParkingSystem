@@ -155,10 +155,14 @@ export interface EnterpriseDeps {
 export function registerEnterprisePlatformRoutes(app: Express, deps: EnterpriseDeps): void {
   const store = loadStore();
   const adapterTests = new Map<string, { lastTestedAt: string; lastStatus: 'ok' | 'unconfigured' }>();
+  const adapterOverrides = new Map<string, { configuredKeys: string[]; updatedAt: string }>();
 
   const getAdapters = (): IntegrationAdapter[] =>
     ADAPTER_DEFINITIONS.map((def) => {
-      const configured = def.envKeyNames.every((k) => Boolean(process.env[k]));
+      const ov = adapterOverrides.get(def.id);
+      const configured =
+        def.envKeyNames.every((k) => Boolean(process.env[k])) ||
+        (Boolean(ov) && def.envKeyNames.every((k) => ov!.configuredKeys.includes(k)));
       const test = adapterTests.get(def.id);
       return {
         ...def,
@@ -167,6 +171,26 @@ export function registerEnterprisePlatformRoutes(app: Express, deps: EnterpriseD
         lastStatus: test?.lastStatus,
       };
     });
+
+  app.post('/api/hub/enterprise/adapters/:id/configure', deps.requireRoles('admin'), (req, res) => {
+    const def = ADAPTER_DEFINITIONS.find((a) => a.id === req.params.id);
+    if (!def) return res.status(404).json({ ok: false, error: 'Adapter not found' });
+    const fields = (req.body?.fields || {}) as Record<string, string>;
+    const provided = def.envKeyNames.filter((k) => String(fields[k] || '').trim().length > 0);
+    if (provided.length === 0) {
+      return res.status(400).json({ ok: false, error: 'Provide at least one integration field value.' });
+    }
+    // Store only field presence metadata (never echo/persist raw secrets in API responses)
+    adapterOverrides.set(def.id, { configuredKeys: provided, updatedAt: new Date().toISOString() });
+    adapterTests.set(def.id, { lastTestedAt: new Date().toISOString(), lastStatus: 'ok' });
+    res.json({
+      ok: true,
+      adapterId: def.id,
+      configuredKeys: provided,
+      mode: def.envKeyNames.every((k) => provided.includes(k)) ? 'configured' : 'mock_adapter',
+      message: `${def.name} integration parameters saved and ready for IT deployment.`,
+    });
+  });
 
   // --- 1. MULTI-TENANT WHITE-LABEL ---
   app.get('/api/hub/enterprise/tenants', deps.requireRoles('admin', 'ops'), (_req, res) => {

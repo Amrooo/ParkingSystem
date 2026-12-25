@@ -1206,11 +1206,11 @@ export default function App() {
                 {
                   id: 'gis_areas' as const,
                   code: 'HUB' as const,
-                  badgeCode: 'GIS',
-                  label: pickLang(lang, { en: 'GIS, Cameras & ANPR', ar: 'مناطق GIS والكاميرات و ANPR' }),
+                  badgeCode: 'PLN',
+                  label: pickLang(lang, { en: 'Parking Planning', ar: 'تخطيط المواقف' }),
                   sub: pickLang(lang, {
-                    en: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} pending · Cameras & ONNX Lab`,
-                    ar: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} بانتظار التفعيل · كاميرات ومختبر ANPR`,
+                    en: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} pending entity plans`,
+                    ar: `${(hubState?.incomingGisAreas || []).filter((a) => a.status === 'pending_activation').length} مخطط بانتظار الاعتماد`,
                   }),
                   activeCardBg: 'bg-gradient-to-r from-[#0E7490] via-[#0891B2] to-[#0284C7] border-cyan-300/40 shadow-[0_8px_22px_rgba(8,145,178,0.36)]',
                   badgeTextOnWhite: 'bg-white text-[#0E7490]',
@@ -1797,15 +1797,6 @@ export default function App() {
                   />
                 )}
                 {effectiveTab === 'cameras_anpr' && allowedTabSet.has('cameras_anpr') && (
-                  <CamerasAnprView
-                    state={scopedHubState}
-                    lang={lang}
-                    onCameraAction={handleCameraAction}
-                    onIngestAnpr={handleIngestAnpr}
-                    onRefreshState={fetchState}
-                  />
-                )}
-                {effectiveTab === 'gis_areas' && allowedTabSet.has('gis_areas') && (
                   <div className="space-y-4">
                     <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
                       <button
@@ -1817,8 +1808,8 @@ export default function App() {
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        <Layers className="w-3.5 h-3.5" />
-                        <span>{pickLang(lang, { en: 'GIS Areas & Cameras', ar: 'مناطق GIS والكاميرات' })}</span>
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{pickLang(lang, { en: 'Cameras & ANPR Feeds', ar: 'الكاميرات وبث ANPR' })}</span>
                       </button>
                       {operator.role === 'admin' && (
                         <button
@@ -1842,17 +1833,26 @@ export default function App() {
                         onRefreshState={fetchState}
                       />
                     ) : (
-                      <EntityGisAreasView
-                        state={hubState || scopedHubState}
+                      <CamerasAnprView
+                        state={scopedHubState}
                         lang={lang}
+                        onCameraAction={handleCameraAction}
+                        onIngestAnpr={handleIngestAnpr}
                         onRefreshState={fetchState}
-                        onLocateZone={(zId) => {
-                          setFocusedZoneId(zId);
-                          setActiveTab('digital_twin');
-                        }}
                       />
                     )}
                   </div>
+                )}
+                {effectiveTab === 'gis_areas' && allowedTabSet.has('gis_areas') && (
+                  <EntityGisAreasView
+                    state={hubState || scopedHubState}
+                    lang={lang}
+                    onRefreshState={fetchState}
+                    onLocateZone={(zId) => {
+                      setFocusedZoneId(zId);
+                      setActiveTab('digital_twin');
+                    }}
+                  />
                 )}
                 {effectiveTab === 'permits_billing' && allowedTabSet.has('permits_billing') && (
                   <div className="space-y-4">
@@ -1916,6 +1916,7 @@ export default function App() {
                   <TowingRequestsDashboardView
                     lang={lang}
                     operatorName={operator.fullName}
+                    zones={scopedHubState.zones}
                     onToast={(tone, msg) => showToast(tone, msg)}
                   />
                 )}

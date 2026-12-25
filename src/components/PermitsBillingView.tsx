@@ -530,23 +530,6 @@ export function PermitsBillingView({
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" />
               </div>
 
-              <motion.button
-                type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => setShowPermitModal(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-sm cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>
-                  {pickLang(lang, {
-                    en: 'Issue Permit / Session',
-                    ar: 'إصدار تصريح / جلسة',
-                    ur: 'پرمٹ / سیشن جاری کریں',
-                    ru: 'Выдать пропуск',
-                  })}
-                </span>
-              </motion.button>
             </div>
           </div>
 
