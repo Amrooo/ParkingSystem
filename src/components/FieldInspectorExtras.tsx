@@ -1104,12 +1104,7 @@ export function InspectorSlotDetailPopup({
                         <button
                           type="button"
                           onClick={() => {
-                            if (space.status !== 'free' || Boolean(space.plate)) {
-                              setShowScanOccupancyChoice(true);
-                            } else {
-                              onMarkScanned(space, 'empty');
-                              onClose();
-                            }
+                            setShowScanOccupancyChoice(true);
                           }}
                           className="min-h-[46px] px-3.5 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                         >

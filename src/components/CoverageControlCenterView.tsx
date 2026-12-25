@@ -61,6 +61,7 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
   const [editPatrol, setEditPatrol] = useState<string>('');
   const [editRobot, setEditRobot] = useState<string>('');
   const [approvePopup, setApprovePopup] = useState<{ title: string; message: string; count: number } | null>(null);
+  const [topAreaId, setTopAreaId] = useState<string>("");
 
   const toggleAssetType = (asset: 'inspector' | 'patrol' | 'robot') => {
     setEnabledAssets((prev) => {
@@ -227,7 +228,6 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
         {([
           { id: 'assurance', label: isAr ? 'ضمان التغطية 100%' : 'Coverage Assurance', icon: ShieldCheck },
           { id: 'scheduler', label: isAr ? 'جدولة القوى العاملة' : 'Workforce Scheduler', icon: Calendar },
-          { id: 'routes', label: isAr ? 'تحسين المسارات' : 'Route Optimizer', icon: Route },
           { id: 'hierarchy', label: isAr ? 'متعدد الطوابق والكاميرات' : 'Multi-Storey & Cameras', icon: Layers },
           { id: 'ai', label: isAr ? 'توصيات الذكاء الاصطناعي' : 'AI Recommendations', icon: Sparkles },
           { id: 'config', label: isAr ? 'السياسات والإعدادات' : 'Policy & Config', icon: Sliders },
@@ -330,23 +330,46 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+                <label className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 space-y-1 font-bold sm:col-span-2">
+                  <span className="text-[10.5px] text-[#0054A6] dark:text-sky-300">
+                    {isAr ? "منطقة المواقف المستهدفة (اختر منطقة واحدة)" : "Target Parking Area (Select One)"}
+                  </span>
+                  <select
+                    value={topAreaId || ((data?.areas || [])[0]?.id ?? "ALL")}
+                    onChange={(e) => {
+                      const aid = e.target.value;
+                      setTopAreaId(aid);
+                      if (aid === "ALL") {
+                        setCoverageScope("all");
+                        setSelectedAreaFilter("ALL");
+                      } else {
+                        setCoverageScope("specific");
+                        setSelectedAreaFilter(aid);
+                        const matching = (data?.zones || []).filter((z: any) => (z.areaId || "PA-01") === aid);
+                        if (matching.length > 0) setTargetZoneIds(matching.map((z: any) => z.zoneId || z.id));
+                      }
+                    }}
+                    className="w-full h-8 px-2.5 rounded-lg border border-sky-300/70 bg-white dark:bg-slate-900 font-bold text-xs text-slate-900 dark:text-white"
+                  >
+                    {(data?.areas || []).map((a: any) => (
+                      <option key={a.id} value={a.id}>{a.id} — {a.name}</option>
+                    ))}
+                    <option value="ALL">{isAr ? "جميع المناطق (اختياري)" : "All Parking Areas (Optional)"}</option>
+                  </select>
+                </label>
                 <label className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 space-y-1 font-bold">
-                  <span className="text-[10.5px] text-slate-500">{isAr ? 'أيام الإجازة / أسبوع' : 'Days Off / Week'}</span>
+                  <span className="text-[10.5px] text-slate-500">{isAr ? "أيام الإجازة / أسبوع" : "Days Off / Week"}</span>
                   <input type="number" min={0} max={3} value={daysOffPerWeek} onChange={(e) => setDaysOffPerWeek(Number(e.target.value))} className="w-full h-8 px-2.5 rounded-lg border bg-white dark:bg-slate-900 font-mono font-black" />
                 </label>
                 <label className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 space-y-1 font-bold">
-                  <span className="text-[10.5px] text-slate-500">{isAr ? 'دورة المسح (دقائق)' : 'Sweep Every (min)'}</span>
+                  <span className="text-[10.5px] text-slate-500">{isAr ? "دورة المسح (دقائق)" : "Sweep Every (min)"}</span>
                   <input type="number" min={10} max={60} step={5} value={sweepIntervalMin} onChange={(e) => setSweepIntervalMin(Number(e.target.value))} className="w-full h-8 px-2.5 rounded-lg border bg-white dark:bg-slate-900 font-mono font-black" />
                 </label>
                 <label className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 space-y-1 font-bold">
-                  <span className="text-[10.5px] text-slate-500">{isAr ? 'زمن فحص الموقف (د)' : 'Survey Time/Bay (m)'}</span>
+                  <span className="text-[10.5px] text-slate-500">{isAr ? "زمن فحص الموقف (د)" : "Survey Time/Bay (m)"}</span>
                   <input type="number" min={0.5} max={5} step={0.5} value={surveyMinPerBay} onChange={(e) => setSurveyMinPerBay(Number(e.target.value))} className="w-full h-8 px-2.5 rounded-lg border bg-white dark:bg-slate-900 font-mono font-black" />
                 </label>
-                <div className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/30 flex flex-col justify-center">
-                  <span className="text-[10.5px] font-bold text-[#0054A6]">{isAr ? 'نظام الورديات' : 'Shift Model'}</span>
-                  <span className="text-sm font-black font-mono text-[#0F2942] dark:text-white">3 × 8h / Day</span>
-                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
@@ -481,6 +504,14 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                 <button
                   type="button"
                   onClick={async () => {
+                    const effectiveArea = topAreaId || ((data?.areas || [])[0]?.id ?? 'ALL');
+                    const effectiveScope = effectiveArea === 'ALL' ? 'all' : 'specific';
+                    const effectiveZones =
+                      effectiveScope === 'specific'
+                        ? (data?.zones || [])
+                            .filter((z: any) => (z.areaId || 'PA-01') === effectiveArea)
+                            .map((z: any) => z.zoneId || z.id)
+                        : undefined;
                     const r = await authFetch('/api/hub/coverage/schedules/generate', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
@@ -489,46 +520,48 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                         daysOffPerWeek,
                         sweepIntervalMinutes: sweepIntervalMin,
                         surveyMinutesPerBay: surveyMinPerBay,
-                        autoAlertTasks: true,
+                        autoAlertTasks: false,
                         assetTypes: enabledAssets,
-                        coverageScope,
-                        targetZoneIds: coverageScope === 'specific' ? targetZoneIds : undefined,
+                        coverageScope: effectiveScope,
+                        targetZoneIds: effectiveScope === 'specific' && targetZoneIds.length > 0 ? targetZoneIds : effectiveZones,
                       }),
                     });
                     const j = await r.json();
                     if (j.ok) {
-                      await authFetch('/api/hub/coverage/routes/optimize', { method: 'POST' });
                       notify(
                         isAr
-                          ? `تم إنشاء ${j.count} وردية وتوزيع المهام وتنبيهات المسح على (${enabledAssets.join(' · ')})!`
-                          : `Generated ${j.count} shifts, optimized routes & dispatched slot-scan reminders to (${enabledAssets.join(', ')})!`
+                          ? `تم إنشاء خطة مبدئية (${j.count} وردية) — راجعها ثم اضغط اعتماد لإرسال المهام للمفتشين!`
+                          : `Draft plan ready (${j.count} shifts). Review & click Approve to send tasks to inspectors!`
                       );
                       loadOverview();
                     }
                   }}
                   className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#0F2942] via-[#0054A6] to-[#0284C7] text-white text-xs font-black shadow-md shadow-[#0054A6]/25 inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إنشاء الخطة + التوزيع التلقائي وإرسال التنبيهات' : 'Generate & Auto-Assign Plan + Send Alerts'}</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إنشاء الخطة التلقائية (مراجعة قبل الإرسال)' : 'Generate Auto-Plan (Draft)'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const r = await authFetch('/api/hub/coverage/schedules/approve-all', { method: 'POST' });
-                    const j = await r.json().catch(() => ({ ok: true }));
-                    loadOverview();
-                    setApprovePopup({
-                      title: isAr ? 'تم اعتماد وجدولة جميع المهام بنجاح' : 'All Patrol Tasks Assigned & Scheduled',
-                      message: isAr
-                        ? 'تم إسناد المهام المجدولة إلى جميع الأصول النشطة (المفتشين، الدوريات الذكية والروبوتات) وإرسال تنبيهات بدء المسح بنجاح.'
-                        : 'All shifts and patrol tasks have been approved, assigned to active assets (Inspectors, Patrol Vehicles & Robots), and scheduled with live alerts.',
-                      count: j.count || (data?.schedules || []).length,
-                    });
-                  }}
-                  className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                >
-                  {isAr ? 'اعتماد الكل' : 'Approve All'}
-                </button>
+                {(data?.schedules || []).some((s: any) => s.status !== 'approved') && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const r = await authFetch('/api/hub/coverage/schedules/approve-all', { method: 'POST' });
+                      const j = await r.json().catch(() => ({ ok: true }));
+                      loadOverview();
+                      setApprovePopup({
+                        title: isAr ? 'تم اعتماد الخطة وإرسال المهام للمفتشين' : 'Plan Approved & Tasks Sent to Inspectors',
+                        message: isAr
+                          ? `تم اعتماد جميع الورديات وإسناد المهام إلى جميع الأصول النشطة وإرسال ${j.dispatchedCount ?? 0} مهمة مباشرة إلى بوابة المفتشين.`
+                          : `All shifts approved, assigned to active assets (Inspectors, Patrols & Robots), and ${j.dispatchedCount ?? 0} live patrol task(s) dispatched to inspectors.`,
+                        count: j.count || (data?.schedules || []).length,
+                      });
+                    }}
+                    className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'اعتماد الخطة وإرسال للمفتشين' : 'Approve Plan & Send to Inspectors'}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -538,7 +571,18 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
               const uniqueDates = Array.from(new Set(allSchedules.map((s) => s.date))).sort();
               const activeDate = selectedRosterDate && uniqueDates.includes(selectedRosterDate) ? selectedRosterDate : (uniqueDates[0] || '');
               const dayRows = allSchedules.filter((s) => s.date === activeDate);
-              const sectorIds = Array.from(new Set(dayRows.map((s) => s.sectorZoneId)));
+              const activeTopArea = topAreaId || ((data?.areas || [])[0]?.id ?? 'ALL');
+              const allowedZoneIds =
+                activeTopArea === 'ALL'
+                  ? null
+                  : new Set(
+                      (data?.zones || [])
+                        .filter((z: any) => (z.areaId || 'PA-01') === activeTopArea)
+                        .map((z: any) => z.zoneId || z.id)
+                    );
+              const sectorIds = Array.from(new Set(dayRows.map((s) => s.sectorZoneId))).filter(
+                (sid) => !allowedZoneIds || allowedZoneIds.has(sid)
+              );
               const shiftCols: Array<{ key: string; label: string; time: string; icon: string; tone: string }> = [
                 { key: 'Morning (06–14)', label: isAr ? 'الصباحية' : 'Morning', time: '06:00–14:00', icon: '☀️', tone: 'bg-sky-50/70 dark:bg-sky-950/20 text-sky-900 dark:text-sky-200' },
                 { key: 'Peak (14–22)', label: isAr ? 'الذروة' : 'Peak', time: '14:00–22:00', icon: '🔥', tone: 'bg-amber-50/80 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200' },
@@ -769,7 +813,23 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                             </label>
                           </div>
 
-                          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const r = await authFetch(`/api/hub/coverage/schedules/${encodeURIComponent(selectedShiftCell.id)}`, { method: "DELETE" });
+                                const j = await r.json().catch(() => ({ ok: false }));
+                                if (j.ok) {
+                                  setSelectedShiftCell(null);
+                                  notify(isAr ? "تم إلغاء الوردية وحذف التكليف" : "Shift cancelled & removed");
+                                  loadOverview();
+                                }
+                              }}
+                              className="h-10 px-3.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-extrabold cursor-pointer"
+                            >
+                              {isAr ? "إلغاء الوردية" : "Cancel Shift"}
+                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() => setSelectedShiftCell(null)}
@@ -834,6 +894,7 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>{isAr ? 'حفظ واعتماد' : 'Save & Approve'}</span>
                             </button>
+                            </div>
                           </div>
                         </div>
                       </div>

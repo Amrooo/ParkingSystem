@@ -356,19 +356,35 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   const [taskChoiceTarget, setTaskChoiceTarget] = useState<OpsIncident | null>(null);
   const [patrolWizardTask, setPatrolWizardTask] = useState<OpsIncident | null>(null);
   const [patrolWizardIdx, setPatrolWizardIdx] = useState<number>(0);
-  const [patrolScannedByTask, setPatrolScannedByTask] = useState<Record<string, string[]>>(() => {
+  const [patrolScannedByTask, setPatrolScannedByTask] = useState<
+    Record<string, Record<string, { status: 'empty' | 'occupied'; at: string }>>
+  >(() => {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem('saaed_patrol_scanned_v1') : null;
-      return raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      const out: Record<string, Record<string, { status: 'empty' | 'occupied'; at: string }>> = {};
+      for (const [tid, val] of Object.entries(parsed || {})) {
+        if (Array.isArray(val)) {
+          out[tid] = Object.fromEntries(val.map((c) => [String(c), { status: 'empty' as const, at: new Date().toISOString() }]));
+        } else if (val && typeof val === 'object') {
+          out[tid] = val as Record<string, { status: 'empty' | 'occupied'; at: string }>;
+        }
+      }
+      return out;
     } catch {
       return {};
     }
   });
-  const markPatrolSlotScanned = useCallback((taskId: string, slotCode: string) => {
+  const [wizardIsEmpty, setWizardIsEmpty] = useState<boolean>(true);
+  const [wizardStatusPickerOpen, setWizardStatusPickerOpen] = useState<boolean>(false);
+  const markPatrolSlotScanned = useCallback((taskId: string, slotCode: string, status: 'empty' | 'occupied') => {
     setPatrolScannedByTask((prev) => {
-      const existing = prev[taskId] || [];
-      if (existing.includes(slotCode)) return prev;
-      const next = { ...prev, [taskId]: [...existing, slotCode] };
+      const taskMap = prev[taskId] || {};
+      const next = {
+        ...prev,
+        [taskId]: { ...taskMap, [slotCode]: { status, at: new Date().toISOString() } },
+      };
       try {
         window.localStorage.setItem('saaed_patrol_scanned_v1', JSON.stringify(next));
       } catch {}
@@ -2534,7 +2550,13 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                           const metaText = `${task.type || ''} ${task.taskActionType || ''} ${task.title || ''} ${task.description || ''}`;
                           const isAssetTask = /registered asset|inspect asset|kiosk|camera_sensor|camera_fault|camera sensor|solar|meter|barrier|signage|charger|operational\s*\/\s*damaged/i.test(metaText);
                           const isObstructionTask = !isAssetTask && /obstruction|clear obstruction|block/i.test(metaText);
-                          const isPatrolTask = !isAssetTask && !isObstructionTask && /site_patrol|patrol_sweep/i.test(metaText) && !task.plate;
+                          const isPatrolTask =
+                            !isAssetTask &&
+                            !isObstructionTask &&
+                            /site_patrol|patrol_sweep|patrol\s*&\s*slot\s*scan|slot\s*scan\s*reminder|AUTO-I-|PATROL-APPR-|PATROL-OVR-/i.test(
+                              `${metaText} ${task.id || ''}`
+                            ) &&
+                            !task.plate;
                           const isGraceReinspect = !isAssetTask && !isObstructionTask && /grace|re-inspect/i.test(`${task.title || ''} ${task.id || ''}`);
                           const isVehicleTask =
                             !isAssetTask &&
@@ -2548,7 +2570,11 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                               ? pickLang(lang, { en: 'Clear Obstruction', ar: 'إزالة العائق' })
                               : isPatrolTask
                                 ? pickLang(lang, { en: 'Start Patrol Sweep', ar: 'بدء جولة التفتيش' })
-                                : isGraceReinspect
+                                : isPatrolTask
+                                  ? task.stage === 'arrived'
+                                    ? pickLang(lang, { en: 'Start Patrol Slot Scan', ar: 'بدء مسح مواقف الدورية' })
+                                    : pickLang(lang, { en: 'Arrive to Start Scan', ar: 'اضغط وصول لبدء المسح' })
+                                  : isGraceReinspect
                                   ? pickLang(lang, { en: 'Inspect Vehicle / Grace', ar: 'فحص المركبة / المهلة' })
                                   : isVehicleTask
                                     ? pickLang(lang, { en: 'Inspect Vehicle', ar: 'فحص المركبة' })
@@ -2570,6 +2596,24 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                   if (isVehicleTask) {
                                     handleJumpToInspectTask(task);
                                   } else if (isPatrolTask) {
+                                    if (task.stage !== 'arrived') {
+                                      showToast(
+                                        'err',
+                                        pickLang(lang, {
+                                          en: 'Please tap Accept → En Route → Arrived at location before starting slot scanning.',
+                                          ar: 'يرجى الضغط على قبول ← انطلاق ← وصول للموقع قبل بدء مسح المواقف.',
+                                        })
+                                      );
+                                      return;
+                                    }
+                                    const targetZone = zones.find((z) => z.id === task.zoneId);
+                                    if (targetZone && targetZone.areaId) {
+                                      setSelectedAreaId(targetZone.areaId);
+                                    }
+                                    if (targetZone) {
+                                      setCheckZoneId(targetZone.id);
+                                    }
+                                    setWizardStatusPickerOpen(false);
                                     setPatrolWizardTask(task);
                                     setPatrolWizardIdx(0);
                                   } else {
@@ -5554,12 +5598,16 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           zoneSlots.length > 0
             ? zoneSlots
             : [{ id: patrolWizardTask.spaceId || patrolWizardTask.zoneId, code: patrolWizardTask.spaceId || 'BAY-01', type: 'Standard', status: 'free' }];
-        const scannedCodes = patrolScannedByTask[patrolWizardTask.id] || [];
-        const uniqueScanned = slotsList.filter((s) => scannedCodes.includes(s.code)).length;
+        const taskScanMap = patrolScannedByTask[patrolWizardTask.id] || {};
+        const scannedEntries = slotsList.map((s) => taskScanMap[s.code]).filter(Boolean);
+        const uniqueScanned = scannedEntries.length;
+        const emptyCount = scannedEntries.filter((e) => e.status === 'empty').length;
+        const occupiedCount = scannedEntries.filter((e) => e.status === 'occupied').length;
         const pct = Math.min(100, Math.round((uniqueScanned / Math.max(1, slotsList.length)) * 100));
         const safeIdx = Math.min(Math.max(0, patrolWizardIdx), slotsList.length - 1);
         const currentSlot = slotsList[safeIdx];
-        const isCurrentDone = scannedCodes.includes(currentSlot.code);
+        const currentScan = taskScanMap[currentSlot.code];
+        const isCurrentDone = Boolean(currentScan);
 
         return (
           <div
@@ -5579,7 +5627,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     {patrolWizardTask.zoneName || patrolWizardTask.zoneId}
                   </div>
                   <div className="text-[11px] font-mono text-sky-100 mt-0.5">
-                    {uniqueScanned} / {slotsList.length} {pickLang(lang, { en: 'slots scanned', ar: 'موقف ممسوح' })} · {pct}%
+                    {uniqueScanned}/{slotsList.length} ({pct}%) · {emptyCount} {pickLang(lang, { en: 'empty', ar: 'فارغ' })} · {occupiedCount} {pickLang(lang, { en: 'occupied', ar: 'مشغول' })}
                   </div>
                 </div>
                 <button
@@ -5601,75 +5649,134 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     />
                   </div>
                   <div className="flex justify-between text-[10.5px] font-bold text-slate-500">
-                    <span>{pickLang(lang, { en: `Step ${safeIdx + 1} of ${slotsList.length}`, ar: `موقف ${safeIdx + 1} من ${slotsList.length}` })}</span>
+                    <span>{pickLang(lang, { en: `Slot ${safeIdx + 1} of ${slotsList.length}`, ar: `موقف ${safeIdx + 1} من ${slotsList.length}` })}</span>
                     <span className="text-emerald-600 font-mono">{pct}%</span>
                   </div>
                 </div>
 
-                {/* Current Slot Card */}
-                <div className={`p-4 rounded-2xl border text-center space-y-1.5 ${isCurrentDone ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700' : 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800'}`}>
+                {/* Current Slot Card with Dashed Border when Scanned */}
+                <div
+                  className={`p-4 rounded-2xl text-center space-y-2 transition-all ${
+                    currentScan?.status === 'empty'
+                      ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-2 border-dashed border-emerald-500'
+                      : currentScan?.status === 'occupied'
+                        ? 'bg-sky-50/75 dark:bg-sky-950/30 border-2 border-dashed border-[#0054A6]'
+                        : 'bg-slate-50/80 dark:bg-slate-800/60 border-2 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
                   <div className="text-[10.5px] font-extrabold uppercase text-slate-500">
                     {currentSlot.type} · {currentSlot.status}
                   </div>
                   <div className="text-3xl font-black font-mono text-[#0F2942] dark:text-white tracking-tight">
                     {currentSlot.code}
                   </div>
-                  <div className={`text-[11px] font-extrabold ${isCurrentDone ? 'text-emerald-600' : 'text-[#0054A6]'}`}>
-                    {isCurrentDone
-                      ? pickLang(lang, { en: '✓ Surveyed (no duplicate count)', ar: '✓ تم مسح هذا الموقف' })
-                      : pickLang(lang, { en: 'Ready to scan or mark clear', ar: 'جاهز للفحص أو التأكيد' })}
+                  <div
+                    className={`text-[11px] font-extrabold ${
+                      currentScan?.status === 'empty'
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : currentScan?.status === 'occupied'
+                          ? 'text-[#0054A6] dark:text-sky-300'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {currentScan?.status === 'empty'
+                      ? pickLang(lang, { en: '✓ Scanned — Marked Empty (No Photo Needed)', ar: '✓ تم المسح — مؤشر كموقف فارغ' })
+                      : currentScan?.status === 'occupied'
+                        ? pickLang(lang, { en: '✓ Scanned — Occupied (Photo / Plate Inspection)', ar: '✓ تم المسح — مشغول (فحص لوحة وصورة)' })
+                        : pickLang(lang, { en: 'Confirm if empty or scan occupied vehicle', ar: 'حدد إذا كان فارغاً أو افحص المركبة' })}
                   </div>
+
+                  {/* Empty Slot Checkbox */}
+                  <label className="mt-1 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-800 dark:text-slate-100 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={wizardIsEmpty}
+                      onChange={(e) => setWizardIsEmpty(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600 rounded cursor-pointer"
+                    />
+                    <span>{pickLang(lang, { en: 'Slot is empty (no vehicle)', ar: 'الموقف فارغ (لا توجد مركبة)' })}</span>
+                  </label>
                 </div>
 
-                {/* Clickable Slot Pills Strip */}
+                {/* Clickable Slot Pills Strip — Dashed Border on Every Scanned Slot */}
                 <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                   {slotsList.map((sl, idx) => {
-                    const done = scannedCodes.includes(sl.code);
+                    const scanRec = taskScanMap[sl.code];
                     const isCur = idx === safeIdx;
                     return (
                       <button
                         key={sl.id}
                         type="button"
-                        onClick={() => setPatrolWizardIdx(idx)}
-                        className={`px-2 py-1 rounded-lg font-mono text-[10px] font-extrabold cursor-pointer transition-colors ${
-                          isCur
-                            ? 'bg-[#0054A6] text-white ring-2 ring-[#0054A6]/30'
-                            : done
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
+                        onClick={() => {
+                          setPatrolWizardIdx(idx);
+                          setWizardIsEmpty(scanRec ? scanRec.status === 'empty' : sl.status === 'free');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-extrabold cursor-pointer transition-all ${
+                          scanRec?.status === 'empty'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-2 border-dashed border-emerald-500'
+                            : scanRec?.status === 'occupied'
+                              ? 'bg-sky-50 text-[#0054A6] dark:bg-sky-950/60 dark:text-sky-300 border-2 border-dashed border-[#0054A6]'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-transparent'
+                        } ${isCur ? 'ring-2 ring-[#0054A6] scale-[1.04]' : ''}`}
                       >
-                        {done ? '✓ ' : ''}{sl.code}
+                        {scanRec ? '✓ ' : ''}{sl.code}
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Primary Actions */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markPatrolSlotScanned(patrolWizardTask.id, currentSlot.code);
-                      if (safeIdx < slotsList.length - 1) setPatrolWizardIdx(safeIdx + 1);
-                    }}
-                    className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
-                  >
-                    {pickLang(lang, { en: '✓ Mark Empty / Clear', ar: '✓ تأكيد الموقف فارغ / ملتزم' })}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markPatrolSlotScanned(patrolWizardTask.id, currentSlot.code);
-                      setCheckZoneId(patrolWizardTask.zoneId);
-                      setCheckSpaceId(currentSlot.code);
-                      setPatrolWizardTask(null);
-                      setTab('check');
-                    }}
-                    className="h-11 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold cursor-pointer"
-                  >
-                    {pickLang(lang, { en: 'Scan Vehicle Plate', ar: 'فحص لوحة المركبة' })}
-                  </button>
+                {/* Primary Smart Action — Green "Mark Scanned" opens Empty vs Occupied popup choice */}
+                <div className="grid grid-cols-1 gap-2">
+                  {wizardStatusPickerOpen ? (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
+                      <div className="text-center text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        {pickLang(lang, {
+                          en: `Slot ${currentSlot.code} — Empty or Occupied?`,
+                          ar: `الموقف ${currentSlot.code} — هل هو فارغ أم مشغول؟`,
+                        })}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markPatrolSlotScanned(patrolWizardTask.id, currentSlot.code, 'empty');
+                            setWizardStatusPickerOpen(false);
+                            if (safeIdx < slotsList.length - 1) {
+                              const nextSl = slotsList[safeIdx + 1];
+                              setPatrolWizardIdx(safeIdx + 1);
+                              setWizardIsEmpty(taskScanMap[nextSl.code] ? taskScanMap[nextSl.code].status === 'empty' : nextSl.status === 'free');
+                            }
+                          }}
+                          className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          {pickLang(lang, { en: '🟢 Empty Slot', ar: '🟢 موقف فارغ' })}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markPatrolSlotScanned(patrolWizardTask.id, currentSlot.code, 'occupied');
+                            setWizardStatusPickerOpen(false);
+                            setCheckZoneId(patrolWizardTask.zoneId);
+                            setCheckSpaceId(currentSlot.code);
+                            setPatrolWizardTask(null);
+                            setTab('check');
+                          }}
+                          className="h-11 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>{pickLang(lang, { en: 'Occupied (Photo)', ar: 'مشغول (صورة)' })}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setWizardStatusPickerOpen(true)}
+                      className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                    >
+                      {pickLang(lang, { en: '✓ Mark Scanned (Choose Empty / Occupied)', ar: '✓ تسجيل المسح (اختر فارغ / مشغول)' })}
+                    </button>
+                  )}
                 </div>
 
                 {/* Prev / Next Navigation */}
@@ -5687,7 +5794,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       type="button"
                       onClick={() => {
                         setPatrolWizardTask(null);
-                        showToast('ok', pickLang(lang, { en: `Patrol 100% complete (${slotsList.length}/${slotsList.length} slots)!`, ar: `تم إكمال مسح الدورية 100% (${slotsList.length}/${slotsList.length})!` }));
+                        showToast('ok', pickLang(lang, { en: `Patrol 100% complete (${emptyCount} empty, ${occupiedCount} occupied)!`, ar: `تم إكمال مسح الدورية 100% (${emptyCount} فارغ، ${occupiedCount} مشغول)!` }));
                       }}
                       className="h-9 px-4 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer"
                     >

@@ -838,6 +838,13 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
     res.json({
       ok: true,
       ...snap,
+      zones: deps.zones.map((z) => ({
+        zoneId: z.id,
+        zoneCode: z.code || z.id,
+        zoneName: z.name,
+        areaId: z.areaId || 'PA-01',
+        areaName: z.areaName || z.name,
+      })),
       config: store.config,
       schedules: store.schedules.slice(0, 84),
       routes: store.routes,
@@ -908,6 +915,18 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
     res.json({ ok: true, schedule: sch });
   });
 
+  // Cancel / remove a scheduled shift assignment
+  app.delete('/api/hub/coverage/schedules/:id', deps.requireRoles('admin', 'ops'), (req, res) => {
+    const idx = store.schedules.findIndex((s) => s.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ ok: false, error: 'Schedule shift not found' });
+    const [removed] = store.schedules.splice(idx, 1);
+    store.correctiveTasks = store.correctiveTasks.filter(
+      (t) => !(t.zoneId === removed.sectorZoneId && t.id.startsWith('AUTO-'))
+    );
+    saveStore(store);
+    res.json({ ok: true, removedId: removed.id });
+  });
+
   app.post('/api/hub/coverage/schedules/generate', deps.requireRoles('admin', 'ops'), (req, res) => {
     const horizon = (req.body?.horizon === 'weekly' || req.body?.horizon === 'monthly' ? req.body.horizon : 'weekly') as
       | 'daily'
@@ -933,9 +952,33 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
   });
 
   app.post('/api/hub/coverage/schedules/approve-all', deps.requireRoles('admin', 'ops'), (_req, res) => {
-    store.schedules = store.schedules.map((s) => ({ ...s, status: 'approved' }));
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    let dispatchedCount = 0;
+    store.schedules = store.schedules.map((s) => {
+      if (s.date === todayYmd && s.assignedInspectorNames?.[0]) {
+        const targetInsp = deps.fieldInspectors.find((i) => i.name === s.assignedInspectorNames[0]);
+        if (targetInsp) {
+          const zoneSpaces = deps.spaces.filter((sp) => sp.zoneId === s.sectorZoneId);
+          const slotCodes = zoneSpaces.map((sp) => sp.code || sp.id).slice(0, 30);
+          const z = deps.zones.find((zn) => zn.id === s.sectorZoneId);
+          deps.onDispatchInspectorTask?.({
+            taskId: `PATROL-APPR-${s.id}-${Date.now().toString().slice(-4)}`,
+            inspectorId: targetInsp.id,
+            inspectorName: targetInsp.name,
+            zoneId: s.sectorZoneId,
+            shiftLabel: s.shift,
+            targetSlots: slotCodes,
+            sweepIntervalMinutes: store.config.cycleMinutes || 15,
+            priority: s.riskLevel === 'critical' ? 'critical' : 'high',
+            reminderMessage: `Approved Patrol Assigned (${s.shift}) in ${z?.code || s.sectorZoneId} (${slotCodes.length} slots): ${slotCodes.slice(0, 6).join(', ')}${slotCodes.length > 6 ? ` (+${slotCodes.length - 6})` : ''}`,
+          });
+          dispatchedCount++;
+        }
+      }
+      return { ...s, status: 'approved' as const };
+    });
     saveStore(store);
-    res.json({ ok: true, count: store.schedules.length });
+    res.json({ ok: true, count: store.schedules.length, dispatchedCount });
   });
 
   app.post('/api/hub/coverage/routes/optimize', deps.requireRoles('admin', 'ops'), (_req, res) => {
