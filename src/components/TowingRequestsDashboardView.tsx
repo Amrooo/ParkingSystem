@@ -237,7 +237,7 @@ export function TowingRequestsDashboardView({
         <div className="flex items-center gap-3">
           <Icon3DTowingTruck className="w-10 h-10 shrink-0 drop-shadow-sm" />
           <h2 className="text-base sm:text-lg font-extrabold text-[#0F2942] dark:text-white">
-            {pickLang(lang, { en: 'Towing Requests', ar: 'طلبات السحب والونش' })}
+            {pickLang(lang, { en: 'Towing Requests', ar: 'طلبات القطر والونش' })}
           </h2>
         </div>
         <div className="flex items-center gap-2">
@@ -255,7 +255,7 @@ export function TowingRequestsDashboardView({
             className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-[#0054A6] to-[#0284C7] hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>{pickLang(lang, { en: 'New Ops Towing Request', ar: 'طلب سحب جديد (عمليات)' })}</span>
+            <span>{pickLang(lang, { en: 'New Ops Towing Request', ar: 'طلب قطر جديد (عمليات)' })}</span>
           </button>
         </div>
       </div>
@@ -288,7 +288,7 @@ export function TowingRequestsDashboardView({
           className="bg-white dark:bg-slate-900 rounded-2xl p-4 border-2 border-[#0054A6]/30 shadow-sm space-y-3"
         >
           <div className="text-xs font-extrabold text-[#0054A6] dark:text-sky-400">
-            {pickLang(lang, { en: 'Create Operations Support / Towing Request', ar: 'إنشاء طلب سحب / دعم من غرفة العمليات' })}
+            {pickLang(lang, { en: 'Create Operations Support / Towing Request', ar: 'إنشاء طلب قطر / دعم من غرفة العمليات' })}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
             <input
@@ -304,7 +304,7 @@ export function TowingRequestsDashboardView({
               onChange={(e) => setOpsService(e.target.value as any)}
               className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
             >
-              <option value="towing">{isAr ? 'سحب وونش مركبات' : 'Flatbed Towing'}</option>
+              <option value="towing">{isAr ? 'قطر وونش مركبات' : 'Flatbed Towing'}</option>
               <option value="battery">{isAr ? 'شحن البطارية' : 'Battery Jump-Start'}</option>
               <option value="tire">{isAr ? 'تبديل إطار' : 'Flat Tire Change'}</option>
               <option value="fuel">{isAr ? 'تزويد وقود' : 'Emergency Fuel'}</option>
@@ -327,7 +327,7 @@ export function TowingRequestsDashboardView({
               onChange={(e) => setOpsDropoff(e.target.value)}
               className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
             >
-              <option value="">{isAr ? 'إلى: وجهة السحب / منطقة مواقف' : 'To: Drop-off Area / Impound Yard'}</option>
+              <option value="">{isAr ? 'إلى: وجهة القطر / منطقة مواقف' : 'To: Drop-off Area / Impound Yard'}</option>
               {zones.map((z) => {
                 const label = `${z.code || z.id} — ${z.name}`;
                 return <option key={`to-${z.id}`} value={label}>{label}</option>;
@@ -405,7 +405,7 @@ export function TowingRequestsDashboardView({
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-12 border border-slate-200/80 dark:border-slate-800 text-center space-y-2 text-slate-500">
           <Icon3DTowingTruck className="w-14 h-14 mx-auto opacity-60" />
           <div className="text-sm font-extrabold text-slate-700 dark:text-slate-300">
-            {pickLang(lang, { en: 'No towing requests match this filter.', ar: 'لا توجد طلبات سحب مطابقة لهذا التصنيف.' })}
+            {pickLang(lang, { en: 'No towing requests match this filter.', ar: 'لا توجد طلبات قطر مطابقة لهذا التصنيف.' })}
           </div>
         </div>
       ) : (

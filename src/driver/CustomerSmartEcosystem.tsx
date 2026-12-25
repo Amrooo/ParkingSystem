@@ -136,7 +136,7 @@ export function CustomerSmartDock({
           ? `في الطريق · ${activeRoadside.etaMin} د`
           : `ETA ${activeRoadside.etaMin} min`
         : isAr
-          ? 'سحب وبطارية'
+          ? 'قطر وبطارية'
           : 'Tow & battery',
       icon: Icon3DRoadsideTow,
       highlight: activeRoadside ? 'live' : undefined,
@@ -451,7 +451,7 @@ export function CustomerEcosystemSheets({
                 <h3 className="text-[15px] font-extrabold tracking-tight truncate">
                   {openSheet === 'family' && (isAr ? 'عائلتي ونطاق الأمان الذكي' : 'My Family & Safety Zone')}
                   {openSheet === 'save_car' && (isAr ? 'حفظ موقع المركبة والعودة إليها' : 'Save & Find My Car')}
-                  {openSheet === 'roadside' && (isAr ? 'المساعدة على الطريق والسحب' : 'Vehicle Assistance & Towing')}
+                  {openSheet === 'roadside' && (isAr ? 'المساعدة على الطريق والقطر' : 'Vehicle Assistance & Towing')}
                   {openSheet === 'permits' && (isAr ? 'بوابة التصاريح الرقمية الذكية' : 'Smart Digital Permits')}
                   {openSheet === 'cases' && (isAr ? 'مركز خدمة المتعاملين والبلاغات' : 'Customer Care & Case Center')}
                 </h3>

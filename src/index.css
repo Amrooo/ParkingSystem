@@ -153,10 +153,11 @@
   display: none !important;
 }
 
-/* Global Arabic RTL typography & automatic directional arrow mirroring */
+/* Global Arabic RTL typography, alignment & automatic directional arrow mirroring */
 [dir="rtl"] {
   letter-spacing: 0 !important;
   text-rendering: optimizeLegibility;
+  text-align: start;
 }
 
 [dir="rtl"] h1,
@@ -167,12 +168,25 @@
   line-height: 1.45;
 }
 
-[dir="rtl"] svg.lucide-chevron-right,
-[dir="rtl"] svg.lucide-chevron-left,
-[dir="rtl"] svg.lucide-arrow-right,
-[dir="rtl"] svg.lucide-arrow-left,
-[dir="rtl"] svg.lucide-move-right,
-[dir="rtl"] svg.lucide-move-left {
+[dir="rtl"] input:not([type="number"]):not([dir="ltr"]),
+[dir="rtl"] textarea:not([dir="ltr"]),
+[dir="rtl"] select {
+  text-align: start;
+}
+
+/* Only auto-mirror directional Lucide icons that do NOT already specify a Tailwind rtl: flip/rotate class (prevents double-flip!) */
+[dir="rtl"] svg.lucide-chevron-right:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-chevron-left:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-chevrons-right:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-chevrons-left:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-arrow-right:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-arrow-left:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-move-right:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-move-left:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-arrow-up-right:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-external-link:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-corner-down-right:not([class*="rtl:rotate"]):not([class*="rtl:scale"]),
+[dir="rtl"] svg.lucide-log-out:not([class*="rtl:rotate"]):not([class*="rtl:scale"]) {
   transform: scaleX(-1);
 }
 

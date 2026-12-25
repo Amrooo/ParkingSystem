@@ -91,7 +91,7 @@ const BASE_USERS: AuthSessionUser[] = [
     fullNameAr: 'منصور السويدي',
     role: 'towing_manager',
     roleTitle: 'Towing Manager',
-    roleTitleAr: 'مدير عمليات السحب والونش',
+    roleTitleAr: 'مدير عمليات القطر والونش',
     department: 'SAAED Roadside & Towing Recovery',
     defaultRoute: '/towing',
   },
@@ -215,11 +215,12 @@ export function verifyWorkspacePassword(
 
   const user = findAuthUserByEmail(email);
   const envPwd = (process.env.SAAED_AUTH_PASSWORD || '').trim();
-  const towingPwd = (process.env.SAAED_TOWING_PASSWORD || 'Towing@2026').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  const towingPwd = (process.env.SAAED_TOWING_PASSWORD || (isProd ? '' : 'Towing@2026')).trim();
   const pwd = String(password || '');
 
   let validPassword = false;
-  if (user?.role === 'towing_manager' && safeEqualStrings(pwd, towingPwd)) {
+  if (user?.role === 'towing_manager' && towingPwd.length > 0 && safeEqualStrings(pwd, towingPwd)) {
     validPassword = true;
   } else if (envPwd.length > 0) {
     validPassword = safeEqualStrings(pwd, envPwd);

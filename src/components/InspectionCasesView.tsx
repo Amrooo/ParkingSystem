@@ -1096,7 +1096,7 @@ export function InspectionCasesView({
                 selectedCase.stage !== 'rejected' && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold uppercase">
                     <AlertTriangle className="w-3 h-3" />
-                    <span>{isAr ? 'فوري / سحب مركبة' : 'Immediate · Towing Eligible'}</span>
+                    <span>{isAr ? 'فوري / قطر مركبة' : 'Immediate · Towing Eligible'}</span>
                   </span>
                 )}
               {((selectedCase.initialObservation?.confidence ?? 1) < 0.9 || selectedCase.confidenceGateReview) && (

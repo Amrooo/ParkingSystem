@@ -48,7 +48,7 @@ const DEFAULT_FEES: Record<TowingServiceKey, number> = {
 };
 
 const SERVICE_LIST: Array<{ key: TowingServiceKey; en: string; ar: string }> = [
-  { key: 'towing', en: 'Flatbed Towing', ar: 'سحب وونش مركبات' },
+  { key: 'towing', en: 'Flatbed Towing', ar: 'قطر وونش مركبات' },
   { key: 'battery', en: 'Battery Jump', ar: 'شحن البطارية' },
   { key: 'tire', en: 'Flat Tire', ar: 'تبديل إطار' },
   { key: 'fuel', en: 'Emergency Fuel', ar: 'تزويد وقود' },
@@ -386,7 +386,7 @@ export function TowingRequestStepper({
                 </div>
                 <div>
                   <label className="block text-[10px] font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-400 mb-0.5">
-                    {isAr ? 'إلى (وجهة السحب / التسليم)' : 'To — Drop-off Destination'}
+                    {isAr ? 'إلى (وجهة القطر / التسليم)' : 'To — Drop-off Destination'}
                   </label>
                   <input
                     type="text"
@@ -636,7 +636,7 @@ export function TowingRequestStepper({
             ) : activeRequest.status === 'submitted' || activeRequest.status === 'approved' ? (
               <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">
                 {isAr
-                  ? 'تم استلام الدفع بنجاح. يقوم مركز العمليات الآن بمراجعة موقعك وتعيين أقرب ونش سحب.'
+                  ? 'تم استلام الدفع بنجاح. يقوم مركز العمليات الآن بمراجعة موقعك وتعيين أقرب ونش قطر.'
                   : 'Payment confirmed! Operations Control is reviewing your pinned location and assigning a towing vehicle.'}
               </div>
             ) : null}

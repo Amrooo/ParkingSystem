@@ -1384,13 +1384,13 @@ export function ConfiguratorView({
                     <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
                       {pickLang(lang, {
                         en: 'Towing & Roadside Service Fees (AED)',
-                        ar: 'رسوم خدمات السحب والمساعدة على الطريق (درهم)',
+                        ar: 'رسوم خدمات القطر والمساعدة على الطريق (درهم)',
                       })}
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                       {(
                         [
-                          { key: 'towing' as const, en: 'Flatbed Towing', ar: 'سحب وونش', def: 250, max: 1000 },
+                          { key: 'towing' as const, en: 'Flatbed Towing', ar: 'قطر وونش', def: 250, max: 1000 },
                           { key: 'battery' as const, en: 'Battery Jump', ar: 'شحن بطارية', def: 85, max: 500 },
                           { key: 'tire' as const, en: 'Flat Tire Change', ar: 'تبديل إطار', def: 95, max: 500 },
                           { key: 'fuel' as const, en: 'Emergency Fuel', ar: 'تزويد وقود', def: 75, max: 500 },

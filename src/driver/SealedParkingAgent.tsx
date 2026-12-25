@@ -104,7 +104,7 @@ const PAYMENT_OPTIONS: DriverReceipt['paymentMethod'][] = [
 const ABU_DHABI_CENTER: LatLng = { lat: 24.4945, lng: 54.3695 };
 
 const PARKING_DOMAIN_REGEX =
-  /park|parking|bay|slot|zone|area|sector|map|ev|charg|pod|handicap|disab|vip|premium|near|closest|detect|gps|locat|coord|tariff|rate|price|fee|cheap|low|cost|pay|book|reserv|checkout|link|ticket|qr|permit|pass|plate|car|vehicl|hour|hr|hrs|min|advance|corniche|reem|yas|danah|saadiyat|maryah|khalifa|promenade|business|hello|hi|hey|help|tow|towing|truck|roadside|battery|tire|fuel|lockout|request|status|active|receipt|order|موقف|مواقف|باركن|حجز|احجز|دفع|ادفع|رابط|خريطة|موقع|قريب|أقرب|شحن|كهرب|همم|تعرفة|سعر|أرخص|سيارة|مركبة|لوحة|تذكرة|تذاكر|تصريح|ساعة|دقائق|الكورنيش|الريم|ياس|الدانة|السعديات|المارية|خليفة|مرحبا|السلام|ونش|سحب|طلب|طلباتي|حالة|بطارية|إطار|وقود|إيصال/i;
+  /park|parking|bay|slot|zone|area|sector|map|ev|charg|pod|handicap|disab|vip|premium|near|closest|detect|gps|locat|coord|tariff|rate|price|fee|cheap|low|cost|pay|book|reserv|checkout|link|ticket|qr|permit|pass|plate|car|vehicl|hour|hr|hrs|min|advance|corniche|reem|yas|danah|saadiyat|maryah|khalifa|promenade|business|hello|hi|hey|help|tow|towing|truck|roadside|battery|tire|fuel|lockout|request|status|active|receipt|order|موقف|مواقف|باركن|حجز|احجز|دفع|ادفع|رابط|خريطة|موقع|قريب|أقرب|شحن|كهرب|همم|تعرفة|سعر|أرخص|سيارة|مركبة|لوحة|تذكرة|تذاكر|تصريح|ساعة|دقائق|الكورنيش|الريم|ياس|الدانة|السعديات|المارية|خليفة|مرحبا|السلام|ونش|قطر|سحب|طلب|طلباتي|حالة|بطارية|إطار|وقود|إيصال/i;
 
 const EXTERNAL_SEARCH_BLOCK_REGEX =
   /google|bing|internet|web\s*search|browse|wikipedia|weather|news|stock|crypto|bitcoin|recipe|movie|music|sport|football|politics|chatgpt|openai|translate|طقس|أخبار|انترنت|الإنترنت|جوجل|ويكيبيديا|أسهم|رياضة|مباراة|طبخ/i;
@@ -468,7 +468,7 @@ export function SealedParkingAgent({
         q,
         'text',
         isAr
-          ? 'أنا متخصص في خدمات مواقف ساعد فقط: أقرب المواقف عبر GPS، حالة التذاكر، طلبات السحب، والدفع السريع.'
+          ? 'أنا متخصص في خدمات مواقف ساعد فقط: أقرب المواقف عبر GPS، حالة التذاكر، طلبات القطر، والدفع السريع.'
           : 'I specialize in SAAED parking services: nearest parkings by GPS, ticket status, towing updates, and fast pay.'
       );
       return;
@@ -556,14 +556,14 @@ export function SealedParkingAgent({
 
     // Local System Status: Towing & Roadside Requests
     const isTowingQuery =
-      /\b(tow|towing|truck|roadside|recovery|request|requests|order|battery|tire|fuel|lockout)\b|ونش|سحب|طلب|طلباتي|بطارية|إطار|وقود/.test(lower);
+      /\b(tow|towing|truck|roadside|recovery|request|requests|order|battery|tire|fuel|lockout)\b|ونش|قطر|سحب|طلب|طلباتي|بطارية|إطار|وقود/.test(lower);
     if (isTowingQuery) {
       if (towingOrders.length === 0) {
         pushUserAndAgent(
           q,
           'text',
           isAr
-            ? 'لا توجد لديك أي طلبات سحب أو دعم طريق حالياً. يمكنك تقديم طلب من قائمة «طلباتي» أو خدمة سحب المركبات.'
+            ? 'لا توجد لديك أي طلبات قطر أو دعم طريق حالياً. يمكنك تقديم طلب من قائمة «طلباتي» أو خدمة قطر المركبات.'
             : 'You have no active or past towing requests right now. You can submit one from Roadside / Towing Services.'
         );
       } else {
@@ -587,7 +587,7 @@ export function SealedParkingAgent({
           q,
           'text',
           isAr
-            ? `حالة طلب السحب ${target.id} (${target.plate}):\n• المرحلة: ${stageText}\n• الخدمة: ${target.serviceLabelAr}\n• الموقع: ${target.pickupAddress}${target.assignedTruckId ? `\n• الونش: ${target.assignedTruckId} (${target.assignedDriverName || ''})` : ''}`
+            ? `حالة طلب القطر ${target.id} (${target.plate}):\n• المرحلة: ${stageText}\n• الخدمة: ${target.serviceLabelAr}\n• الموقع: ${target.pickupAddress}${target.assignedTruckId ? `\n• الونش: ${target.assignedTruckId} (${target.assignedDriverName || ''})` : ''}`
             : `Towing Request ${target.id} (${target.plate}):\n• Stage: ${stageText}\n• Service: ${target.serviceLabel}\n• Location: ${target.pickupAddress}${target.assignedTruckId ? `\n• Unit: ${target.assignedTruckId} (${target.assignedDriverName || ''})` : ''}`
         );
       }
@@ -1229,7 +1229,7 @@ export function SealedParkingAgent({
                 {[
                   { label: isAr ? 'أقرب موقف لي' : 'Nearest to me', query: isAr ? 'أقرب موقف لي' : 'Nearest parking to me' },
                   { label: isAr ? 'حالة تذاكري' : 'My Tickets', query: isAr ? 'حالة تذاكري' : 'What is my parking ticket status?' },
-                  { label: isAr ? 'حالة طلب السحب' : 'Towing Status', query: isAr ? 'حالة طلب السحب' : 'What is my towing request status?' },
+                  { label: isAr ? 'حالة طلب القطر' : 'Towing Status', query: isAr ? 'حالة طلب القطر' : 'What is my towing request status?' },
                   { label: isAr ? 'احجز أقرب موقف' : 'Book Nearest', query: isAr ? 'احجز أقرب موقف الآن' : 'Book nearest parking now' },
                   { label: isAr ? 'شحن EV' : 'EV Chargers', query: isAr ? 'موقف شحن كهربائي EV' : 'Find EV charger bay' },
                 ].map((chip) => (

@@ -45,7 +45,9 @@ export interface PatrolAnprPassRecord {
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const PASSES_FILE = path.resolve(DATA_DIR, 'patrol-anpr-passes.json');
-const DEFAULT_PATROL_API_KEY = (process.env.PATROL_API_KEY || 'SAAED-PATROL-CAM-2026').trim();
+const DEFAULT_PATROL_API_KEY = (
+  process.env.PATROL_API_KEY || (process.env.NODE_ENV === 'production' ? '' : 'SAAED-PATROL-CAM-2026')
+).trim();
 
 let patrolPasses: PatrolAnprPassRecord[] = [];
 

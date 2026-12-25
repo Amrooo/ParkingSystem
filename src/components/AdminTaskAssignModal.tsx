@@ -356,7 +356,7 @@ export function AdminTaskAssignModal({
         onAssigned?.(
           pickLang(lang, {
             en: `Towing vehicle ${towingTruckId} dispatched to ${spaceObj?.code || effectiveZoneId} (${created.request.id}).`,
-            ar: `تم توجيه مركبة السحب ${towingTruckId} إلى ${spaceObj?.code || effectiveZoneId}.`,
+            ar: `تم توجيه مركبة القطر ${towingTruckId} إلى ${spaceObj?.code || effectiveZoneId}.`,
           })
         );
         onClose();
@@ -534,7 +534,7 @@ export function AdminTaskAssignModal({
               {
                 id: 'towing' as const,
                 en: 'Towing',
-                ar: 'السحب',
+                ar: 'القطر',
                 count: towingFleet.length,
                 icon: (
                   <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200/80 dark:border-slate-700 shadow-xs overflow-hidden flex items-center justify-center p-0.5">
@@ -718,7 +718,7 @@ export function AdminTaskAssignModal({
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  { key: 'towing' as const, en: 'Flatbed Tow', ar: 'سحب وونش' },
+                  { key: 'towing' as const, en: 'Flatbed Tow', ar: 'قطر وونش' },
                   { key: 'battery' as const, en: 'Battery Jump', ar: 'شحن بطارية' },
                   { key: 'tire' as const, en: 'Tire / Roadside', ar: 'إطار / مساعدة' },
                 ] as const

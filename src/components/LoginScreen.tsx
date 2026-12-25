@@ -72,9 +72,9 @@ const HANDBOOK_ROLES: Array<{
   {
     email: 'towing@saaed.ae',
     titleEn: 'Towing Manager',
-    titleAr: 'مدير السحب والونش',
+    titleAr: 'مدير القطر والونش',
     shortEn: 'Towing Dispatch & Fleet',
-    shortAr: 'طلبات السحب وتوجيه الونش',
+    shortAr: 'طلبات القطر وتوجيه الونش',
   },
   {
     email: 'customer@saaed.ae',
@@ -505,7 +505,7 @@ export function LoginScreen({ lang, onChangeLang, onLoginSuccess }: LoginScreenP
                         <span>
                           {pickLang(lang, {
                             en: 'Towing Manager Password:',
-                            ar: 'كلمة مرور مدير السحب:',
+                            ar: 'كلمة مرور مدير القطر:',
                           })}{' '}
                           <code className="font-mono font-black bg-white px-1.5 py-0.5 rounded border border-amber-300">
                             Towing@2026

@@ -681,14 +681,10 @@ export function IntegrationHubView({
               {isAr ? 'نقاط الربط واختبارات curl جاهزة للإرسال لفريق RMS' : 'Verified endpoints, auth spec & curl smoke tests'}
             </span>
           </div>
-          <a
-            href="/api/hub/rms/integration-guide.docx"
-            download="ParkHub_PMS_RMS_Integration_Guide.docx"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-          >
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold whitespace-nowrap shrink-0">
             <FileDown className="w-3.5 h-3.5 shrink-0" />
-            <span>{isAr ? 'تحميل ملف Word (.docx)' : 'Download Word Guide (.docx)'}</span>
-          </a>
+            <span>{isAr ? 'مواصفات OpenAPI متاحة عبر /api/openapi.json' : 'OpenAPI spec at /api/openapi.json'}</span>
+          </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-start border-collapse text-xs">

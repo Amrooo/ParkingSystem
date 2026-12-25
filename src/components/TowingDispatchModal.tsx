@@ -188,10 +188,10 @@ export function TowingDispatchModal({
             <Icon3DTowingTruck className="w-10 h-10 shrink-0 drop-shadow-sm" />
             <div>
               <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-200">
-                {pickLang(lang, { en: '6-STAGE SUPPORT & TOWING LIFECYCLE', ar: 'دورة حياة طلبات الدعم والسحب (6 مراحل)' })}
+                {pickLang(lang, { en: '6-STAGE SUPPORT & TOWING LIFECYCLE', ar: 'دورة حياة طلبات الدعم والقطر (6 مراحل)' })}
               </div>
               <h2 className="text-sm sm:text-base font-extrabold">
-                {pickLang(lang, { en: 'Operations & Public Towing Tracker', ar: 'متابعة وتقديم طلبات الدعم والسحب' })}
+                {pickLang(lang, { en: 'Operations & Public Towing Tracker', ar: 'متابعة وتقديم طلبات الدعم والقطر' })}
               </h2>
             </div>
           </div>
@@ -229,7 +229,7 @@ export function TowingDispatchModal({
               className="p-4 rounded-2xl bg-sky-50/90 dark:bg-sky-950/30 border border-[#0054A6]/30 space-y-2.5"
             >
               <div className="text-xs font-extrabold text-[#0054A6] dark:text-sky-300">
-                {pickLang(lang, { en: 'Submit Support / Towing Request (Operations)', ar: 'تقديم طلب دعم / سحب جديد من العمليات' })}
+                {pickLang(lang, { en: 'Submit Support / Towing Request (Operations)', ar: 'تقديم طلب دعم / قطر جديد من العمليات' })}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
@@ -245,7 +245,7 @@ export function TowingDispatchModal({
                   onChange={(e) => setOpsService(e.target.value as any)}
                   className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
                 >
-                  <option value="towing">{isAr ? 'سحب وونش مركبات' : 'Flatbed Towing & Recovery'}</option>
+                  <option value="towing">{isAr ? 'قطر وونش مركبات' : 'Flatbed Towing & Recovery'}</option>
                   <option value="battery">{isAr ? 'شحن البطارية' : 'Battery Jump-Start'}</option>
                   <option value="tire">{isAr ? 'تبديل إطار' : 'Flat Tire Change'}</option>
                   <option value="fuel">{isAr ? 'تزويد وقود' : 'Emergency Fuel'}</option>
@@ -289,7 +289,7 @@ export function TowingDispatchModal({
             <div className="py-10 text-center space-y-2 text-slate-500">
               <Truck className="w-10 h-10 mx-auto text-slate-300" />
               <div className="text-sm font-bold">
-                {pickLang(lang, { en: 'No support or towing requests yet.', ar: 'لا توجد طلبات دعم أو سحب حالياً.' })}
+                {pickLang(lang, { en: 'No support or towing requests yet.', ar: 'لا توجد طلبات دعم أو قطر حالياً.' })}
               </div>
             </div>
           ) : (

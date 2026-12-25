@@ -131,7 +131,7 @@ export function CustomerTowingOrderBanner({
 
   const statusHeadline =
     order.status === 'submitted'
-      ? isAr ? 'تم تقديم الطلب · بانتظار اعتماد مدير السحب' : 'Submitted · Awaiting Towing Manager Approval'
+      ? isAr ? 'تم تقديم الطلب · بانتظار اعتماد مدير القطر' : 'Submitted · Awaiting Towing Manager Approval'
       : order.status === 'approved'
         ? isAr ? 'تم اعتماد الطلب · جاري إسناد مركبة الونش' : 'Approved · Assigning Nearest Towing Vehicle'
         : order.status === 'assigned'
@@ -139,9 +139,9 @@ export function CustomerTowingOrderBanner({
           : order.status === 'arrived'
             ? isAr ? 'وصلت مركبة الونش إلى موقعك' : 'Towing Vehicle Arrived at Your Location'
             : order.status === 'in_action'
-              ? isAr ? 'جاري تنفيذ خدمة السحب في الموقع' : 'Recovery Action In Progress On Site'
+              ? isAr ? 'جاري تنفيذ خدمة القطر في الموقع' : 'Recovery Action In Progress On Site'
               : order.status === 'closed'
-                ? isAr ? 'تم إغلاق وإنهاء خدمة السحب بنجاح ✓' : 'Support Order Closed & Completed ✓'
+                ? isAr ? 'تم إغلاق وإنهاء خدمة القطر بنجاح ✓' : 'Support Order Closed & Completed ✓'
                 : isAr ? 'تم رفض الطلب وإرجاع الرسوم' : 'Request Declined · Refund Initiated';
 
   return (
@@ -295,7 +295,7 @@ export function CustomerTowingOrderBanner({
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
-                  {isAr ? 'قيّم خدمة السحب' : 'Rate Towing Service'}
+                  {isAr ? 'قيّم خدمة القطر' : 'Rate Towing Service'}
                 </span>
                 <div className="inline-flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((star) => (

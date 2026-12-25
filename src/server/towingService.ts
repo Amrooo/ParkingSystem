@@ -83,7 +83,7 @@ export const DEFAULT_TOWING_FEES_AED: Record<TowingServiceKey, number> = {
 };
 
 const SERVICE_LABELS: Record<TowingServiceKey, { en: string; ar: string }> = {
-  towing: { en: 'Flatbed Towing & Recovery', ar: 'سحب وونش مركبات' },
+  towing: { en: 'Flatbed Towing & Recovery', ar: 'قطر وونش مركبات' },
   battery: { en: 'Battery Jump-Start', ar: 'شحن وتشغيل البطارية' },
   tire: { en: 'Flat Tire Change', ar: 'تبديل الإطار' },
   fuel: { en: 'Emergency Fuel Delivery', ar: 'تزويد وقود طارئ' },
@@ -333,7 +333,7 @@ export function registerTowingRoutes(
       category: 'dispatch',
       severity: 'urgent',
       title: `Public Support Request · ${record.id} (${cleanPlate})`,
-      titleAr: `طلب سحب من الجمهور · ${record.id}`,
+      titleAr: `طلب قطر من الجمهور · ${record.id}`,
       message: `${profile.fullName} submitted & paid AED ${totalAed.toFixed(2)} for ${record.serviceLabel} at ${record.pickupAddress}.`,
       messageAr: `قدّم ${profile.fullName} طلباً مدفوعاً (${totalAed.toFixed(2)} د.إ) لخدمة ${record.serviceLabelAr}.`,
       plate: cleanPlate,
@@ -620,13 +620,13 @@ export function registerTowingRoutes(
       category: 'system',
       severity: stars <= 2 ? 'high' : 'low',
       title: `Towing Rated ${stars}/5 ★ · ${item.id}`,
-      titleAr: `تقييم خدمة السحب ${stars}/5 ★ · ${item.id}`,
+      titleAr: `تقييم خدمة القطر ${stars}/5 ★ · ${item.id}`,
       message: item.ratingComment
         ? `${item.customerName} rated ${item.assignedTruckId || 'Towing'}: "${item.ratingComment}"`
         : `${item.customerName} rated ${item.assignedTruckId || 'Towing'} service ${stars}/5 stars.`,
       messageAr: item.ratingComment
         ? `قيّم ${item.customerName} الخدمة: "${item.ratingComment}"`
-        : `قيّم ${item.customerName} خدمة السحب بـ ${stars} من 5 نجوم.`,
+        : `قيّم ${item.customerName} خدمة القطر بـ ${stars} من 5 نجوم.`,
       plate: item.plate,
       entityId: item.id,
     });

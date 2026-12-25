@@ -3748,7 +3748,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                           <>
                             <option value="resolved">{pickLang(lang, { en: 'Obstruction Cleared / Bay Free', ar: 'تمت إزالة العائق والموقف شاغر' })}</option>
                             <option value="fine_issued">{pickLang(lang, { en: 'Citation Issued to Blocking Vehicle', ar: 'صدرت مخالفة للمركبة العائقة' })}</option>
-                            <option value="escalated">{pickLang(lang, { en: 'Towing / Escalated to Operations', ar: 'طلب سحب / تصعيد للعمليات' })}</option>
+                            <option value="escalated">{pickLang(lang, { en: 'Towing / Escalated to Operations', ar: 'طلب قطر / تصعيد للعمليات' })}</option>
                             <option value="no_violation">{pickLang(lang, { en: 'No Obstruction Found', ar: 'لا يوجد عائق' })}</option>
                           </>
                         ) : (

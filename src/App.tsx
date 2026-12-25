@@ -1235,7 +1235,7 @@ export default function App() {
                   id: 'towing_requests' as const,
                   code: 'HUB' as const,
                   badgeCode: 'TOW',
-                  label: pickLang(lang, { en: 'Towing Requests', ar: 'طلبات السحب' }),
+                  label: pickLang(lang, { en: 'Towing Requests', ar: 'طلبات القطر' }),
                   sub: pickLang(lang, {
                     en: '6-Stage Grid · Public & Ops',
                     ar: 'شبكة 6 مراحل · جمهور وعمليات',
@@ -1639,25 +1639,6 @@ export default function App() {
                 }
               }}
             />
-
-            <a
-              href="/customer"
-              aria-label={pickLang(lang, {
-                en: 'Open SAAED Customer App',
-                ar: 'فتح تطبيق المتعاملين (ساعد)',
-                ur: 'کسٹمر موبائل ایپ کھولیں',
-                ru: 'Открыть приложение клиента',
-              })}
-              title={pickLang(lang, {
-                en: 'Open SAAED Customer App',
-                ar: 'فتح تطبيق المتعاملين (ساعد)',
-                ur: 'کسٹمر موبائل ایپ کھولیں',
-                ru: 'Открыть приложение клиента',
-              })}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#0054A6]/10 hover:bg-[#0054A6]/18 border border-[#0054A6]/25 text-[#0054A6] dark:text-sky-300 transition-colors shrink-0"
-            >
-              <Smartphone className="w-4 h-4 text-[#0054A6] dark:text-sky-400 shrink-0" />
-            </a>
 
             {hubState && (hubState.parkingAreas?.length ?? 0) > 0 && (
               <ParkingAreaDropdown

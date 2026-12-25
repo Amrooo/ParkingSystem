@@ -5453,20 +5453,73 @@ async function startServer() {
   }, 5 * 60_000);
   void checkExternalPythonAnprHealth();
   const app = express();
+  app.disable('x-powered-by');
   const httpServer = http.createServer(app);
   app.use(express.json({ limit: '50mb' }));
   registerWebPushRoutes(app);
 
-  // Enable cross-origin access for packaged iOS/Android Capacitor apps consuming this backend
+  // Baseline HTTP security headers (zero-dependency)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=(self)');
+    next();
+  });
+
+  // Explicit CORS allowlist (set CORS_ALLOWED_ORIGINS="https://a.example,https://b.example" in production)
+  const isProdEnv = process.env.NODE_ENV === 'production';
+  const configuredCorsOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const devOriginPattern = /^(https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?|capacitor:\/\/localhost)$/i;
   app.use('/api', (req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    const origin = String(req.headers.origin || '').trim();
+    const allowed =
+      !origin ||
+      configuredCorsOrigins.includes(origin) ||
+      (!isProdEnv && (configuredCorsOrigins.length === 0 || devOriginPattern.test(origin)));
+    if (origin && allowed) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    } else if (!origin && !isProdEnv) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key');
     if (req.method === 'OPTIONS') {
-      return res.sendStatus(204);
+      return origin && !allowed ? res.sendStatus(403) : res.sendStatus(204);
     }
     next();
   });
+
+  // Lightweight in-memory rate limiter for auth & public payment checks
+  const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const makeRateLimiter = (prefix: string, maxRequests: number, windowMs: number): express.RequestHandler => {
+    return (req, res, next) => {
+      const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+      const key = `${prefix}:${ip}`;
+      const now = Date.now();
+      const bucket = rateBuckets.get(key);
+      if (!bucket || now > bucket.resetAt) {
+        rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+        return next();
+      }
+      bucket.count += 1;
+      if (bucket.count > maxRequests) {
+        const retrySec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+        res.setHeader('Retry-After', String(retrySec));
+        return res.status(429).json({ ok: false, error: `Too many requests. Retry in ${retrySec}s.` });
+      }
+      next();
+    };
+  };
+  const allowSimulationEndpoints = !isProdEnv || process.env.ALLOW_SIMULATION === 'true';
+  app.use('/api/auth/login', makeRateLimiter('login', 30, 60_000));
+  app.use('/api/auth/bootstrap', makeRateLimiter('bootstrap', 10, 60_000));
+  app.use('/api/hub/payments/check', makeRateLimiter('paycheck', 60, 60_000));
 
   // Health
   app.get('/api/health', (_req, res) => {
@@ -6993,21 +7046,12 @@ async function startServer() {
     });
   });
 
-  // Downloadable Word (.docx) Live RMS Integration & Smoke Test Specification
+  // Removed legacy Word document download (API spec available via /api/openapi.json)
   app.get('/api/hub/rms/integration-guide.docx', (_req, res) => {
-    const filePath = path.join(__dirname, 'public', 'downloads', 'ParkHub_PMS_RMS_Integration_Guide.docx');
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ ok: false, error: 'Integration guide document not found' });
-    }
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    );
-    res.setHeader(
-      'Content-Disposition',
-      'attachment; filename="ParkHub_PMS_RMS_Integration_Guide.docx"'
-    );
-    res.sendFile(filePath);
+    res.status(410).json({
+      ok: false,
+      error: 'Legacy .docx download removed. Use /api/openapi.json for the live API specification.',
+    });
   });
 
   // RMS Private S3 Photo Storage Status (credentials remain strictly on server)
@@ -12628,6 +12672,9 @@ async function startServer() {
 
   //Simulate realistic multi-system hub tick (Robot moves + Camera/ANPR capture)
   app.post('/api/hub/simulate/tick', (_req, res) => {
+    if (!allowSimulationEndpoints) {
+      return res.status(403).json({ ok: false, error: 'Simulation endpoints are disabled in production.' });
+    }
     const aisleXByZone: Record<string, number> = {
       PZ_A1: 228,
       PZ_B2: 388,
@@ -12681,6 +12728,9 @@ async function startServer() {
 
   // Scenario Modeling Engine (Section 1.4 AI Scenario Modeling — synced with live hub state & active config)
   app.post('/api/hub/scenarios/evaluate', (req, res) => {
+    if (!allowSimulationEndpoints) {
+      return res.status(403).json({ ok: false, error: 'Simulation endpoints are disabled in production.' });
+    }
     const input = (req.body || {}) as ScenarioInput;
     const tariffDeltaPct = Number(input.tariffDeltaPct || 0);
     const addedSpaces = Number(input.addedSpaces || 0);

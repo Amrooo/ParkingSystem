@@ -4359,7 +4359,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                         </div>
                         <div className="space-y-1.5">
                           {(data.notices || []).slice(0, 4).map((ntc) => {
-                            const isTowingNotice = /(tow|towing|truck|recovery|roadside|ونش|سحب|TOW-)/i.test(
+                            const isTowingNotice = /(tow|towing|truck|recovery|roadside|ونش|قطر|سحب|TOW-)/i.test(
                               `${ntc.title || ''} ${ntc.body || ''}`
                             );
                             const isRenewNotice =
@@ -5798,7 +5798,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                   >
                     <span className="inline-flex items-center gap-2">
                       <ClipboardList className="w-4 h-4 text-sky-200" />
-                      <span>{isAr ? 'طلباتي وتتبع السحب' : 'My Requests & Towing'}</span>
+                      <span>{isAr ? 'طلباتي وتتبع القطر' : 'My Requests & Towing'}</span>
                     </span>
                     <ChevronRight className={`w-4 h-4 text-sky-200 ${isAr ? 'rotate-180' : ''}`} />
                   </button>
@@ -6853,7 +6853,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                       {isAr ? 'طلباتي وتتبع الحالة' : 'My Requests & Tracking'}
                     </h2>
                     <div className="text-[10.5px] text-sky-100 truncate">
-                      {isAr ? 'طلبات السحب، الدعم والتصاريح' : 'Towing, roadside & permit orders'}
+                      {isAr ? 'طلبات القطر، الدعم والتصاريح' : 'Towing, roadside & permit orders'}
                     </div>
                   </div>
                 </div>
@@ -6870,7 +6870,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                 {/* Towing & Roadside Requests */}
                 <div className="space-y-2">
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    {isAr ? 'طلبات السحب والدعم' : 'Towing & Roadside Requests'} ({myRequestsTowing.length})
+                    {isAr ? 'طلبات القطر والدعم' : 'Towing & Roadside Requests'} ({myRequestsTowing.length})
                   </div>
                   {myRequestsLoading ? (
                     <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
@@ -6878,7 +6878,7 @@ export function DriverApp({ embeddedSession }: DriverAppProps = {}) {
                     </div>
                   ) : myRequestsTowing.length === 0 ? (
                     <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
-                      {isAr ? 'لا توجد طلبات سحب مسجلة حتى الآن.' : 'No towing or roadside requests yet.'}
+                      {isAr ? 'لا توجد طلبات قطر مسجلة حتى الآن.' : 'No towing or roadside requests yet.'}
                     </div>
                   ) : (
                     myRequestsTowing.map((req: any) => {

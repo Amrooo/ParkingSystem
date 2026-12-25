@@ -258,7 +258,7 @@ export function TowingManagerPortal({
             'ok',
             pickLang(lang, {
               en: 'New support/towing request received!',
-              ar: 'تم استلام طلب دعم وسحب جديد!',
+              ar: 'تم استلام طلب دعم وقطر جديد!',
             })
           );
         }
@@ -796,7 +796,7 @@ export function TowingManagerPortal({
             <Icon3DTowingTruck className="w-10 h-10 shrink-0 drop-shadow-sm" />
             <div className="min-w-0 hidden sm:block">
               <div className="text-xs font-extrabold text-[#0F2942] dark:text-white truncate">
-                {pickLang(lang, { en: 'Towing Command Portal', ar: 'مركز عمليات السحب والونش' })}
+                {pickLang(lang, { en: 'Towing Command Portal', ar: 'مركز عمليات القطر والونش' })}
               </div>
               <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -914,7 +914,7 @@ export function TowingManagerPortal({
               <div className="text-xs font-extrabold text-slate-900 dark:text-white">
                 {pickLang(lang, {
                   en: `${user.fullName} — Towing Manager Permissions`,
-                  ar: `${user.fullNameAr} — صلاحيات مدير عمليات السحب`,
+                  ar: `${user.fullNameAr} — صلاحيات مدير عمليات القطر`,
                 })}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -989,7 +989,7 @@ export function TowingManagerPortal({
             ))}
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
               <Lock className="w-3 h-3" />
-              <span>{pickLang(lang, { en: 'Towing Scope Only', ar: 'صلاحية السحب فقط' })}</span>
+              <span>{pickLang(lang, { en: 'Towing Scope Only', ar: 'صلاحية القطر فقط' })}</span>
             </span>
           </div>
         </motion.section>
@@ -1010,7 +1010,7 @@ export function TowingManagerPortal({
             {
               tab: 'active' as const,
               urgent: false,
-              label: pickLang(lang, { en: 'Active In-Field Jobs', ar: 'مهام السحب الجارية' }),
+              label: pickLang(lang, { en: 'Active In-Field Jobs', ar: 'مهام القطر الجارية' }),
               value: kpis.active,
               sub: pickLang(lang, { en: 'Assigned · Arrived · In Action', ar: 'مسند · وصل · قيد الإجراء' }),
               icon: Navigation,
@@ -1020,7 +1020,7 @@ export function TowingManagerPortal({
               urgent: false,
               label: pickLang(lang, { en: 'Recovery Fleet Ready', ar: 'جاهزية أسطول الونش' }),
               value: `${kpis.availableFleet} / ${kpis.totalFleet}`,
-              sub: pickLang(lang, { en: 'Available towing trucks', ar: 'مركبات سحب متاحة' }),
+              sub: pickLang(lang, { en: 'Available towing trucks', ar: 'مركبات قطر متاحة' }),
               icon: Truck,
             },
             {
@@ -1309,7 +1309,7 @@ export function TowingManagerPortal({
                             <div className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-[10px] font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
                               <XCircle className="w-3.5 h-3.5 shrink-0" />
                               <span className="truncate">
-                                {r.rejectionReason || (isAr ? 'مرفوض من مدير السحب' : 'Declined by Towing Manager')}
+                                {r.rejectionReason || (isAr ? 'مرفوض من مدير القطر' : 'Declined by Towing Manager')}
                               </span>
                             </div>
                           )}
@@ -1387,7 +1387,7 @@ export function TowingManagerPortal({
                   <span className="text-xs font-extrabold">
                     {pickLang(lang, {
                       en: 'Live Towing Pickup & Recovery Fleet Map (Google Maps)',
-                      ar: 'خريطة مواقع السحب وأسطول الونش المباشرة',
+                      ar: 'خريطة مواقع القطر وأسطول الونش المباشرة',
                     })}
                   </span>
                 </div>
@@ -1814,7 +1814,7 @@ export function TowingManagerPortal({
                   </div>
                   <div className="p-3.5 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800 space-y-1">
                     <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#0054A6] dark:text-sky-400">
-                      {pickLang(lang, { en: 'Assigned Recovery Unit', ar: 'وحدة السحب المسندة' })}
+                      {pickLang(lang, { en: 'Assigned Recovery Unit', ar: 'وحدة القطر المسندة' })}
                     </div>
                     {selectedReq.assignedTruckId ? (
                       <>

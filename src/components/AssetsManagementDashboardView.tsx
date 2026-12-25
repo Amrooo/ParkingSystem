@@ -488,7 +488,7 @@ export function AssetsManagementDashboardView({
         'ok',
         pickLang(lang, {
           en: `Dispatched ${selectedTowId} to ${zObj?.code || towTargetZone} (${created.request.id}).`,
-          ar: `تم توجيه مركبة السحب ${selectedTowId} إلى ${zObj?.code || towTargetZone}.`,
+          ar: `تم توجيه مركبة القطر ${selectedTowId} إلى ${zObj?.code || towTargetZone}.`,
         })
       );
       setTowPlate('');
@@ -740,7 +740,7 @@ export function AssetsManagementDashboardView({
                 </span>
               ),
               en: 'Towing Vehicles',
-              ar: 'مركبات السحب',
+              ar: 'مركبات القطر',
               count: stats.towingTotal,
               activeCls: 'from-amber-500 to-orange-600',
             },
@@ -1440,7 +1440,7 @@ export function AssetsManagementDashboardView({
           >
             <div className="flex items-center gap-2 text-sm font-extrabold text-[#0F2942] dark:text-white">
               <Truck className="w-4 h-4 text-amber-600" />
-              <span>{pickLang(lang, { en: 'Dispatch Towing Vehicle', ar: 'توجيه مركبة السحب والونش' })}</span>
+              <span>{pickLang(lang, { en: 'Dispatch Towing Vehicle', ar: 'توجيه مركبة القطر والونش' })}</span>
             </div>
             <div className="space-y-2.5 text-xs">
               <select
@@ -1448,7 +1448,7 @@ export function AssetsManagementDashboardView({
                 onChange={(e) => setTowServiceKey(e.target.value as any)}
                 className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
               >
-                <option value="towing">{isAr ? 'سحب وونش مركبة' : 'Flatbed Towing & Recovery'}</option>
+                <option value="towing">{isAr ? 'قطر وونش مركبة' : 'Flatbed Towing & Recovery'}</option>
                 <option value="battery">{isAr ? 'شحن البطارية' : 'Battery Jump-Start'}</option>
                 <option value="tire">{isAr ? 'تبديل إطار' : 'Flat Tire Change'}</option>
                 <option value="fuel">{isAr ? 'تزويد وقود' : 'Emergency Fuel'}</option>

@@ -8,5 +8,9 @@ coverage/
 *.backup.json
 *.pre-*.json
 data/cv-models/Xenova/
+data/auth-store.json
+data/vapid-keys.json
+certs/*.pem
+certs/*.key
 .env*
 !.env.example
