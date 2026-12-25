@@ -1,8 +1,12 @@
 node_modules/
 build/
 dist/
+dist-mobile/
 coverage/
 .DS_Store
 *.log
+*.backup.json
+*.pre-*.json
+data/cv-models/Xenova/
 .env*
 !.env.example

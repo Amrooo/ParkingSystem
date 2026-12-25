@@ -1983,7 +1983,7 @@ export function YandexGeoNetworkMap({
         assetHtml = `
           <div style="position:relative;width:46px;height:52px;display:flex;flex-direction:column;align-items:center;cursor:pointer;filter:drop-shadow(0 6px 12px rgba(0,84,166,0.38));">
             <div style="position:relative;width:42px;height:42px;border-radius:9999px;background:#FFFFFF;border:3px solid #0054A6;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:1px;">
-              <img src="/assets/icons/inspector-human-3d.png?v=1" alt="Inspector" style="width:100%;height:100%;object-fit:cover;border-radius:9999px;" />
+              <img src="/assets/icons/dispatch-inspector-3d.png?v=1" alt="Inspector" style="width:100%;height:100%;object-fit:cover;border-radius:9999px;" />
               <span style="position:absolute;top:-2px;right:-2px;width:11px;height:11px;border-radius:9999px;background:${statusDot};border:2px solid #FFFFFF;"></span>
             </div>
             <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid #0054A6;margin-top:-1px;"></div>

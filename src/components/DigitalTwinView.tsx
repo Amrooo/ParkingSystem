@@ -3481,7 +3481,7 @@ export function DigitalTwinView({
 
           const render3DIcon = (kind: 'inspectors' | 'robots' | 'patrols' | 'drone', size = 40) => {
             const srcMap: Record<'inspectors' | 'robots' | 'patrols' | 'drone', { src: string; alt: string }> = {
-              inspectors: { src: '/assets/icons/inspector-human-3d.png?v=1', alt: 'Field Inspector' },
+              inspectors: { src: '/assets/icons/dispatch-inspector-3d.png?v=1', alt: 'Field Inspector' },
               robots: { src: '/assets/icons/dispatch-robot-3d.png?v=2', alt: 'Patrol Robot' },
               patrols: { src: '/assets/icons/dispatch-patrol-3d.png?v=3', alt: 'Smart ANPR Patrol' },
               drone: { src: '/assets/icons/dispatch-drone-3d.png?v=1', alt: 'Inspection Drone' },

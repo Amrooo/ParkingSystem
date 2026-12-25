@@ -400,7 +400,7 @@ export function Icon3DAerialDrone({ className = 'w-6 h-6' }: Icon3DProps) {
 export function Icon3DInspectorFace({ className = 'w-7 h-7' }: Icon3DProps) {
   return (
     <img
-      src="/assets/icons/inspector-human-3d.png?v=1"
+      src="/assets/icons/dispatch-inspector-3d.png?v=1"
       alt="Field Inspector"
       className={`${className} rounded-full object-cover bg-white select-none pointer-events-none`}
       draggable={false}
