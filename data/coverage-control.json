@@ -61,325 +61,6 @@
   },
   "schedules": [
     {
-      "id": "SCH-2026-12-25-PZ_A1-M",
-      "date": "2026-12-25",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 78
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_A1-P",
-      "date": "2026-12-25",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 2,
-      "assignedInspectors": 2,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Salem Al Dhaheri",
-        "Waleed Al Naqbi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 105
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_A1-N",
-      "date": "2026-12-25",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 51
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_B2-M",
-      "date": "2026-12-25",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Saif Al Derei"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 12
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_B2-P",
-      "date": "2026-12-25",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Nasser Al Hosani"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 16
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_B2-N",
-      "date": "2026-12-25",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Humaid Al Marri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 8
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_C3-M",
-      "date": "2026-12-25",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 60
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_C3-P",
-      "date": "2026-12-25",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Omar Al Kaabi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 81
-    },
-    {
-      "id": "SCH-2026-12-25-PZ_C3-N",
-      "date": "2026-12-25",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 39
-    },
-    {
       "id": "SCH-2026-12-25-PZ_D4-M",
       "date": "2026-12-25",
       "shift": "Morning (06–14)",
@@ -399,7 +80,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -434,7 +115,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -442,7 +123,7 @@
       "riskLevel": "ok",
       "status": "approved",
       "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
+        "Omar Al Kaabi"
       ],
       "assignedPatrolNames": [
         "Smart ANPR Patrol 01"
@@ -469,7 +150,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -483,325 +164,6 @@
         "Smart ANPR Patrol 01"
       ],
       "demandScore": 35
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_A1-M",
-      "date": "2026-12-26",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 66
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_A1-P",
-      "date": "2026-12-26",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 2,
-      "assignedInspectors": 2,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Salem Al Dhaheri",
-        "Mubarak Al Ghafli"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 90
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_A1-N",
-      "date": "2026-12-26",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 43
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_B2-M",
-      "date": "2026-12-26",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Saif Al Derei"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 10
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_B2-P",
-      "date": "2026-12-26",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Humaid Al Marri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 14
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_B2-N",
-      "date": "2026-12-26",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Faisal Al Shamsi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 7
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_C3-M",
-      "date": "2026-12-26",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 51
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_C3-P",
-      "date": "2026-12-26",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Omar Al Kaabi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 69
-    },
-    {
-      "id": "SCH-2026-12-26-PZ_C3-N",
-      "date": "2026-12-26",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 33
     },
     {
       "id": "SCH-2026-12-26-PZ_D4-M",
@@ -823,7 +185,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -858,7 +220,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -893,7 +255,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -907,325 +269,6 @@
         "Smart ANPR Patrol 02"
       ],
       "demandScore": 30
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_A1-M",
-      "date": "2026-12-27",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 66
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_A1-P",
-      "date": "2026-12-27",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 2,
-      "assignedInspectors": 2,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Salem Al Dhaheri",
-        "Adel Al Bloushi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 90
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_A1-N",
-      "date": "2026-12-27",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 43
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_B2-M",
-      "date": "2026-12-27",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Faisal Al Shamsi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 10
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_B2-P",
-      "date": "2026-12-27",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Nasser Al Hosani"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 14
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_B2-N",
-      "date": "2026-12-27",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Humaid Al Marri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 7
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_C3-M",
-      "date": "2026-12-27",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 51
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_C3-P",
-      "date": "2026-12-27",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Omar Al Kaabi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 69
-    },
-    {
-      "id": "SCH-2026-12-27-PZ_C3-N",
-      "date": "2026-12-27",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 33
     },
     {
       "id": "SCH-2026-12-27-PZ_D4-M",
@@ -1247,7 +290,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -1282,7 +325,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -1317,7 +360,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -1331,325 +374,6 @@
         "Smart ANPR Patrol 02"
       ],
       "demandScore": 30
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_A1-M",
-      "date": "2026-12-28",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 78
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_A1-P",
-      "date": "2026-12-28",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 2,
-      "assignedInspectors": 2,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Omar Al Kaabi",
-        "Sultan Al Muhairi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 105
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_A1-N",
-      "date": "2026-12-28",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Salem Al Dhaheri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 51
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_B2-M",
-      "date": "2026-12-28",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Faisal Al Shamsi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 12
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_B2-P",
-      "date": "2026-12-28",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Nasser Al Hosani"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 16
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_B2-N",
-      "date": "2026-12-28",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Humaid Al Marri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 8
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_C3-M",
-      "date": "2026-12-28",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 60
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_C3-P",
-      "date": "2026-12-28",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Yousef Al Zaabi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 81
-    },
-    {
-      "id": "SCH-2026-12-28-PZ_C3-N",
-      "date": "2026-12-28",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Omar Al Kaabi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 39
     },
     {
       "id": "SCH-2026-12-28-PZ_D4-M",
@@ -1671,7 +395,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -1706,7 +430,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -1741,7 +465,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -1755,325 +479,6 @@
         "Smart ANPR Patrol 01"
       ],
       "demandScore": 35
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_A1-M",
-      "date": "2026-12-29",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 78
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_A1-P",
-      "date": "2026-12-29",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 2,
-      "assignedInspectors": 2,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Omar Al Kaabi",
-        "Sultan Al Muhairi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 105
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_A1-N",
-      "date": "2026-12-29",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 03"
-      ],
-      "demandScore": 51
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_B2-M",
-      "date": "2026-12-29",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Saif Al Derei"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 12
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_B2-P",
-      "date": "2026-12-29",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Badr Al Shehhi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 16
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_B2-N",
-      "date": "2026-12-29",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Faisal Al Shamsi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 8
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_C3-M",
-      "date": "2026-12-29",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 60
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_C3-P",
-      "date": "2026-12-29",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Omar Al Kaabi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 81
-    },
-    {
-      "id": "SCH-2026-12-29-PZ_C3-N",
-      "date": "2026-12-29",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 39
     },
     {
       "id": "SCH-2026-12-29-PZ_D4-M",
@@ -2095,7 +500,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -2130,7 +535,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -2165,7 +570,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -2179,325 +584,6 @@
         "Smart ANPR Patrol 01"
       ],
       "demandScore": 35
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_A1-M",
-      "date": "2026-12-30",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 78
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_A1-P",
-      "date": "2026-12-30",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 2,
-      "assignedInspectors": 2,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi",
-        "Sultan Al Muhairi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 105
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_A1-N",
-      "date": "2026-12-30",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 51
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_B2-M",
-      "date": "2026-12-30",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Saif Al Derei"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 12
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_B2-P",
-      "date": "2026-12-30",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Saeed Al Ketbi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 16
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_B2-N",
-      "date": "2026-12-30",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Faisal Al Shamsi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 8
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_C3-M",
-      "date": "2026-12-30",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 60
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_C3-P",
-      "date": "2026-12-30",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 81
-    },
-    {
-      "id": "SCH-2026-12-30-PZ_C3-N",
-      "date": "2026-12-30",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 39
     },
     {
       "id": "SCH-2026-12-30-PZ_D4-M",
@@ -2519,7 +605,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -2554,7 +640,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -2589,7 +675,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -2603,325 +689,6 @@
         "Smart ANPR Patrol 01"
       ],
       "demandScore": 35
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_A1-M",
-      "date": "2026-12-31",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 78
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_A1-P",
-      "date": "2026-12-31",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 2,
-      "assignedInspectors": 2,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi",
-        "Sultan Al Muhairi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 105
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_A1-N",
-      "date": "2026-12-31",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_A1",
-      "sectorName": "PZ_A1 — Parking Pilot With Doc Station Lot",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 2,
-      "assignedRobots": 2,
-      "assignedRobotNames": [
-        "Lynx Patrol 01",
-        "Rover Unit 03"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 26,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 51
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_B2-M",
-      "date": "2026-12-31",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Saif Al Derei"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 12
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_B2-P",
-      "date": "2026-12-31",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Nasser Al Hosani"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 16
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_B2-N",
-      "date": "2026-12-31",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_B2",
-      "sectorName": "PZ_B2 — Demo Mosque B1",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Scout Unit 04"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 4,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Humaid Al Marri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 02"
-      ],
-      "demandScore": 8
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_C3-M",
-      "date": "2026-12-31",
-      "shift": "Morning (06–14)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Rashid Al Nuaimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 60
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_C3-P",
-      "date": "2026-12-31",
-      "shift": "Peak (14–22)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Ali Al Hashimi"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 81
-    },
-    {
-      "id": "SCH-2026-12-31-PZ_C3-N",
-      "date": "2026-12-31",
-      "shift": "Night (22–06)",
-      "sectorZoneId": "PZ_C3",
-      "sectorName": "PZ_C3 — Ibn battuta mall",
-      "requiredInspectors": 1,
-      "assignedInspectors": 1,
-      "requiredPatrols": 1,
-      "assignedPatrols": 1,
-      "requiredRobots": 1,
-      "assignedRobots": 1,
-      "assignedRobotNames": [
-        "Lynx Patrol 01"
-      ],
-      "enabledAssets": [
-        "inspector",
-        "patrol",
-        "robot"
-      ],
-      "coverageScope": "all",
-      "sweepsPerShift": 32,
-      "targetSlotsCount": 20,
-      "shortageInspectors": 0,
-      "shortagePatrols": 0,
-      "riskLevel": "ok",
-      "status": "approved",
-      "assignedInspectorNames": [
-        "Tariq Al Ameri"
-      ],
-      "assignedPatrolNames": [
-        "Smart ANPR Patrol 01"
-      ],
-      "demandScore": 39
     },
     {
       "id": "SCH-2026-12-31-PZ_D4-M",
@@ -2943,7 +710,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -2978,7 +745,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -3013,7 +780,7 @@
         "patrol",
         "robot"
       ],
-      "coverageScope": "all",
+      "coverageScope": "specific",
       "sweepsPerShift": 32,
       "targetSlotsCount": 18,
       "shortageInspectors": 0,
@@ -3057,7 +824,7 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     },
     {
       "id": "RT-PATROL-AUH-02",
@@ -3086,7 +853,7 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     },
     {
       "id": "RT-PATROL-AUH-03",
@@ -3115,7 +882,7 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     },
     {
       "id": "RT-lynx-local-01",
@@ -3144,7 +911,7 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     },
     {
       "id": "RT-rover-03",
@@ -3173,7 +940,7 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     },
     {
       "id": "RT-scout-04",
@@ -3202,7 +969,7 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     },
     {
       "id": "RT-INS-01",
@@ -3231,7 +998,7 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     },
     {
       "id": "RT-INS-02",
@@ -3260,38 +1027,12 @@
       "plannedCompletionPct": 100,
       "actualCompletionPct": 0,
       "status": "active",
-      "generatedAt": "2026-12-25T13:44:11.014Z"
+      "generatedAt": "2026-12-25T14:14:50.958Z"
     }
   ],
   "correctiveTasks": [
     {
-      "id": "COV-270186",
-      "zoneId": "PZ_D4",
-      "reason": "overdue_cycle",
-      "priority": "high",
-      "assignedResourceId": "INS-01",
-      "assignedResourceName": "Rashid Al Nuaimi",
-      "assignedResourceKind": "inspector",
-      "distanceKm": 0,
-      "etaMinutes": 2,
-      "status": "dispatched",
-      "createdAt": "2026-12-25T13:44:30.186Z"
-    },
-    {
-      "id": "COV-260987",
-      "zoneId": "PZ_D4",
-      "reason": "overdue_cycle",
-      "priority": "high",
-      "assignedResourceId": "INS-01",
-      "assignedResourceName": "Rashid Al Nuaimi",
-      "assignedResourceKind": "inspector",
-      "distanceKm": 0,
-      "etaMinutes": 2,
-      "status": "dispatched",
-      "createdAt": "2026-12-25T13:44:20.987Z"
-    },
-    {
-      "id": "AUTO-I-PZ_A1-0-8438",
+      "id": "AUTO-I-PZ_A1-0-3459",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -3332,10 +1073,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.438Z"
+      "createdAt": "2026-12-25T14:14:43.459Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-0-8574",
+      "id": "AUTO-P-PZ_A1-0-3460",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3376,10 +1117,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.574Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-0-8574",
+      "id": "AUTO-R-PZ_A1-0-3460",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3420,10 +1161,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.574Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-1-8574",
+      "id": "AUTO-I-PZ_A1-1-3460",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -3464,10 +1205,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.574Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-1-8683",
+      "id": "AUTO-P-PZ_A1-1-3460",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -3508,10 +1249,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.683Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-1-8683",
+      "id": "AUTO-R-PZ_A1-1-3460",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -3552,10 +1293,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.683Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-2-8683",
+      "id": "AUTO-I-PZ_A1-2-3460",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -3596,10 +1337,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.683Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-2-8792",
+      "id": "AUTO-P-PZ_A1-2-3460",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3640,10 +1381,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.792Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-2-8792",
+      "id": "AUTO-R-PZ_A1-2-3460",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3684,10 +1425,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.792Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-0-8792",
+      "id": "AUTO-I-PZ_B2-0-3460",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -3706,10 +1447,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.792Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-0-8906",
+      "id": "AUTO-P-PZ_B2-0-3460",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3728,10 +1469,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.906Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-0-8906",
+      "id": "AUTO-R-PZ_B2-0-3460",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3750,10 +1491,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.906Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-1-8906",
+      "id": "AUTO-I-PZ_B2-1-3460",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -3772,10 +1513,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:08.906Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-1-9008",
+      "id": "AUTO-P-PZ_B2-1-3460",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "high",
@@ -3794,10 +1535,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.008Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-1-9008",
+      "id": "AUTO-R-PZ_B2-1-3460",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "high",
@@ -3816,10 +1557,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.008Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-2-9008",
+      "id": "AUTO-I-PZ_B2-2-3460",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -3838,10 +1579,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.008Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-2-9120",
+      "id": "AUTO-P-PZ_B2-2-3460",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3860,10 +1601,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.120Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-2-9120",
+      "id": "AUTO-R-PZ_B2-2-3460",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3882,10 +1623,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.120Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-0-9120",
+      "id": "AUTO-I-PZ_C3-0-3460",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -3920,10 +1661,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.120Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-0-9224",
+      "id": "AUTO-P-PZ_C3-0-3460",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3958,10 +1699,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.224Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-0-9224",
+      "id": "AUTO-R-PZ_C3-0-3460",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -3996,10 +1737,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.224Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-1-9224",
+      "id": "AUTO-I-PZ_C3-1-3460",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -4034,10 +1775,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.224Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-1-9329",
+      "id": "AUTO-P-PZ_C3-1-3460",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "high",
@@ -4072,10 +1813,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.329Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-1-9329",
+      "id": "AUTO-R-PZ_C3-1-3460",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "high",
@@ -4110,10 +1851,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.329Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-2-9329",
+      "id": "AUTO-I-PZ_C3-2-3460",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -4148,10 +1889,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.329Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-2-9437",
+      "id": "AUTO-P-PZ_C3-2-3460",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4186,10 +1927,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.437Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-2-9437",
+      "id": "AUTO-R-PZ_C3-2-3460",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4224,10 +1965,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.437Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-0-9437",
+      "id": "AUTO-I-PZ_D4-0-3460",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -4260,10 +2001,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.437Z"
+      "createdAt": "2026-12-25T14:14:43.460Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-0-9544",
+      "id": "AUTO-P-PZ_D4-0-3461",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4296,10 +2037,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.544Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-0-9544",
+      "id": "AUTO-R-PZ_D4-0-3461",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4332,10 +2073,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.544Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-1-9544",
+      "id": "AUTO-I-PZ_D4-1-3461",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -4368,10 +2109,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.544Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-1-9660",
+      "id": "AUTO-P-PZ_D4-1-3461",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "high",
@@ -4404,10 +2145,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.660Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-1-9660",
+      "id": "AUTO-R-PZ_D4-1-3461",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "high",
@@ -4440,10 +2181,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.660Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-2-9660",
+      "id": "AUTO-I-PZ_D4-2-3461",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -4476,10 +2217,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.660Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-2-9769",
+      "id": "AUTO-P-PZ_D4-2-3461",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4512,10 +2253,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.769Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-2-9769",
+      "id": "AUTO-R-PZ_D4-2-3461",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4548,10 +2289,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:44:09.769Z"
+      "createdAt": "2026-12-25T14:14:43.461Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-0-8402",
+      "id": "AUTO-I-PZ_A1-0-5422",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -4592,10 +2333,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-0-8402",
+      "id": "AUTO-P-PZ_A1-0-5422",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4636,10 +2377,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-0-8402",
+      "id": "AUTO-R-PZ_A1-0-5422",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4680,10 +2421,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-1-8402",
+      "id": "AUTO-I-PZ_A1-1-5422",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -4724,10 +2465,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-1-8402",
+      "id": "AUTO-P-PZ_A1-1-5422",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -4768,10 +2509,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-1-8402",
+      "id": "AUTO-R-PZ_A1-1-5422",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -4812,10 +2553,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-2-8402",
+      "id": "AUTO-I-PZ_A1-2-5422",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -4856,10 +2597,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-2-8402",
+      "id": "AUTO-P-PZ_A1-2-5422",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4900,10 +2641,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-2-8402",
+      "id": "AUTO-R-PZ_A1-2-5422",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4944,10 +2685,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-0-8402",
+      "id": "AUTO-I-PZ_B2-0-5422",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -4966,10 +2707,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-0-8402",
+      "id": "AUTO-P-PZ_B2-0-5422",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -4988,10 +2729,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-0-8402",
+      "id": "AUTO-R-PZ_B2-0-5422",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5010,10 +2751,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-1-8402",
+      "id": "AUTO-I-PZ_B2-1-5422",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -5032,10 +2773,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-1-8402",
+      "id": "AUTO-P-PZ_B2-1-5422",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "high",
@@ -5054,10 +2795,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-1-8402",
+      "id": "AUTO-R-PZ_B2-1-5422",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "high",
@@ -5076,10 +2817,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.422Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-2-8402",
+      "id": "AUTO-I-PZ_B2-2-5423",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -5098,10 +2839,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-2-8402",
+      "id": "AUTO-P-PZ_B2-2-5423",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5120,10 +2861,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-2-8402",
+      "id": "AUTO-R-PZ_B2-2-5423",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5142,10 +2883,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-0-8402",
+      "id": "AUTO-I-PZ_C3-0-5423",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -5180,10 +2921,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-0-8402",
+      "id": "AUTO-P-PZ_C3-0-5423",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5218,10 +2959,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-0-8402",
+      "id": "AUTO-R-PZ_C3-0-5423",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5256,10 +2997,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-1-8402",
+      "id": "AUTO-I-PZ_C3-1-5423",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -5294,10 +3035,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-1-8402",
+      "id": "AUTO-P-PZ_C3-1-5423",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "high",
@@ -5332,10 +3073,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-1-8402",
+      "id": "AUTO-R-PZ_C3-1-5423",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "high",
@@ -5370,10 +3111,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-2-8402",
+      "id": "AUTO-I-PZ_C3-2-5423",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -5408,10 +3149,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-2-8402",
+      "id": "AUTO-P-PZ_C3-2-5423",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5446,10 +3187,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-2-8402",
+      "id": "AUTO-R-PZ_C3-2-5423",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5484,10 +3225,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.402Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-0-8403",
+      "id": "AUTO-I-PZ_D4-0-5423",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -5520,10 +3261,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-0-8403",
+      "id": "AUTO-P-PZ_D4-0-5423",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5556,10 +3297,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-0-8403",
+      "id": "AUTO-R-PZ_D4-0-5423",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5592,10 +3333,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-1-8403",
+      "id": "AUTO-I-PZ_D4-1-5423",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -5628,10 +3369,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-1-8403",
+      "id": "AUTO-P-PZ_D4-1-5423",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "high",
@@ -5664,10 +3405,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-1-8403",
+      "id": "AUTO-R-PZ_D4-1-5423",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "high",
@@ -5700,10 +3441,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-2-8403",
+      "id": "AUTO-I-PZ_D4-2-5423",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -5736,10 +3477,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.423Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-2-8403",
+      "id": "AUTO-P-PZ_D4-2-5424",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5772,10 +3513,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.424Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-2-8403",
+      "id": "AUTO-R-PZ_D4-2-5424",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5808,10 +3549,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:38.403Z"
+      "createdAt": "2026-12-25T14:13:45.424Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-0-2939",
+      "id": "AUTO-I-PZ_A1-0-0872",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -5852,10 +3593,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.939Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-0-2939",
+      "id": "AUTO-P-PZ_A1-0-0872",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5896,10 +3637,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.939Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-0-2939",
+      "id": "AUTO-R-PZ_A1-0-0872",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -5940,10 +3681,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.939Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-1-2939",
+      "id": "AUTO-I-PZ_A1-1-0872",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -5984,10 +3725,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.939Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-1-2939",
+      "id": "AUTO-P-PZ_A1-1-0872",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -6028,10 +3769,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.939Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-1-2939",
+      "id": "AUTO-R-PZ_A1-1-0872",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -6072,10 +3813,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.939Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-2-2940",
+      "id": "AUTO-I-PZ_A1-2-0872",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -6116,10 +3857,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-2-2940",
+      "id": "AUTO-P-PZ_A1-2-0872",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6160,10 +3901,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.872Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-2-2940",
+      "id": "AUTO-R-PZ_A1-2-0872",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6204,10 +3945,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-0-2940",
+      "id": "AUTO-I-PZ_B2-0-0873",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -6226,10 +3967,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-0-2940",
+      "id": "AUTO-P-PZ_B2-0-0873",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6248,10 +3989,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-0-2940",
+      "id": "AUTO-R-PZ_B2-0-0873",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6270,10 +4011,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-1-2940",
+      "id": "AUTO-I-PZ_B2-1-0873",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -6292,10 +4033,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-1-2940",
+      "id": "AUTO-P-PZ_B2-1-0873",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "high",
@@ -6314,10 +4055,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-1-2940",
+      "id": "AUTO-R-PZ_B2-1-0873",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "high",
@@ -6336,10 +4077,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-2-2940",
+      "id": "AUTO-I-PZ_B2-2-0873",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -6358,10 +4099,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-2-2940",
+      "id": "AUTO-P-PZ_B2-2-0873",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6380,10 +4121,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-2-2940",
+      "id": "AUTO-R-PZ_B2-2-0873",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6402,10 +4143,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-0-2940",
+      "id": "AUTO-I-PZ_C3-0-0873",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -6440,10 +4181,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-0-2940",
+      "id": "AUTO-P-PZ_C3-0-0873",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6478,10 +4219,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-0-2940",
+      "id": "AUTO-R-PZ_C3-0-0873",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6516,10 +4257,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.940Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-1-2941",
+      "id": "AUTO-I-PZ_C3-1-0873",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -6554,10 +4295,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-1-2941",
+      "id": "AUTO-P-PZ_C3-1-0873",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "high",
@@ -6592,10 +4333,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-1-2941",
+      "id": "AUTO-R-PZ_C3-1-0873",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "high",
@@ -6630,10 +4371,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_C3-2-2941",
+      "id": "AUTO-I-PZ_C3-2-0873",
       "zoneId": "PZ_C3",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -6668,10 +4409,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_C3-2-2941",
+      "id": "AUTO-P-PZ_C3-2-0873",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6706,10 +4447,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_C3-2-2941",
+      "id": "AUTO-R-PZ_C3-2-0873",
       "zoneId": "PZ_C3",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6744,10 +4485,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-0-2941",
+      "id": "AUTO-I-PZ_D4-0-0873",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -6780,10 +4521,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-0-2941",
+      "id": "AUTO-P-PZ_D4-0-0873",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6816,10 +4557,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-0-2941",
+      "id": "AUTO-R-PZ_D4-0-0873",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -6852,10 +4593,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-1-2941",
+      "id": "AUTO-I-PZ_D4-1-0873",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -6888,10 +4629,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-1-2941",
+      "id": "AUTO-P-PZ_D4-1-0873",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "high",
@@ -6924,10 +4665,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-1-2941",
+      "id": "AUTO-R-PZ_D4-1-0873",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "high",
@@ -6960,10 +4701,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_D4-2-2941",
+      "id": "AUTO-I-PZ_D4-2-0873",
       "zoneId": "PZ_D4",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -6996,10 +4737,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-P-PZ_D4-2-2941",
+      "id": "AUTO-P-PZ_D4-2-0873",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7032,10 +4773,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-R-PZ_D4-2-2941",
+      "id": "AUTO-R-PZ_D4-2-0873",
       "zoneId": "PZ_D4",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7068,10 +4809,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:32.941Z"
+      "createdAt": "2026-12-25T14:13:40.873Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-0-0010",
+      "id": "AUTO-I-PZ_A1-0-0340",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -7112,10 +4853,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-0-0010",
+      "id": "AUTO-P-PZ_A1-0-0340",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7156,10 +4897,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-0-0010",
+      "id": "AUTO-R-PZ_A1-0-0340",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7200,10 +4941,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-1-0010",
+      "id": "AUTO-I-PZ_A1-1-0340",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "critical",
@@ -7244,10 +4985,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-1-0010",
+      "id": "AUTO-P-PZ_A1-1-0340",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -7288,10 +5029,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-1-0010",
+      "id": "AUTO-R-PZ_A1-1-0340",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "high",
@@ -7332,10 +5073,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-I-PZ_A1-2-0010",
+      "id": "AUTO-I-PZ_A1-2-0340",
       "zoneId": "PZ_A1",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -7376,10 +5117,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-P-PZ_A1-2-0010",
+      "id": "AUTO-P-PZ_A1-2-0340",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7420,10 +5161,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-R-PZ_A1-2-0010",
+      "id": "AUTO-R-PZ_A1-2-0340",
       "zoneId": "PZ_A1",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7464,10 +5205,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.010Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-I-PZ_B2-0-0011",
+      "id": "AUTO-I-PZ_B2-0-0340",
       "zoneId": "PZ_B2",
       "reason": "overdue_cycle",
       "priority": "high",
@@ -7486,10 +5227,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.011Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-P-PZ_B2-0-0011",
+      "id": "AUTO-P-PZ_B2-0-0340",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7508,10 +5249,10 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.011Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     },
     {
-      "id": "AUTO-R-PZ_B2-0-0011",
+      "id": "AUTO-R-PZ_B2-0-0340",
       "zoneId": "PZ_B2",
       "reason": "missed_bay",
       "priority": "medium",
@@ -7530,7 +5271,7 @@
       ],
       "coverageScope": "all",
       "sweepIntervalMinutes": 15,
-      "createdAt": "2026-12-25T13:14:00.011Z"
+      "createdAt": "2026-12-25T14:13:20.340Z"
     }
   ],
   "bayLastVerified": {},
