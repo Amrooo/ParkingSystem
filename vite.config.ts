@@ -133,7 +133,6 @@ export default defineConfig(() => {
                 '**/data/**',
                 '**/dist/**',
                 '**/dist-mobile/**',
-                '**/.aistudio/**',
               ],
             },
     },
