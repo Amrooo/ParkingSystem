@@ -1,5 +1,17 @@
 [
   {
+    "id": "LRN-1798204707606-953",
+    "rawPlate": "DXB B 74630",
+    "finalPlate": "DXB B 74630",
+    "emirate": "DXB",
+    "category": "private",
+    "wasCorrected": false,
+    "confidence": 0.98,
+    "source": "field_inspector",
+    "actor": "Rashid Al Nuaimi",
+    "createdAt": "2026-12-25T13:18:27.606Z"
+  },
+  {
     "id": "LRN-1798021248257-175",
     "rawPlate": "AJM A 56461",
     "finalPlate": "AJM A 56461",

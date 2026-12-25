@@ -79,6 +79,7 @@ export interface ScheduleShiftEntry {
   riskLevel: 'ok' | 'warning' | 'critical';
   status: 'draft' | 'approved';
   assignedInspectorNames: string[];
+  assignedPatrolNames?: string[];
   demandScore: number;
 }
 
@@ -281,6 +282,17 @@ export interface CoverageControlDeps {
   fieldInspectors: FieldInspectorUnit[];
   patrolUnits: PatrolUnit[];
   requireRoles: (...roles: any[]) => RequestHandler;
+  onDispatchInspectorTask?: (payload: {
+    taskId: string;
+    inspectorId: string;
+    inspectorName: string;
+    zoneId: string;
+    shiftLabel: string;
+    targetSlots: string[];
+    sweepIntervalMinutes: number;
+    priority: 'critical' | 'high' | 'medium';
+    reminderMessage: string;
+  }) => void;
 }
 
 export function registerCoverageControlRoutes(app: Express, deps: CoverageControlDeps): void {
@@ -655,6 +667,7 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
             riskLevel: shortageInspectors > 0 || shortagePatrols > 0 ? (isPeak ? 'critical' : 'warning') : 'ok',
             status: autoAlertTasks ? 'approved' : 'draft',
             assignedInspectorNames: shiftInsp.map((i) => i.name),
+            assignedPatrolNames: shiftPat.map((p) => p.name || p.id),
             demandScore,
           });
 
@@ -663,22 +676,35 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
             const slotPreview = slotCodes.length > 0 ? slotCodes.slice(0, 6).join(', ') + (slotCodes.length > 6 ? ` (+${slotCodes.length - 6})` : '') : `${bayCount} bays`;
             if (useInspector && shiftInsp[0]) {
               const dist = shiftInsp[0].zoneId === z.id ? 0.2 : Number(haversineKm(shiftInsp[0].lat || z.lat || 24.49, shiftInsp[0].lng || z.lng || 54.37, z.lat || 24.49, z.lng || 54.37).toFixed(2));
+              const taskId = `AUTO-I-${z.id}-${shIdx}-${Date.now().toString().slice(-4)}`;
+              const reminderMsg = `Reminder: Start slot-by-slot scan in ${z.code || z.id} (${bayCount} slots · every ${sweepIntervalMin}m): ${slotPreview}`;
               createdAlerts.push({
-                id: `AUTO-I-${z.id}-${shIdx}-${Date.now().toString().slice(-4)}`,
+                id: taskId,
                 zoneId: z.id,
                 reason: 'overdue_cycle',
                 priority: isPeak ? 'critical' : 'high',
                 assignedResourceId: shiftInsp[0].id,
                 assignedResourceName: `${shiftInsp[0].name} · ${sh}`,
                 assignedResourceKind: 'inspector',
-                distanceKm: dist,
-                etaMinutes: Math.max(2, Math.round(dist * 4)),
+                distanceKm: Math.min(25, dist),
+                etaMinutes: Math.min(45, Math.max(2, Math.round(dist * 4))),
                 status: 'dispatched',
-                reminderMessage: `Reminder: Start slot-by-slot scan in ${z.code || z.id} (${bayCount} slots · every ${sweepIntervalMin}m): ${slotPreview}`,
+                reminderMessage: reminderMsg,
                 targetSlots: slotCodes,
                 coverageScope,
                 sweepIntervalMinutes: sweepIntervalMin,
                 createdAt: new Date().toISOString(),
+              });
+              deps.onDispatchInspectorTask?.({
+                taskId,
+                inspectorId: shiftInsp[0].id,
+                inspectorName: shiftInsp[0].name,
+                zoneId: z.id,
+                shiftLabel: sh,
+                targetSlots: slotCodes,
+                sweepIntervalMinutes: sweepIntervalMin,
+                priority: isPeak ? 'critical' : 'high',
+                reminderMessage: reminderMsg,
               });
             }
             if (usePatrol && shiftPat[0] && requiredPatrols > 0) {
@@ -813,10 +839,73 @@ export function registerCoverageControlRoutes(app: Express, deps: CoverageContro
       ok: true,
       ...snap,
       config: store.config,
-      schedules: store.schedules.slice(0, 60),
+      schedules: store.schedules.slice(0, 84),
       routes: store.routes,
-      correctiveTasks: store.correctiveTasks.slice(0, 40),
+      correctiveTasks: store.correctiveTasks.slice(0, 60),
+      resources: {
+        inspectors: deps.fieldInspectors.map((i) => ({ id: i.id, name: i.name, nameAr: (i as any).nameAr, zoneId: i.zoneId, status: i.status })),
+        patrols: deps.patrolUnits.map((p) => ({ id: p.id, name: p.name, zoneId: p.zoneId, status: p.status })),
+        robots: deps.robots.map((r) => ({ id: r.id, name: r.name || r.id, zoneId: r.zoneId, status: r.status })),
+      },
+      areas: Array.from(
+        new Map(
+          deps.zones.map((z) => [
+            z.areaId || 'PA-01',
+            { id: z.areaId || 'PA-01', name: z.areaName || z.name || z.areaId || 'Main Parking Area' },
+          ])
+        ).values()
+      ),
     });
+  });
+
+  // Manual Admin Override for any auto-suggested shift (change Inspector / Patrol / Robot / Approve)
+  app.patch('/api/hub/coverage/schedules/:id', deps.requireRoles('admin', 'ops'), (req, res) => {
+    const sch = store.schedules.find((s) => s.id === req.params.id);
+    if (!sch) return res.status(404).json({ ok: false, error: 'Schedule shift not found' });
+    const body = req.body || {};
+    if (Array.isArray(body.assignedInspectorNames)) {
+      sch.assignedInspectorNames = body.assignedInspectorNames.map(String).filter(Boolean);
+      sch.assignedInspectors = sch.assignedInspectorNames.length;
+      sch.shortageInspectors = Math.max(0, sch.requiredInspectors - sch.assignedInspectors);
+    }
+    if (Array.isArray(body.assignedPatrolNames)) {
+      const nextPatrols = body.assignedPatrolNames.map(String).filter(Boolean);
+      sch.assignedPatrolNames = nextPatrols;
+      sch.assignedPatrols = nextPatrols.length;
+      sch.shortagePatrols = Math.max(0, sch.requiredPatrols - sch.assignedPatrols);
+    }
+    if (Array.isArray(body.assignedRobotNames)) {
+      const nextRobots = body.assignedRobotNames.map(String).filter(Boolean);
+      sch.assignedRobotNames = nextRobots;
+      sch.assignedRobots = nextRobots.length;
+    }
+    if (body.status === 'approved' || body.status === 'draft') {
+      sch.status = body.status;
+    }
+    sch.riskLevel = sch.shortageInspectors > 0 || sch.shortagePatrols > 0 ? 'warning' : 'ok';
+    saveStore(store);
+
+    // Push updated shift assignment live to the newly assigned inspector's portal
+    if (sch.assignedInspectorNames?.[0]) {
+      const targetInsp = deps.fieldInspectors.find((i) => i.name === sch.assignedInspectorNames[0]);
+      if (targetInsp) {
+        const zoneSpaces = deps.spaces.filter((s) => s.zoneId === sch.sectorZoneId);
+        const slotCodes = zoneSpaces.map((s) => s.code || s.id).slice(0, 30);
+        const z = deps.zones.find((zn) => zn.id === sch.sectorZoneId);
+        deps.onDispatchInspectorTask?.({
+          taskId: `PATROL-OVR-${sch.id}-${Date.now().toString().slice(-4)}`,
+          inspectorId: targetInsp.id,
+          inspectorName: targetInsp.name,
+          zoneId: sch.sectorZoneId,
+          shiftLabel: sch.shift,
+          targetSlots: slotCodes,
+          sweepIntervalMinutes: store.config.cycleMinutes || 15,
+          priority: sch.riskLevel === 'warning' ? 'high' : 'medium',
+          reminderMessage: `Scheduled Patrol Assigned (${sch.shift}) in ${z?.code || sch.sectorZoneId} (${slotCodes.length} slots): ${slotCodes.slice(0, 6).join(', ')}${slotCodes.length > 6 ? ` (+${slotCodes.length - 6})` : ''}`,
+        });
+      }
+    }
+    res.json({ ok: true, schedule: sch });
   });
 
   app.post('/api/hub/coverage/schedules/generate', deps.requireRoles('admin', 'ops'), (req, res) => {

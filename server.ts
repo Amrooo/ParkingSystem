@@ -7775,6 +7775,59 @@ async function startServer() {
     fieldInspectors,
     patrolUnits,
     requireRoles,
+    onDispatchInspectorTask: (payload) => {
+      const zone = zones.find((z) => z.id === payload.zoneId);
+      const ins = fieldInspectors.find((i) => i.id === payload.inspectorId);
+      const nowIsoStr = new Date().toISOString();
+      const exists = opsIncidents.some(
+        (inc) =>
+          inc.id === payload.taskId ||
+          (inc.zoneId === payload.zoneId &&
+            inc.assignedInspectorId === payload.inspectorId &&
+            inc.status !== 'closed' &&
+            String(inc.title || '').includes(payload.shiftLabel))
+      );
+      if (exists) return;
+      opsIncidents.unshift({
+        id: payload.taskId,
+        title: `Patrol & Slot Scan Reminder · ${payload.shiftLabel}`,
+        titleAr: `تذكير دورية ومسح المواقف · ${payload.shiftLabel}`,
+        type: 'unpaid_cluster',
+        severity: payload.priority === 'critical' ? 'high' : payload.priority === 'high' ? 'high' : 'medium',
+        status: 'dispatched',
+        stage: 'dispatched',
+        areaId: zone?.areaId,
+        zoneId: payload.zoneId,
+        zoneName: zone?.name || payload.zoneId,
+        spaceId: payload.targetSlots[0] || zone?.code || payload.zoneId,
+        lat: zone?.lat ?? 24.4926,
+        lng: zone?.lng ?? 54.3714,
+        description: payload.reminderMessage,
+        descriptionAr: `تذكير بدء المسح الدوري كل ${payload.sweepIntervalMinutes} دقيقة في ${zone?.code || payload.zoneId} (${payload.targetSlots.length} موقف): ${payload.targetSlots.slice(0, 6).join(', ')}`,
+        createdAt: nowIsoStr,
+        dispatchedAt: nowIsoStr,
+        assignedInspectorId: ins?.id || payload.inspectorId,
+        assignedInspectorEmail: ins?.email || null,
+        assignedInspectorName: ins?.name || payload.inspectorName,
+        assignedInspectorNameAr: ins?.nameAr || payload.inspectorName,
+      });
+      emitPortalNotification({
+        targetRoles: ['inspector', 'ops', 'admin'],
+        targetInspectorId: ins?.id || payload.inspectorId,
+        targetEmail: ins?.email || null,
+        category: 'grace_followup',
+        severity: payload.priority === 'critical' ? 'urgent' : 'warning',
+        title: `New Scheduled Patrol · ${zone?.code || payload.zoneId}`,
+        titleAr: `دورية مجدولة جديدة · ${zone?.code || payload.zoneId}`,
+        message: payload.reminderMessage,
+        messageAr: `تذكير مسح المواقف كل ${payload.sweepIntervalMinutes} دقيقة في ${zone?.name || payload.zoneId}`,
+        zoneId: payload.zoneId,
+        spaceId: payload.targetSlots[0] || undefined,
+        entityId: payload.taskId,
+      });
+      savePersistedWorkspaceState();
+      broadcastState();
+    },
   });
   app.get('/api/auth/status', (_req, res) => {
     const cfg = isAuthConfigured();
@@ -10426,12 +10479,17 @@ async function startServer() {
         if (fu.caseId) citedFollowUpIds.add(fu.caseId);
       }
     }
-    // Auto-close any linked grace-expired re-inspection tasks
+    // Auto-close any linked grace-expired re-inspection or plate-matching tasks so they move to Tasks Log
     for (const inc of opsIncidents) {
+      const samePlate =
+        Boolean(inc.plate) &&
+        plateFingerprint(String(inc.plate)) === plateFingerprint(cleanPlate) &&
+        (!inc.zoneId || inc.zoneId === resolvedZoneId);
       if (
         inc.status !== 'closed' &&
         ((incidentId && inc.id === incidentId) ||
-          (inc.linkedViolationId && (inc.linkedViolationId === newCase.id || citedFollowUpIds.has(inc.linkedViolationId))))
+          (inc.linkedViolationId && (inc.linkedViolationId === newCase.id || citedFollowUpIds.has(inc.linkedViolationId))) ||
+          samePlate)
       ) {
         inc.status = 'closed';
         inc.stage = 'closed';

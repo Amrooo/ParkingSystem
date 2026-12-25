@@ -1581,7 +1581,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
 
   const handleIssueFine = async (overridePhotoUrl?: string, overrideViolationType?: string) => {
     if (!formattedCheckPlate) return;
-    const effectiveImageUrl = overridePhotoUrl || finePhoto;
+    const effectiveImageUrl = overridePhotoUrl || finePhoto || activeReinspectFollowUp?.initialPhotoUrl || '';
     const effectiveViolationType = overrideViolationType || fineType;
     setBusy(true);
     try {
@@ -1692,8 +1692,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
   };
 
   const sortedFollowUps = useMemo(() => {
-    return [...followUps].sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
-  }, [followUps]);
+    // Only show active (unexpired) grace timers in the Grace Period tab.
+    // Expired vehicles are promoted to Tasks (opsIncidents) automatically.
+    return [...followUps]
+      .filter((fu) => new Date(fu.dueAt).getTime() > nowMs)
+      .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
+  }, [followUps, nowMs]);
 
   const expiredFollowUpsCount = useMemo(() => {
     return followUps.filter((fu) => new Date(fu.dueAt).getTime() <= nowMs).length;
@@ -1790,7 +1794,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
         id: 'grace',
         icon: Icon3DClockGrace,
         label: pickLang(lang, { en: 'Grace', ar: 'المهلة' }),
-        count: followUps.length,
+        count: sortedFollowUps.length,
         urgent: expiredFollowUpsCount > 0,
       },
       {
@@ -1974,7 +1978,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                     {pickLang(lang, { en: 'Grace', ar: 'المهلة' })}
                   </div>
                   <div className="text-lg font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400 leading-tight">
-                    {followUps.length}
+                    {sortedFollowUps.length}
                   </div>
                 </div>
               </div>
@@ -2565,23 +2569,6 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                 )}
                                 <span>{buttonLabel}</span>
                               </button>
-                              {isVehicleTask && (
-                                <button
-                                  type="button"
-                                  title={pickLang(lang, { en: 'Field Action / Report', ar: 'إجراء ميداني / تقرير' })}
-                                  onClick={() => {
-                                    setClosingTask(task);
-                                    setCloseOutcome('resolved');
-                                    setCloseNote('');
-                                    setClosePhoto('');
-                                    setClosePhotos([]);
-                                  }}
-                                  className="min-h-[44px] px-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
-                                >
-                                  <Wrench className="w-4 h-4" />
-                                  <span className="hidden sm:inline">{pickLang(lang, { en: 'Report', ar: 'تقرير' })}</span>
-                                </button>
-                              )}
                             </>
                           );
                         })()}
@@ -2599,25 +2586,11 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                 : pickLang(lang, { en: 'Arrived', ar: 'وصول' })}
                           </button>
                         )}
-                        {isTaskGraceActive ? (
+                        {isTaskGraceActive && (
                           <span className="min-h-[44px] px-3.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
                             <Clock className="w-3.5 h-3.5" />
                             <span>{pickLang(lang, { en: 'Waiting Grace', ar: 'انتظار المهلة' })}</span>
                           </span>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setClosingTask(task);
-                              setCloseOutcome('resolved');
-                              setCloseNote('');
-                              setClosePhoto('');
-                            }}
-                            className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-600 hover:text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            {pickLang(lang, { en: 'Close with Photo', ar: 'إغلاق بصورة' })}
-                          </button>
                         )}
                       </div>
                     </article>
@@ -2653,7 +2626,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                       {myTasks.length} {lang === 'ar' ? 'مهام' : 'Tasks'}
                     </button>
                     <span className="px-2.5 py-1 rounded-full bg-amber-400/25 border border-amber-300/40 text-amber-100">
-                      {followUps.length} {lang === 'ar' ? 'مهلة نشطة' : 'Grace'}
+                      {sortedFollowUps.length} {lang === 'ar' ? 'مهلة نشطة' : 'Grace'}
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-rose-500/30 border border-rose-300/40 text-rose-100">
                       {returnedCases.length} {lang === 'ar' ? 'مُعادة' : 'Returned'}
@@ -3966,7 +3939,12 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
           });
         }}
         onSubmitViolationNow={() => {
-          void handleIssueFine();
+          void (async () => {
+            await handleIssueFine(finePhoto || activeReinspectFollowUp?.initialPhotoUrl || undefined);
+            setInquiryModalOpen(false);
+            setReinspectFollowUpId(null);
+            setReinspectPresence('');
+          })();
         }}
         onOpenCustomizeViolation={() => {
           setInquiryModalOpen(false);

@@ -55,7 +55,11 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
   const [cfgMaxPat, setCfgMaxPat] = useState(120);
   const [enabledAssets, setEnabledAssets] = useState<Array<'inspector' | 'patrol' | 'robot'>>(['inspector', 'patrol', 'robot']);
   const [coverageScope, setCoverageScope] = useState<'all' | 'specific'>('all');
+  const [selectedAreaFilter, setSelectedAreaFilter] = useState<string>('ALL');
   const [targetZoneIds, setTargetZoneIds] = useState<string[]>([]);
+  const [editInspector, setEditInspector] = useState<string>('');
+  const [editPatrol, setEditPatrol] = useState<string>('');
+  const [editRobot, setEditRobot] = useState<string>('');
 
   const toggleAssetType = (asset: 'inspector' | 'patrol' | 'robot') => {
     setEnabledAssets((prev) => {
@@ -292,78 +296,6 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                 ))}
               </div>
             </div>
-
-            {/* Per-Zone Assurance Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {filteredZones.map((z: any) => (
-                <div key={z.zoneId} className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3 shadow-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono text-xs font-black text-[#0054A6]">{z.code}</div>
-                      <div className="text-sm font-extrabold text-slate-900 dark:text-white">{z.name}</div>
-                      <div className="text-[10.5px] text-slate-500 capitalize">{z.environment.replace(/_/g, ' ')}</div>
-                    </div>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-black font-mono ${z.verifiedCoveragePct >= 100 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
-                      {z.verifiedCoveragePct}%
-                    </span>
-                  </div>
-
-                  {z.hasBlindSpot && (
-                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isAr ? 'توجد فجوة توثيق أو نقطة عمياء' : 'Blind spot / unverified bays detected'}</span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-4 gap-1.5 text-center text-[10px] font-mono">
-                    <div className="p-1.5 rounded bg-emerald-50 text-emerald-700"><strong>{z.completed}</strong><br />OK</div>
-                    <div className="p-1.5 rounded bg-sky-50 text-sky-700"><strong>{z.partial}</strong><br />Part</div>
-                    <div className="p-1.5 rounded bg-rose-50 text-rose-700"><strong>{z.overdue}</strong><br />Over</div>
-                    <div className="p-1.5 rounded bg-slate-100 text-slate-700"><strong>{z.unverified}</strong><br />Unv</div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const r = await authFetch('/api/hub/coverage/assign-optimal', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ zoneId: z.zoneId, reason: z.hasBlindSpot ? 'blind_spot' : 'overdue_cycle' }),
-                        });
-                        const j = await r.json();
-                        if (j.ok) {
-                          notify(isAr ? `تم إسناد مهمة تصحيحية إلى ${j.task.assignedResourceName}` : `Corrective task dispatched to ${j.task.assignedResourceName} (ETA ${j.task.etaMinutes}m)`);
-                          loadOverview();
-                        }
-                      }}
-                      className="flex-1 h-8 rounded-lg bg-[#0F2942] hover:bg-[#0054A6] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <Send className="w-3 h-3" />
-                      <span>{isAr ? 'إسناد مهمة تصحيحية' : 'Dispatch Gap Fix'}</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Corrective Tasks Log */}
-            {(data?.correctiveTasks || []).length > 0 && (
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="text-xs font-extrabold">{isAr ? 'المهام التصحيحية النشطة' : 'Active Corrective Coverage Tasks'}</div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {data.correctiveTasks.slice(0, 6).map((t: any) => (
-                    <div key={t.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between text-xs">
-                      <div>
-                        <div className="font-mono font-bold">{t.id} · {t.zoneId}</div>
-                        <div className="text-[10.5px] text-slate-500">{t.assignedResourceName} · ETA {t.etaMinutes}m · {t.reason}</div>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full bg-sky-100 text-[#0054A6] text-[10px] font-bold uppercase">{t.status}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </motion.div>
         )}
 
@@ -474,30 +406,75 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                 </div>
               </div>
 
-              {coverageScope === 'specific' && (data?.zones || []).length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/40">
-                  {(data.zones as any[]).map((z) => {
-                    const zid = z.zoneId || z.id;
-                    const selected = targetZoneIds.includes(zid);
-                    return (
-                      <button
-                        key={zid}
-                        type="button"
-                        onClick={() =>
-                          setTargetZoneIds((prev) =>
-                            prev.includes(zid) ? (prev.length > 1 ? prev.filter((id) => id !== zid) : prev) : [...prev, zid]
-                          )
-                        }
-                        className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer ${
-                          selected ? 'bg-amber-600 text-white' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-amber-200/80'
-                        }`}
-                      >
-                        {z.zoneCode || zid} · {z.zoneName || z.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              {coverageScope === 'specific' && (data?.zones || []).length > 0 && (() => {
+                const areasList: Array<{ id: string; name: string }> = data?.areas || [];
+                const allZ: any[] = data?.zones || [];
+                const filteredZ =
+                  selectedAreaFilter === 'ALL'
+                    ? allZ
+                    : allZ.filter((z) => (z.areaId || 'PA-01') === selectedAreaFilter);
+                return (
+                  <div className="p-2.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/40 space-y-2 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="flex flex-col gap-0.5 font-bold text-[10.5px] text-amber-900 dark:text-amber-200">
+                        <span>{isAr ? 'اختر منطقة المواقف (Parking Area)' : 'Select Parking Area'}</span>
+                        <select
+                          value={selectedAreaFilter}
+                          onChange={(e) => {
+                            const nextArea = e.target.value;
+                            setSelectedAreaFilter(nextArea);
+                            const nextZones = nextArea === 'ALL' ? allZ : allZ.filter((z) => (z.areaId || 'PA-01') === nextArea);
+                            if (nextZones.length > 0) setTargetZoneIds([nextZones[0].zoneId || nextZones[0].id]);
+                          }}
+                          className="h-8 px-2.5 rounded-lg border border-amber-300/80 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white"
+                        >
+                          <option value="ALL">{isAr ? 'كل المناطق' : 'All Parking Areas'}</option>
+                          {areasList.map((a) => (
+                            <option key={a.id} value={a.id}>{a.id} — {a.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-0.5 font-bold text-[10.5px] text-amber-900 dark:text-amber-200">
+                        <span>{isAr ? 'اختر الزون داخل المنطقة' : 'Quick Pick Zone Inside Area'}</span>
+                        <select
+                          value={targetZoneIds[0] || ''}
+                          onChange={(e) => {
+                            if (e.target.value) setTargetZoneIds([e.target.value]);
+                          }}
+                          className="h-8 px-2.5 rounded-lg border border-amber-300/80 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white"
+                        >
+                          {filteredZ.map((z) => {
+                            const zid = z.zoneId || z.id;
+                            return <option key={zid} value={zid}>{z.zoneCode || zid} — {z.zoneName || z.name}</option>;
+                          })}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {filteredZ.map((z) => {
+                        const zid = z.zoneId || z.id;
+                        const selected = targetZoneIds.includes(zid);
+                        return (
+                          <button
+                            key={zid}
+                            type="button"
+                            onClick={() =>
+                              setTargetZoneIds((prev) =>
+                                prev.includes(zid) ? (prev.length > 1 ? prev.filter((id) => id !== zid) : prev) : [...prev, zid]
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer ${
+                              selected ? 'bg-amber-600 text-white' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-amber-200/80'
+                            }`}
+                          >
+                            {z.zoneCode || zid} · {z.zoneName || z.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
@@ -637,7 +614,12 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                                   <td key={col.key} className="p-2 align-top">
                                     <button
                                       type="button"
-                                      onClick={() => setSelectedShiftCell(cell)}
+                                      onClick={() => {
+                                        setSelectedShiftCell(cell);
+                                        setEditInspector(cell.assignedInspectorNames?.[0] || '');
+                                        setEditPatrol(cell.assignedPatrolNames?.[0] || '');
+                                        setEditRobot(cell.assignedRobotNames?.[0] || '');
+                                      }}
                                       className={`w-full text-start p-2.5 rounded-xl border-s-4 transition-all cursor-pointer space-y-2 ${
                                         isShort
                                           ? 'border-s-rose-500 bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80'
@@ -699,37 +681,122 @@ export const CoverageControlCenterView: React.FC<{ lang?: Language }> = ({ lang 
                     </table>
                   </div>
 
-                  {/* Selected Shift Cell Detail & 1-Click Dispatch Action */}
+                  {/* Selected Shift Cell Inline Editor & Override Panel */}
                   {selectedShiftCell && (
-                    <div className="p-3.5 rounded-2xl bg-[#0F2942] text-white flex flex-wrap items-center justify-between gap-3 shadow-lg">
-                      <div className="space-y-0.5">
-                        <div className="text-xs font-black">
-                          {selectedShiftCell.date} · {selectedShiftCell.shift} — {selectedShiftCell.sectorName}
+                    <div className="p-4 rounded-2xl bg-[#0F2942] text-white space-y-3 shadow-lg">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-black">
+                            {selectedShiftCell.date} · {selectedShiftCell.shift} — {selectedShiftCell.sectorName}
+                          </div>
+                          <div className="text-[11px] text-sky-200">
+                            {isAr ? 'يمكنك تعديل المفتش أو الدورية أو الروبوت المقترح واعتماد التغيير مباشرة:' : 'Modify the auto-suggested inspector, patrol, or robot and save:'}{' '}
+                            · Load {selectedShiftCell.demandScore} min
+                          </div>
                         </div>
-                        <div className="text-[11px] text-sky-200">
-                          {isAr ? 'المفتشون المعينون:' : 'Assigned:'}{' '}
-                          {selectedShiftCell.assignedInspectorNames?.join(', ') || 'None'} · Load {selectedShiftCell.demandScore} min
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedShiftCell(null)}
+                          className="text-[11px] font-bold text-sky-200 hover:text-white cursor-pointer"
+                        >
+                          {isAr ? 'إغلاق' : 'Close'}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const r = await authFetch('/api/hub/coverage/assign-optimal', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ zoneId: selectedShiftCell.sectorZoneId, reason: 'overdue_cycle' }),
-                          });
-                          const j = await r.json();
-                          if (j.ok) {
-                            notify(isAr ? `تم إرسال تنبيه مهمة إلى ${j.task.assignedResourceName}` : `Alerted task dispatched to ${j.task.assignedResourceName}`);
-                            loadOverview();
-                          }
-                        }}
-                        className="h-9 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>{isAr ? 'إرسال تنبيه فوري للمكلف' : 'Send Live Alert / Dispatch Relief'}</span>
-                      </button>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                        <label className="flex flex-col gap-1 font-bold text-[10.5px] text-sky-200">
+                          <span>👤 {isAr ? 'المفتش المكلف' : 'Assigned Inspector'}</span>
+                          <select
+                            value={editInspector}
+                            onChange={(e) => setEditInspector(e.target.value)}
+                            className="h-9 px-2.5 rounded-xl bg-white text-slate-900 font-bold text-xs"
+                          >
+                            <option value="">{isAr ? '— غير معين —' : '— Unassigned —'}</option>
+                            {(data?.resources?.inspectors || []).map((ins: any) => (
+                              <option key={ins.id} value={ins.name}>
+                                {ins.name} ({ins.zoneId || 'Any'})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex flex-col gap-1 font-bold text-[10.5px] text-sky-200">
+                          <span>🚓 {isAr ? 'الدورية الذكية' : 'Assigned Patrol'}</span>
+                          <select
+                            value={editPatrol}
+                            onChange={(e) => setEditPatrol(e.target.value)}
+                            className="h-9 px-2.5 rounded-xl bg-white text-slate-900 font-bold text-xs"
+                          >
+                            <option value="">{isAr ? '— بدون دورية —' : '— None —'}</option>
+                            {(data?.resources?.patrols || []).map((pat: any) => (
+                              <option key={pat.id} value={pat.name || pat.id}>
+                                {pat.name || pat.id} ({pat.zoneId || 'Any'})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex flex-col gap-1 font-bold text-[10.5px] text-sky-200">
+                          <span>🤖 {isAr ? 'الروبوت الميداني' : 'Assigned Robot'}</span>
+                          <select
+                            value={editRobot}
+                            onChange={(e) => setEditRobot(e.target.value)}
+                            className="h-9 px-2.5 rounded-xl bg-white text-slate-900 font-bold text-xs"
+                          >
+                            <option value="">{isAr ? '— بدون روبوت —' : '— None —'}</option>
+                            {(data?.resources?.robots || []).map((rob: any) => (
+                              <option key={rob.id} value={rob.name || rob.id}>
+                                {rob.name || rob.id} ({rob.zoneId || 'Any'})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const r = await authFetch(`/api/hub/coverage/schedules/${encodeURIComponent(selectedShiftCell.id)}`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                assignedInspectorNames: editInspector ? [editInspector] : [],
+                                assignedPatrolNames: editPatrol ? [editPatrol] : [],
+                                assignedRobotNames: editRobot ? [editRobot] : [],
+                                status: 'approved',
+                              }),
+                            });
+                            const j = await r.json();
+                            if (j.ok) {
+                              setSelectedShiftCell(j.schedule);
+                              notify(isAr ? 'تم تحديث واعتماد الوردية بنجاح!' : 'Shift assignment updated & approved!');
+                              loadOverview();
+                            }
+                          }}
+                          className="h-9 px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'حفظ التعديل واعتماد الوردية' : 'Save & Approve Shift'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const r = await authFetch('/api/hub/coverage/assign-optimal', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ zoneId: selectedShiftCell.sectorZoneId, reason: 'overdue_cycle' }),
+                            });
+                            const j = await r.json();
+                            if (j.ok) {
+                              notify(isAr ? `تم إرسال تنبيه مهمة إلى ${j.task.assignedResourceName}` : `Alerted task dispatched to ${j.task.assignedResourceName}`);
+                              loadOverview();
+                            }
+                          }}
+                          className="h-9 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'إرسال تنبيه فوري للمكلف' : 'Send Live Alert / Dispatch Relief'}</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

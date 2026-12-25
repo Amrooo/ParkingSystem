@@ -2065,6 +2065,34 @@ export function ParkingAreaBuilderModal({
                     </div>
                   ))}
                 </div>
+
+                {/* Pre-Approval Auto-Patrol & Survey Plan Summary */}
+                <div className="mt-2 p-2.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200/80 dark:border-sky-800/50 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-[#0F2942] dark:text-sky-200">
+                      {isAr ? 'خطة المسح والدوريات قبل الاعتماد' : 'Pre-Approval Patrol & Auto-Assign Plan'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#0054A6] text-white font-mono text-[10px] font-bold">
+                      {isAr ? 'كل 15 دقيقة' : '15m Cycle'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-sky-200 text-[#0F2942] dark:text-sky-200 font-bold text-[10px]">
+                      👤 {isAr ? 'مفتش (3×8س)' : 'Inspector (3×8h)'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-sky-200 text-[#0F2942] dark:text-sky-200 font-bold text-[10px]">
+                      🚓 {isAr ? 'دورية ذكية' : 'ANPR Patrol'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-sky-200 text-[#0F2942] dark:text-sky-200 font-bold text-[10px]">
+                      🤖 {isAr ? 'روبوت ميداني' : 'Autonomous Robot'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-600 dark:text-slate-300">
+                    {isAr
+                      ? 'بعد الحفظ يمكنك تعديل أي وردية (المفتش / الدورية / الروبوت) وتحديد الزونات من مركز التغطية → جدولة القوى العاملة.'
+                      : 'After saving, customize each shift’s inspector, patrol, or robot and pick specific zones in Coverage → Workforce Scheduler.'}
+                  </div>
+                </div>
               </div>
 
               {submitError && (

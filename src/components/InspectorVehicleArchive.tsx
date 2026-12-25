@@ -1601,10 +1601,18 @@ export function InspectorVehiclesArchiveView({
       {activeProfile &&
         typeof document !== 'undefined' &&
         (() => {
+          const isGraceStage = (st?: string) =>
+            st === 'initial_capture' || st === 'system_recheck_5m' || st === 'robot_reinspect_10m';
+          const hasConfirmedOrReviewViolation =
+            activeProfile.citations.some((c) => c.stage !== 'rejected' && !isGraceStage(c.stage)) ||
+            Boolean(activeProfile.latestCitation && activeProfile.latestCitation.stage !== 'rejected' && !isGraceStage(activeProfile.latestCitation.stage));
+          const isGraceOnlyProfile =
+            !hasConfirmedOrReviewViolation &&
+            (activeProfile.paymentStatus === 'grace_period' ||
+              activeProfile.citations.some((c) => isGraceStage(c.stage)));
           const isViolatedProfile =
-            Boolean(activeProfile.hasViolation) ||
-            activeProfile.citations.some((c) => c.stage !== 'rejected') ||
-            Boolean(activeProfile.latestCitation && activeProfile.latestCitation.stage !== 'rejected');
+            hasConfirmedOrReviewViolation ||
+            (!isGraceOnlyProfile && Boolean(activeProfile.hasViolation));
           return createPortal(
             <motion.div
               initial={{ opacity: 0 }}
@@ -1622,12 +1630,14 @@ export function InspectorVehiclesArchiveView({
                 className="w-full sm:max-w-2xl max-h-[86dvh] bg-white dark:bg-slate-900 rounded-[26px] border-0 shadow-[0_24px_64px_-12px_rgba(7,22,42,0.52)] overflow-hidden flex flex-col"
                 onClick={(e) => e.stopPropagation()}
               >
-                {/* Profile Top Header — Red Gradient for Violated Case, Navy/Blue otherwise */}
+                {/* Profile Top Header — Red for Violated Case, Amber for Grace Period, Navy/Blue otherwise */}
                 <div
                   className={`bg-gradient-to-r ${
                     isViolatedProfile
                       ? 'from-rose-700 via-red-600 to-rose-500'
-                      : 'from-[#0F2942] via-[#0054A6] to-sky-700'
+                      : isGraceOnlyProfile
+                        ? 'from-amber-600 via-orange-500 to-amber-500'
+                        : 'from-[#0F2942] via-[#0054A6] to-sky-700'
                   } text-white px-4 py-3.5 sm:px-5 sm:py-4 shrink-0`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1635,12 +1645,14 @@ export function InspectorVehiclesArchiveView({
                       <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`text-[10.5px] font-extrabold uppercase tracking-wider ${
-                            isViolatedProfile ? 'text-rose-100' : 'text-sky-200'
+                            isViolatedProfile ? 'text-rose-100' : isGraceOnlyProfile ? 'text-amber-100' : 'text-sky-200'
                           }`}
                         >
                           {isViolatedProfile
                             ? pickLang(lang, { en: 'Violated Vehicle Case', ar: 'ملف مركبة مخالفة' })
-                            : pickLang(lang, { en: 'Live Vehicle Profile', ar: 'ملف المركبة المباشر' })}
+                            : isGraceOnlyProfile
+                              ? pickLang(lang, { en: 'Grace Period Monitoring', ar: 'متابعة خلال مهلة السماح' })
+                              : pickLang(lang, { en: 'Live Vehicle Profile', ar: 'ملف المركبة المباشر' })}
                         </span>
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${
@@ -1731,17 +1743,28 @@ export function InspectorVehiclesArchiveView({
                 </div>
               </div>
 
-              {/* Separate Violation Cards — Each Violation Type with its Own ID & Dedicated Photo */}
+              {/* Separate Case Cards — Amber during Grace Period (not a violation yet), Rose for real Violations */}
               {(activeProfile.citations.length > 0 || activeProfile.hasViolation || activeProfile.returnedCase) && (
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-rose-800 dark:text-rose-200">
+                  <div
+                    className={`flex items-center justify-between gap-2 text-xs font-extrabold ${
+                      isGraceOnlyProfile
+                        ? 'text-amber-800 dark:text-amber-200'
+                        : 'text-rose-800 dark:text-rose-200'
+                    }`}
+                  >
                     <span className="inline-flex items-center gap-1.5">
-                      <FileWarning className="w-4 h-4 text-rose-600 shrink-0" />
+                      <FileWarning className={`w-4 h-4 shrink-0 ${isGraceOnlyProfile ? 'text-amber-600' : 'text-rose-600'}`} />
                       <span>
-                        {pickLang(lang, {
-                          en: `Violation Cases (${activeProfile.citations.length || 1})`,
-                          ar: `بطاقات المخالفات (${activeProfile.citations.length || 1})`,
-                        })}
+                        {isGraceOnlyProfile
+                          ? pickLang(lang, {
+                              en: `Grace Period Monitoring (${activeProfile.citations.length || 1})`,
+                              ar: `متابعة مهلة السماح (${activeProfile.citations.length || 1})`,
+                            })
+                          : pickLang(lang, {
+                              en: `Violation Cases (${activeProfile.citations.length || 1})`,
+                              ar: `بطاقات المخالفات (${activeProfile.citations.length || 1})`,
+                            })}
                       </span>
                     </span>
                   </div>
@@ -1753,6 +1776,7 @@ export function InspectorVehiclesArchiveView({
                       : []
                   ).map((vc) => {
                     const isRej = vc.stage === 'rejected';
+                    const isGraceVc = isGraceStage(vc.stage);
                     const vcPhotos = [
                       vc.initialObservation?.imageUrl
                         ? {
@@ -1775,7 +1799,9 @@ export function InspectorVehiclesArchiveView({
                         className={`p-3.5 rounded-2xl border space-y-2.5 ${
                           isRej
                             ? 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700'
-                            : 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800'
+                            : isGraceVc
+                              ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
+                              : 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1783,13 +1809,25 @@ export function InspectorVehiclesArchiveView({
                             <span className="px-2 py-0.5 rounded-md bg-[#0054A6] text-white font-mono text-[10.5px] font-extrabold">
                               {vc.id}
                             </span>
-                            <span className="px-2 py-0.5 rounded-md bg-rose-600/12 text-rose-800 dark:text-rose-200 text-[11px] font-extrabold">
-                              {vc.violationType}
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                                isGraceVc
+                                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                                  : 'bg-rose-600/12 text-rose-800 dark:text-rose-200'
+                              }`}
+                            >
+                              {isGraceVc
+                                ? pickLang(lang, { en: 'Grace Period — Not Violated Yet', ar: 'مهلة سماح — ليست مخالفة بعد' })
+                                : vc.violationType}
                             </span>
                           </div>
                           {isRej ? (
                             <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10.5px] font-extrabold">
                               {pickLang(lang, { en: 'Rejected Violation', ar: 'مخالفة مرفوضة' })}
+                            </span>
+                          ) : isGraceVc ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10.5px] font-extrabold">
+                              {pickLang(lang, { en: 'Monitoring Only', ar: 'قيد المراقبة فقط' })}
                             </span>
                           ) : typeof vc.fineAed === 'number' ? (
                             <span className="font-mono text-xs font-black text-rose-700 dark:text-rose-300">
@@ -1798,11 +1836,17 @@ export function InspectorVehiclesArchiveView({
                           ) : null}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-rose-900/90 dark:text-rose-200/90">
+                        <div
+                          className={`flex flex-wrap items-center gap-2 text-[11px] font-semibold ${
+                            isGraceVc
+                              ? 'text-amber-900/90 dark:text-amber-200/90'
+                              : 'text-rose-900/90 dark:text-rose-200/90'
+                          }`}
+                        >
                           <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/70 font-mono">
                             Stage: {vc.stage.replace(/_/g, ' ')}
                           </span>
-                          {vc.settlementStatus && !isRej && (
+                          {vc.settlementStatus && !isRej && !isGraceVc && (
                             <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/70 font-mono">
                               Settlement: {vc.settlementStatus}
                             </span>
