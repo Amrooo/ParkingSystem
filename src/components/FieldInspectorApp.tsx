@@ -2572,8 +2572,8 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                 ? pickLang(lang, { en: 'Start Patrol Sweep', ar: 'بدء جولة التفتيش' })
                                 : isPatrolTask
                                   ? task.stage === 'arrived'
-                                    ? pickLang(lang, { en: 'Start Patrol Slot Scan', ar: 'بدء مسح مواقف الدورية' })
-                                    : pickLang(lang, { en: 'Arrive to Start Scan', ar: 'اضغط وصول لبدء المسح' })
+                                    ? pickLang(lang, { en: 'Start Patrol Survey', ar: 'بدء مسح الدورية' })
+                                    : pickLang(lang, { en: 'Start Patrol Survey (Arrive First)', ar: 'بدء مسح الدورية (اضغط وصول أولاً)' })
                                   : isGraceReinspect
                                   ? pickLang(lang, { en: 'Inspect Vehicle / Grace', ar: 'فحص المركبة / المهلة' })
                                   : isVehicleTask
@@ -2592,6 +2592,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                             <>
                               <button
                                 type="button"
+                                disabled={isPatrolTask && task.stage !== 'arrived'}
                                 onClick={() => {
                                   if (isVehicleTask) {
                                     handleJumpToInspectTask(task);
@@ -2624,7 +2625,11 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                                     setClosePhotos([]);
                                   }
                                 }}
-                                className={`flex-1 min-h-[44px] px-4 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-xs ${buttonCls}`}
+                                className={`flex-1 min-h-[44px] px-4 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shadow-xs ${
+                                  isPatrolTask && task.stage !== 'arrived'
+                                    ? 'bg-slate-400 dark:bg-slate-700 opacity-55 cursor-not-allowed'
+                                    : `cursor-pointer ${buttonCls}`
+                                }`}
                               >
                                 {isVehicleTask ? (
                                   <ScanLine className="w-4 h-4" />
@@ -5760,6 +5765,7 @@ export function FieldInspectorApp({ user, lang, onChangeLang, onSignOut }: Field
                             setCheckSpaceId(currentSlot.code);
                             setPatrolWizardTask(null);
                             setTab('check');
+                            setScanPopupOpen(true);
                           }}
                           className="h-11 rounded-xl bg-[#0054A6] hover:bg-[#004488] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
                         >
