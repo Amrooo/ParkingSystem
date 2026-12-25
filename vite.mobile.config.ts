@@ -14,10 +14,10 @@ export default defineConfig(() => {
       {
         name: 'capacitor-index-entry',
         closeBundle() {
-          const driverHtml = path.join(outDir, 'driver.html');
+          const customerHtml = path.join(outDir, 'customer.html');
           const indexHtml = path.join(outDir, 'index.html');
-          if (fs.existsSync(driverHtml)) {
-            fs.renameSync(driverHtml, indexHtml);
+          if (fs.existsSync(customerHtml)) {
+            fs.renameSync(customerHtml, indexHtml);
           }
         },
       },
@@ -26,7 +26,7 @@ export default defineConfig(() => {
       outDir: 'dist-mobile',
       emptyOutDir: true,
       rollupOptions: {
-        input: path.resolve(import.meta.dirname, 'driver.html'),
+        input: path.resolve(import.meta.dirname, 'customer.html'),
       },
     },
     resolve: {

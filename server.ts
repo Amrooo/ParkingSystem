@@ -16219,8 +16219,8 @@ async function startServer() {
 
     app.get(['/customer', '/customer/*', '/driver', '/driver/*'], async (req, res, next) => {
       try {
-        const driverHtmlPath = path.join(__dirname, 'driver.html');
-        const template = fs.readFileSync(driverHtmlPath, 'utf-8');
+        const customerHtmlPath = path.join(__dirname, 'customer.html');
+        const template = fs.readFileSync(customerHtmlPath, 'utf-8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
         res
           .status(200)
@@ -16261,7 +16261,7 @@ async function startServer() {
     app.use(express.static(path.join(__dirname, 'dist')));
     app.use(express.static(path.join(__dirname, 'public')));
     app.get(['/customer', '/customer/*', '/driver', '/driver/*'], (_req, res) => {
-      res.sendFile(path.join(__dirname, 'dist', 'driver.html'));
+      res.sendFile(path.join(__dirname, 'dist', 'customer.html'));
     });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(__dirname, 'dist', 'index.html'));

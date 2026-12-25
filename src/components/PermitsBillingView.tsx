@@ -69,6 +69,8 @@ export function PermitsBillingView({
   const [search, setSearch] = useState('');
   const [zoneFilter, setZoneFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [citationPage, setCitationPage] = useState(1);
+  const CITATIONS_PER_PAGE = 9;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [refundBusyId, setRefundBusyId] = useState<string | null>(null);
   const [refundNotice, setRefundNotice] = useState<string | null>(null);
@@ -193,6 +195,13 @@ export function PermitsBillingView({
           c.spaceId.toUpperCase().includes(q)
       );
   }, [state.cases, search, zoneFilter]);
+
+  const totalCitationPages = Math.max(1, Math.ceil(citationCases.length / CITATIONS_PER_PAGE));
+  const safeCitationPage = Math.min(citationPage, totalCitationPages);
+  const paginatedCitationCases = useMemo(() => {
+    const start = (safeCitationPage - 1) * CITATIONS_PER_PAGE;
+    return citationCases.slice(start, start + CITATIONS_PER_PAGE);
+  }, [citationCases, safeCitationPage]);
 
   const filteredPermits = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -554,8 +563,9 @@ export function PermitsBillingView({
                     })}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {citationCases.map((c) => {
+                  <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {paginatedCitationCases.map((c) => {
                       const baseFine = c.fineAed || activeCfg?.fines.nonPaymentAed || 150;
                       const earlyAmount = Math.round(baseFine * (1 - earlyDiscountPct / 100));
                       const settled = c.settlementStatus && c.settlementStatus !== 'unpaid';
@@ -704,6 +714,61 @@ export function PermitsBillingView({
                       );
                     })}
                   </div>
+
+                  {totalCitationPages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/80 dark:border-slate-800">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                        {pickLang(lang, {
+                          en: `Showing ${(safeCitationPage - 1) * CITATIONS_PER_PAGE + 1}–${Math.min(safeCitationPage * CITATIONS_PER_PAGE, citationCases.length)} of ${citationCases.length} citations`,
+                          ar: `عرض ${(safeCitationPage - 1) * CITATIONS_PER_PAGE + 1}–${Math.min(safeCitationPage * CITATIONS_PER_PAGE, citationCases.length)} من أصل ${citationCases.length} مخالفة`,
+                          ur: `${citationCases.length} میں سے ${(safeCitationPage - 1) * CITATIONS_PER_PAGE + 1}–${Math.min(safeCitationPage * CITATIONS_PER_PAGE, citationCases.length)}`,
+                          ru: `Показано ${(safeCitationPage - 1) * CITATIONS_PER_PAGE + 1}–${Math.min(safeCitationPage * CITATIONS_PER_PAGE, citationCases.length)} из ${citationCases.length}`,
+                        })}
+                      </span>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={safeCitationPage <= 1}
+                          onClick={() => setCitationPage((p) => Math.max(1, p - 1))}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {pickLang(lang, { en: 'Prev', ar: 'السابق', ur: 'پچھلا', ru: 'Назад' })}
+                        </button>
+                        {Array.from({ length: totalCitationPages }, (_, idx) => idx + 1)
+                          .filter((pg) => pg === 1 || pg === totalCitationPages || Math.abs(pg - safeCitationPage) <= 1)
+                          .map((pg, idx, arr) => {
+                            const showEllipsis = idx > 0 && pg - arr[idx - 1] > 1;
+                            return (
+                              <React.Fragment key={pg}>
+                                {showEllipsis && (
+                                  <span className="px-1 text-[11px] text-slate-400">…</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setCitationPage(pg)}
+                                  className={`min-w-[28px] h-7 px-2 rounded-lg text-[11px] font-extrabold tabular-nums cursor-pointer transition-colors ${
+                                    pg === safeCitationPage
+                                      ? 'bg-[#0054A6] text-white shadow-xs'
+                                      : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  {pg}
+                                </button>
+                              </React.Fragment>
+                            );
+                          })}
+                        <button
+                          type="button"
+                          disabled={safeCitationPage >= totalCitationPages}
+                          onClick={() => setCitationPage((p) => Math.min(totalCitationPages, p + 1))}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {pickLang(lang, { en: 'Next', ar: 'التالي', ur: 'اگلا', ru: 'Вперёд' })}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  </>
                 )}
               </motion.div>
             )}

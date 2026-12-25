@@ -94,7 +94,7 @@ export default defineConfig(() => {
       rollupOptions: {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
-          driver: path.resolve(import.meta.dirname, 'driver.html'),
+          customer: path.resolve(import.meta.dirname, 'customer.html'),
         },
       },
     },
@@ -104,7 +104,7 @@ export default defineConfig(() => {
       },
     },
     optimizeDeps: {
-      entries: ['index.html', 'driver.html'],
+      entries: ['index.html', 'customer.html'],
       noDiscovery: true,
       include: [
         'react',
