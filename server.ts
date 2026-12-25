@@ -9457,6 +9457,29 @@ async function startServer() {
   });
 
   app.get('/api/field/state', requireRoles('inspector', 'admin', 'ops'), (req, res) => {
+    // Reconcile any already-violated cases so stale tasks & grace alerts never stick around
+    {
+      const violatedStages = new Set(['awaiting_review', 'confirmed', 'disputed']);
+      const violatedCaseIds = new Set(cases.filter((c) => violatedStages.has(c.stage)).map((c) => c.id));
+      let reconciled = false;
+      for (const inc of opsIncidents) {
+        if (inc.status !== 'closed' && inc.linkedViolationId && violatedCaseIds.has(inc.linkedViolationId)) {
+          inc.status = 'closed';
+          inc.stage = 'closed';
+          inc.closedAt = inc.closedAt || nowIso();
+          reconciled = true;
+        }
+      }
+      for (const fu of fieldFollowUps) {
+        if (fu.status === 'open' && (violatedCaseIds.has(fu.id) || (fu.caseId && violatedCaseIds.has(fu.caseId)))) {
+          fu.status = 'cited';
+          reconciled = true;
+        }
+      }
+      if (reconciled) {
+        savePersistedWorkspaceState();
+      }
+    }
     checkAndNotifyExpiredGraceFollowUps();
     syncExpiredParkingSessions({ broadcast: false });
     const authUser = (req as any).authUser as AuthSessionUser;
